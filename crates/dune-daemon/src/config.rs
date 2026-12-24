@@ -2,6 +2,7 @@
 
 use std::net::SocketAddr;
 use std::path::{Path, PathBuf};
+use std::time::Duration;
 
 /// Default listen address: loopback only.
 pub const DEFAULT_LISTEN: &str = "127.0.0.1:7420";
@@ -17,6 +18,8 @@ pub struct ServerConfig {
     pub allowed_origins: Vec<String>,
     /// Drops the `Secure` cookie attribute, for plain-HTTP testing only.
     pub insecure_http: bool,
+    /// Time between live events in fixtures mode.
+    pub fixtures_tick: Duration,
 }
 
 /// The platform data directory for dune, if the home directory is known.

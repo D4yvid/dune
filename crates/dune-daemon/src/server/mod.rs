@@ -15,8 +15,10 @@ use axum::Router;
 use axum::routing::{get, post};
 use dune_store::{Store, owner};
 use tokio::net::TcpListener;
+use tokio::task::JoinHandle;
 
 use crate::config::{ServerConfig, database_path};
+use crate::fixtures::{Fixtures, spawn_script};
 use crate::hub::{DEFAULT_RING, Hub};
 use crate::rate_limit::LoginLimiter;
 use connections::Connections;
@@ -27,7 +29,7 @@ pub(crate) struct AppState {
     pub hub: Hub,
     pub limiter: LoginLimiter,
     pub connections: Connections,
-    pub fixtures: bool,
+    pub fixtures: Option<Fixtures>,
     pub allowed_origins: Vec<String>,
     pub insecure_http: bool,
 }
@@ -63,8 +65,15 @@ async fn bind_with_shutdown(
         .await
         .with_context(|| format!("cannot listen on {}", config.listen))?;
     let addr = listener.local_addr()?;
+    let script = state
+        .fixtures
+        .clone()
+        .map(|fixtures| spawn_script(state.hub.clone(), fixtures, config.fixtures_tick));
     let app = router(state).into_make_service_with_connect_info::<SocketAddr>();
     let serve = async move {
+        // Stops the fixtures script when the server ends or is dropped.
+        let _script = script.map(AbortOnDrop);
+
         axum::serve(listener, app)
             .with_graceful_shutdown(shutdown)
             .await
@@ -72,6 +81,14 @@ async fn bind_with_shutdown(
     };
 
     Ok((addr, serve))
+}
+
+struct AbortOnDrop(JoinHandle<()>);
+
+impl Drop for AbortOnDrop {
+    fn drop(&mut self) {
+        self.0.abort();
+    }
 }
 
 fn open_state(config: &ServerConfig) -> anyhow::Result<SharedState> {
@@ -89,22 +106,30 @@ fn open_state(config: &ServerConfig) -> anyhow::Result<SharedState> {
         );
     }
 
-    if config.insecure_http {
-        tracing::warn!(
-            "--insecure-http: the device cookie is sent without `Secure`; \
-             use this only on a trusted private network"
-        );
-    }
+    warn_about_modes(config);
 
     Ok(Arc::new(AppState {
         store,
         hub: Hub::new(DEFAULT_RING),
         limiter: LoginLimiter::default(),
         connections: Connections::default(),
-        fixtures: config.fixtures,
+        fixtures: config.fixtures.then(Fixtures::v9),
         allowed_origins: config.allowed_origins.clone(),
         insecure_http: config.insecure_http,
     }))
+}
+
+fn warn_about_modes(config: &ServerConfig) {
+    if config.fixtures {
+        tracing::warn!("--fixtures: serving fake data; nothing here is real");
+    }
+
+    if config.insecure_http {
+        tracing::warn!(
+            "--insecure-http: the device cookie is sent without `Secure`; \
+             use this only on a trusted private network"
+        );
+    }
 }
 
 fn router(state: SharedState) -> Router {

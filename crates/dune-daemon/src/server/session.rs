@@ -231,7 +231,7 @@ impl Session {
             protocol_max: PROTOCOL_MAX,
             head_seq: subscription.head_seq,
             server_version: env!("CARGO_PKG_VERSION").to_owned(),
-            fixtures: self.state.fixtures,
+            fixtures: self.state.fixtures.is_some(),
         };
 
         self.live = Some(subscription.live);

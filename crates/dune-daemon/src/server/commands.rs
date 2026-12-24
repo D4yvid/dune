@@ -52,10 +52,13 @@ async fn execute(state: &AppState, command: Command) -> Result<Reply, Failure> {
         | Command::ThreadMessages { .. }
         | Command::InboxList
         | Command::WorkItemList { .. }
-        | Command::MachineList => Err(Failure::new(
-            ErrorCode::NotAvailable,
-            "this command is not available yet",
-        )),
+        | Command::MachineList => state
+            .fixtures
+            .as_ref()
+            .and_then(|fixtures| fixtures.reply(&command))
+            .ok_or_else(|| {
+                Failure::new(ErrorCode::NotAvailable, "this command is not available yet")
+            }),
         Command::Unknown => Err(Failure::new(ErrorCode::UnknownCommand, "unknown command")),
     }
 }

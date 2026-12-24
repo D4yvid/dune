@@ -2,6 +2,7 @@
 
 use std::net::SocketAddr;
 use std::path::PathBuf;
+use std::time::Duration;
 
 use anyhow::Context;
 use clap::{Args, Parser, Subcommand};
@@ -47,6 +48,9 @@ pub struct ServeArgs {
     /// Send the device cookie without `Secure` (plain-HTTP testing only).
     #[arg(long)]
     pub insecure_http: bool,
+    /// Milliseconds between live events in fixtures mode.
+    #[arg(long, default_value_t = 2000, hide = true)]
+    pub fixtures_tick_ms: u64,
 }
 
 #[derive(Debug, Subcommand)]
@@ -69,6 +73,7 @@ pub async fn execute(cli: Cli) -> anyhow::Result<()> {
                 fixtures: args.fixtures,
                 allowed_origins: args.allowed_origins,
                 insecure_http: args.insecure_http,
+                fixtures_tick: Duration::from_millis(args.fixtures_tick_ms),
             };
 
             server::run(config, shutdown_signal()).await

@@ -59,6 +59,7 @@ async fn start_with_owner(fixtures: bool, with_owner: bool) -> TestServer {
         fixtures,
         allowed_origins: vec![ALLOWED_ORIGIN.to_owned()],
         insecure_http: false,
+        fixtures_tick: Duration::from_millis(50),
     };
     let (addr, serve) = server::bind(config).await.unwrap();
 
@@ -179,6 +180,20 @@ impl WsClient {
         self.send_hello(dune_proto::PROTOCOL_MAX, resume_from).await;
 
         serde_json::from_str(&self.next_text().await).unwrap()
+    }
+
+    /// Sends a command and returns the reply of its `result` event, skipping
+    /// any other event that arrives first.
+    pub async fn request(&mut self, id: &str, command: Command) -> dune_proto::Reply {
+        self.send_command(id, command).await;
+
+        loop {
+            if let dune_proto::Event::Result(data) = self.next_envelope().await.event {
+                assert_eq!(data.id, id);
+
+                return data.reply;
+            }
+        }
     }
 
     pub async fn send_command(&mut self, id: &str, command: Command) {
