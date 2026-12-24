@@ -3,8 +3,14 @@ import type { Preset } from './catalog';
 import { presetState, togglePreset } from './presets';
 
 const presets: Preset[] = [
-  { id: 'k8s', name: 'Kubernetes', items: ['kubectl', 'helm', 'docker'] },
-  { id: 'web', name: 'Web', items: ['gh', 'docker'] },
+  {
+    id: 'k8s',
+    name: 'Kubernetes',
+    description: 'k8s',
+    icon: 'ship',
+    items: ['kubectl', 'helm', 'docker'],
+  },
+  { id: 'web', name: 'Web', description: 'web', icon: 'globe', items: ['gh', 'docker'] },
 ];
 
 test('turning a preset on selects all its items', () => {
