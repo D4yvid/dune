@@ -16,7 +16,10 @@ const inUse = machines.filter((m) => m.usage !== null);
     />
     <ToolLine name="run_task" summary="build · on build-box · queued 1/2" status="running" />
     <ToolLine name="run_task" summary="test · on devbox · exit 101 after 3m12s" status="failed" />
-    <ToolLine name="run_task" summary="tiny size override" status="done" size="tiny" />
+    <ToolLine name="read_file" summary="src/login/TokenStore.kt" status="done" />
+    <ToolLine name="web.fetch" summary="developer.android.com/keystore" status="running" />
+    <ToolLine name="frobnicate_widgets" summary="unknown tool → tools icon" status="done" />
+    <ToolLine name="run_task" summary="small size override" status="done" size="small" />
   </div>
 </KitSection>
 
