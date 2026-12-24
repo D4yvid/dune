@@ -5,7 +5,7 @@ import type { TextSize } from './text-size.ts';
 
 let {
   name,
-  size = 24,
+  size = 12,
   label,
 }: {
   name: IconName;

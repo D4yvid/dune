@@ -13,6 +13,8 @@ import ToolLine from './ToolLine.svelte';
 
 type Mount = (size?: TextSize) => { container: HTMLElement };
 
+const DEFAULTS: Record<string, TextSize> = { SidebarItem: 'small' };
+
 const cases: [string, Mount][] = [
   ['Badge', (size) => render(Badge, { size, children: text('3') })],
   ['Button', (size) => render(Button, { size, children: text('Open') })],
@@ -24,14 +26,15 @@ const cases: [string, Mount][] = [
   ['ToolLine', (size) => render(ToolLine, { size, name: 'run', summary: 'b', status: 'done' })],
 ];
 
-describe.each(cases)('%s text size', (_name, mount) => {
-  test('uses the default size unless told otherwise', () => {
+describe.each(cases)('%s text size', (name, mount) => {
+  test('uses its default size unless told otherwise', () => {
     const { container } = mount();
+    const expected = DEFAULTS[name] ?? 'default';
 
-    expect(container.querySelector('[data-text]')).toHaveAttribute('data-text', 'default');
+    expect(container.querySelector('[data-text]')).toHaveAttribute('data-text', expected);
   });
 
-  test.each(['small', 'tiny'] as const)('takes the %s size', (size) => {
+  test.each(['default', 'small', 'tiny'] as const)('takes the %s size', (size) => {
     const { container } = mount(size);
 
     expect(container.querySelector('[data-text]')).toHaveAttribute('data-text', size);

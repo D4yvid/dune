@@ -5,7 +5,7 @@ import Icon from './Icon.svelte';
 import type { TextSize } from './text-size.ts';
 
 let {
-  size = 'default',
+  size = 'small',
   icon,
   active = false,
   sub = false,

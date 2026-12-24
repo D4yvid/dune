@@ -1,6 +1,7 @@
 import { render, screen } from '@testing-library/svelte';
 import { expect, test } from 'vitest';
 import Icon from './Icon.svelte';
+import { snapIconSize } from './pixel-grid.svelte';
 
 test('is hidden from assistive tech by default', () => {
   const { container } = render(Icon, { name: 'home' });
@@ -16,10 +17,11 @@ test('is an image named by its label when labelled', () => {
   expect(screen.getByRole('img', { name: 'Inbox' })).toBeInTheDocument();
 });
 
-test('snaps to whole device pixels: the default text size is 24px at 1x', () => {
+test('defaults to 12px, which is 24px at 1x (one device pixel per icon pixel)', () => {
   const { container } = render(Icon, { name: 'server' });
 
   expect(container.querySelector('svg')).toHaveAttribute('width', '24');
+  expect(snapIconSize(12, 2)).toBe(12);
 });
 
 test('takes a pixel target and snaps it to the 24px grid', () => {
