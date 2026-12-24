@@ -30,7 +30,7 @@ The reference implementation for many mechanisms is **moe** (https://github.com/
 6. Strict quality: full TDD, property-based testing, fuzzing, mutation testing, pentesting of every feature.
 7. Understand any document the owner drops in, whatever the underlying agent supports.
 8. Agent-made views (with live JS widgets, device and simulator streams), published documents, an agents-only design tool.
-9. A frontend that is real-time everywhere, fully customizable (even layout, by agents), PWA-first and optimized for every device.
+9. A frontend that is real-time everywhere, PWA-first and optimized for every device, with the fixed v9 design.
 10. Work on several machines (devbox, build boxes, production, a Mac) under explicit per-project permissions.
 
 ## 3. Non-goals
@@ -46,7 +46,6 @@ The reference implementation for many mechanisms is **moe** (https://github.com/
 - The owner has to babysit sessions turn by turn.
 - The owner approves things without seeing their context (approvals outside the conversation).
 - An agent edits the logbook, rewrites history, or reaches a machine its project did not allow.
-- A broken frontend customization locks the owner out of the UI.
 - Docs silently drift from the code.
 - Anything technical in Portuguese.
 
@@ -468,7 +467,7 @@ The frontend is built separately from the backend; the owner iterates on compone
 - **Team list**: grouped by team (collapsible team headers with the lead first); each agent shows picture with status square, name, and below it the current activity and, if any, the machine in use (server icon + name).
 - **Machines list**: only machines in use; name, colored stats under it (CPU blue, memory purple, disk green, each with its icon and %), pictures of the agents using it on the right; one dim line for idle machines.
 - **Hover card** on any agent picture: picture, name, role, engine/model, current activity, machine, memory size.
-- **Customizable by agents**, including layout. Safeguards: a minimal, immutable **safe mode** (e.g. `/safe`: channel, Pearl chat, "roll back to previous version") no agent can change; every customization versioned and approved like code; one-click rollback; **per-device layouts** (phone, desktop, tablet).
+- **Fixed layout** (decided 2026-12-24, replacing "customizable by agents"): the frontend is v9 as designed, built by hand component by component; agents do not change the layout, so there is no safe mode and no per-device layouts chosen by agents. The layout still adapts to the device (desktop panes, mobile stacked views with back gestures). Agent-made views (§18.1) stay inside their own panes.
 - **Performance**: optimized for every device, down to browser-profiling-driven micro-optimizations; must degrade gracefully on low frame rates and low color depth.
 - The Kindle gets a separate X11 app later (out of scope).
 
