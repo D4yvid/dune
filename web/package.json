@@ -13,7 +13,8 @@
     "format:check": "biome format .",
     "format": "biome format --write .",
     "dead": "knip",
-    "verify": "bun run lint && bun run format:check && bun run dead && bun run check && bun run test && bun run build"
+    "verify": "bun run lint && bun run format:check && bun run arch && bun run dead && bun run check && bun run test && bun run build",
+    "arch": "depcruise src --config .dependency-cruiser.cjs"
   },
   "devDependencies": {
     "@biomejs/biome": "^2.6.12",
@@ -25,6 +26,7 @@
     "@testing-library/svelte": "^5.4.2",
     "@types/node": "^26.6.12",
     "@vitejs/plugin-basic-ssl": "^2.3.0",
+    "dependency-cruiser": "^18.9.1",
     "eslint": "^10.17.0",
     "jsdom": "^31.3.0",
     "knip": "^6.58.0",

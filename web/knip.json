@@ -2,5 +2,7 @@
   "$schema": "https://unpkg.com/knip@6/schema.json",
   "entry": ["src/routes/**/*.{ts,svelte}"],
   "project": ["src/**/*.{ts,svelte}"],
-  "ignore": ["src/lib/proto/**"]
+  "ignore": ["src/lib/proto/**"],
+  "ignoreExportsUsedInFile": true,
+  "ignoreUnresolved": ["./\\$types"]
 }

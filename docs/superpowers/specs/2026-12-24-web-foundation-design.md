@@ -42,7 +42,7 @@ The frontend must be as good a PWA as possible. The owner's reference is `whup` 
 
 1. **Plain CSS with tokens, no UI framework (chosen).** v9 is plain CSS. Tokens are CSS custom properties; each component has scoped Svelte styles. No Tailwind, no m3-svelte, no bits-ui. Smallest dependency set, exact v9 look, fast on weak devices.
 2. Tailwind v4 like whup. Rejected: v9 has a small, fixed visual language; utility classes add a build dependency and make v9's CSS harder to compare against.
-3. m3-svelte / bits-ui. Rejected: Material 3 shapes and motion conflict with v9 (square, flat). Accessibility behavior for later popovers can be written directly or added when a component needs it.
+3. m3-svelte. Rejected: Material 3 shapes and motion conflict with v9 (square, flat). `bits-ui` (headless, unstyled) is allowed for overlays and complex interactive primitives when a component needs one, as in the reference repo.
 
 ## Design
 
@@ -50,7 +50,7 @@ The frontend must be as good a PWA as possible. The owner's reference is `whup` 
 
 - `web/package.json`: SvelteKit 2, Svelte 5, Vite, `@sveltejs/adapter-static` (SPA fallback `index.html`, so the daemon can serve it later), TypeScript, svelte-check.
 - Tests: Vitest with jsdom and `@testing-library/svelte` for components; plain Vitest for logic. `bun run test`.
-- Lint and format: Biome (whup's `biome.json`: 2 spaces, width 100, single quotes, semicolons, trailing commas, complexity 15, no explicit any) and ESLint `@stylistic/padding-line-between-statements` (blank line before `return`/`if`, after `if` and multi-line declarations) on `src/**/*.ts` and the `<script>` of `.svelte` files. knip for dead code.
+- Lint and format: Biome (whup's `biome.json`: 2 spaces, width 100, single quotes, semicolons, trailing commas, complexity 15, no explicit any) and ESLint `@stylistic/padding-line-between-statements` (blank line before `return`/`if`, after `if` and multi-line declarations) on `src/**/*.ts` and the `<script>` of `.svelte` files. knip for dead code. dependency-cruiser for architecture boundaries (no cycles, lib never imports routes, components never import `$app/*`, `pwa/` or `navigation/`). ESLint bans `as any`, `as never` and `as unknown as`. `web/AGENTS.md` (and `CLAUDE.md`) carries the frontend rules from the reference repo, adapted to dune.
 - `scripts/verify.sh` web step: `bun install --frozen-lockfile`, lint, format check, knip, `svelte-check`, tests, `vite build`. The existing `jscpd` and file-length checks already cover `web/src` (`*.svelte`, `*.ts`).
 - Dev: `bun run dev`. Self-signed HTTPS (`@vitejs/plugin-basic-ssl`) is opt-in, so the PWA can be tested from a phone on the LAN.
 

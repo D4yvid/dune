@@ -14,6 +14,27 @@ const padding = [
   },
 ];
 
+const bannedCasts = [
+  'error',
+  {
+    selector: 'TSAsExpression > TSAnyKeyword.typeAnnotation',
+    message: 'Do not use `as any`.',
+  },
+  {
+    selector: 'TSAsExpression > TSNeverKeyword.typeAnnotation',
+    message: 'Do not use `as never`.',
+  },
+  {
+    selector: 'TSAsExpression > TSAsExpression > TSUnknownKeyword.typeAnnotation',
+    message: 'Do not use `as unknown as`.',
+  },
+];
+
+const rules = {
+  '@stylistic/padding-line-between-statements': padding,
+  'no-restricted-syntax': bannedCasts,
+};
+
 export default [
   {
     ignores: ['node_modules/**', '.svelte-kit/**', 'build/**', 'src/lib/proto/**', '**/*.d.ts'],
@@ -22,7 +43,7 @@ export default [
     files: ['**/*.ts', '**/*.js'],
     languageOptions: { parser: tseslint.parser, ecmaVersion: 'latest', sourceType: 'module' },
     plugins: { '@stylistic': stylistic },
-    rules: { '@stylistic/padding-line-between-statements': padding },
+    rules,
   },
   {
     files: ['**/*.svelte'],
@@ -31,6 +52,6 @@ export default [
       parserOptions: { parser: tseslint.parser, extraFileExtensions: ['.svelte'] },
     },
     plugins: { '@stylistic': stylistic },
-    rules: { '@stylistic/padding-line-between-statements': padding },
+    rules,
   },
 ];
