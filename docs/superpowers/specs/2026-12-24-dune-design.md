@@ -524,6 +524,12 @@ The backlog of the project: every unit of work is a work item, so a big feature 
 - dune can create new projects, which start with the §11.1 structure, a default team, rules and tasks.
 - Existing repos can be imported.
 
+## 25.1 Installation
+
+- **For other people, the default way to install dune is a container**: an official Docker image built with Nix (so Nix and scoped tools work inside it out of the box), run with `docker compose up` (a `compose.yaml` in the repo) or a single `docker run`. Volumes keep the data directory (database, journals, attachments), the projects, the engine account logins, and dune's ssh key across upgrades. Inside the image the daemon runs as the dune user and agents as the separate agent user (Part II §7), so isolation works the same as on bare metal. The container itself is the built-in `devbox` machine.
+- **Native install** stays supported (the owner's own setup): the `dune` binary on Linux, with or without Nix.
+- The image is built in CI for x86-64 and aarch64. Packaging comes after milestone 1's agents and machines plans, as its own plan.
+
 ## 26. Milestones
 
 1. **Core**: daemon, holders, ACP client and adapters, store, API, auth, projects, sessions, machines and `run_task`, environment history, the dune MCP skeleton. (Part II.)
