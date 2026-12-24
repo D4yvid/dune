@@ -33,7 +33,7 @@ test('type specimen shows every face at every size, italic included', () => {
 });
 
 test('the sticky header stacks above positioned content scrolling under it', () => {
-  const source = readFileSync('src/routes/kit/+page.svelte', 'utf8');
+  const source = readFileSync('src/routes/__design_kit/+page.svelte', 'utf8');
   const header = source.match(/position: sticky;[^}]*\}/)?.[0] ?? '';
 
   expect(header).toMatch(/z-index: [1-9]/);

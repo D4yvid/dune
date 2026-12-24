@@ -1,12 +1,16 @@
-import { type AuthAdapter, deviceName, fixturesAuth, liveAuth } from './auth.ts';
+import { type AuthAdapter, deviceName, liveAuth, localAuth } from './auth.ts';
+import { browserStorage, localStore } from './local-store.ts';
 
 /**
- * `fixtures` runs the UI without a daemon (the default for `bun run dev`);
- * `live` talks to it. Override with VITE_DUNE_ADAPTER=live|fixtures.
+ * `local` (the default for now) runs the whole UI in the browser, with data
+ * in local storage, so the frontend is built before its features are wired
+ * to the daemon. `live` talks to the daemon: VITE_DUNE_ADAPTER=live.
  */
-const mode = import.meta.env.VITE_DUNE_ADAPTER ?? (import.meta.env.DEV ? 'fixtures' : 'live');
+const mode = import.meta.env.VITE_DUNE_ADAPTER ?? 'local';
+const store = localStore(browserStorage());
+const device = deviceName(typeof navigator === 'undefined' ? '' : navigator.userAgent);
 
 export const auth: AuthAdapter =
-  mode === 'fixtures'
-    ? fixturesAuth
-    : liveAuth((input, init) => fetch(input, init), deviceName(navigator.userAgent));
+  mode === 'live'
+    ? liveAuth((input, init) => fetch(input, init), device, store)
+    : localAuth(store, device);

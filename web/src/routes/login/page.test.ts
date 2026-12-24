@@ -5,12 +5,12 @@ import { expect, test, vi } from 'vitest';
 const goto = vi.fn();
 vi.mock('$app/navigation', () => ({ goto }));
 
-test('the fixture password signs in and goes home', async () => {
+test('the demo password signs in and goes home', async () => {
   const { default: Page } = await import('./+page.svelte');
   const user = userEvent.setup();
   render(Page);
 
-  await user.type(screen.getByLabelText('Password'), 'dune{Enter}');
+  await user.type(screen.getByLabelText('Password'), 'dune-demo{Enter}');
 
   await vi.waitFor(() => expect(goto).toHaveBeenCalledWith('/', { replaceState: true }));
 });

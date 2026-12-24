@@ -1,5 +1,6 @@
 import { expect, test, vi } from 'vitest';
-import { deviceName, fixturesAuth, liveAuth } from './auth';
+import { DEMO_PASSWORD, deviceName, liveAuth, localAuth } from './auth';
+import { localStore } from './local-store';
 
 function reply(status: number, body: unknown): Response {
   return new Response(JSON.stringify(body), {
@@ -10,7 +11,7 @@ function reply(status: number, body: unknown): Response {
 
 test('live login posts the password and a device name, with cookies', async () => {
   const fetchFn = vi.fn(async () => reply(200, { device_id: 'd1' }));
-  const result = await liveAuth(fetchFn, 'Firefox on Linux').login('hunter2');
+  const result = await liveAuth(fetchFn, 'Firefox on Linux', localStore(null)).login('hunter2');
 
   expect(result).toEqual({ ok: true });
   expect(fetchFn).toHaveBeenCalledWith('/v1/auth/login', {
@@ -28,7 +29,18 @@ test.each([
 ])('live login maps HTTP %d to %s', async (status, code) => {
   const fetchFn = vi.fn(async () => reply(status, { code }));
 
-  expect(await liveAuth(fetchFn, 'x').login('pw')).toEqual({ ok: false, code });
+  expect(await liveAuth(fetchFn, 'x', localStore(null)).login('pw')).toEqual({ ok: false, code });
+});
+
+test('a live login keeps a signed-in marker until sign out', async () => {
+  const fetchFn = vi.fn(async () => reply(200, { device_id: 'd1' }));
+  const auth = liveAuth(fetchFn, 'x', localStore(null));
+
+  expect(auth.signedIn()).toBe(false);
+  await auth.login('pw');
+  expect(auth.signedIn()).toBe(true);
+  await auth.signOut();
+  expect(auth.signedIn()).toBe(false);
 });
 
 test('live login reports an unreachable daemon as offline', async () => {
@@ -36,18 +48,39 @@ test('live login reports an unreachable daemon as offline', async () => {
     throw new TypeError('Failed to fetch');
   });
 
-  expect(await liveAuth(fetchFn, 'x').login('pw')).toEqual({ ok: false, code: 'offline' });
+  expect(await liveAuth(fetchFn, 'x', localStore(null)).login('pw')).toEqual({
+    ok: false,
+    code: 'offline',
+  });
 });
 
 test('a reply without a known code is internal', async () => {
   const fetchFn = vi.fn(async () => new Response('<html>', { status: 502 }));
 
-  expect(await liveAuth(fetchFn, 'x').login('pw')).toEqual({ ok: false, code: 'internal' });
+  expect(await liveAuth(fetchFn, 'x', localStore(null)).login('pw')).toEqual({
+    ok: false,
+    code: 'internal',
+  });
 });
 
-test('fixtures accept only the fixture password', async () => {
-  expect(await fixturesAuth.login('dune')).toEqual({ ok: true });
-  expect(await fixturesAuth.login('nope')).toEqual({ ok: false, code: 'unauthorized' });
+test('the local adapter accepts only the demo password', async () => {
+  const auth = localAuth(localStore(null), 'Firefox on Linux');
+
+  expect(DEMO_PASSWORD).toBe('dune-demo');
+  expect(await auth.login('nope')).toEqual({ ok: false, code: 'unauthorized' });
+  expect(auth.signedIn()).toBe(false);
+  expect(await auth.login('dune-demo')).toEqual({ ok: true });
+  expect(auth.signedIn()).toBe(true);
+});
+
+test('a local session survives a reload and ends on sign out', async () => {
+  const store = localStore(null);
+  await localAuth(store, 'x').login('dune-demo');
+  const reloaded = localAuth(store, 'x');
+
+  expect(reloaded.signedIn()).toBe(true);
+  await reloaded.signOut();
+  expect(localAuth(store, 'x').signedIn()).toBe(false);
 });
 
 test.each([

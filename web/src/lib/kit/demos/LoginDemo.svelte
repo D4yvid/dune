@@ -1,11 +1,15 @@
 <script lang="ts">
-import { fixturesAuth } from '../../adapters/auth.ts';
+import { localAuth } from '../../adapters/auth.ts';
+import { localStore } from '../../adapters/local-store.ts';
 import LoginForm from '../../components/LoginForm.svelte';
 import TextInput from '../../components/TextInput.svelte';
 import KitSection from '../KitSection.svelte';
 
-async function tryFixture(password: string) {
-  const result = await fixturesAuth.login(password);
+/** In memory, so trying the form here never signs this browser in. */
+const demo = localAuth(localStore(null), 'design kit');
+
+async function tryDemo(password: string) {
+  const result = await demo.login(password);
 
   return result.ok ? null : result.code;
 }
@@ -19,8 +23,8 @@ async function tryFixture(password: string) {
 </KitSection>
 
 <KitSection title="LoginForm">
-  <p class="hint">Fixture password: <code>dune</code></p>
-  <div class="stage"><LoginForm onsubmit={tryFixture} /></div>
+  <p class="hint">Demo password: <code>dune-demo</code></p>
+  <div class="stage"><LoginForm onsubmit={tryDemo} /></div>
 </KitSection>
 
 <style>

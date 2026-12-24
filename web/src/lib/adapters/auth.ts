@@ -1,4 +1,5 @@
 import type { ErrorCode } from '../proto/ErrorCode.ts';
+import type { LocalStore } from './local-store.ts';
 
 /** Why a login failed: a daemon error code, or `offline` when it cannot be reached. */
 export type LoginFailure = ErrorCode | 'offline';
@@ -6,9 +7,17 @@ export type LoginFailure = ErrorCode | 'offline';
 export type LoginResult = { ok: true } | { ok: false; code: LoginFailure };
 
 export interface AuthAdapter {
-  /** Trades the owner password for this device's token cookie. */
+  /** Trades the owner password for this device's session. */
   login(password: string): Promise<LoginResult>;
+  /** Whether this device has signed in (the daemon's cookie is HttpOnly, so a marker is kept). */
+  signedIn(): boolean;
+  signOut(): Promise<void>;
 }
+
+/** Where the signed-in marker lives in the local store. */
+const SESSION_KEY = 'session';
+
+type Session = { device: string; since: number };
 
 const ERROR_CODES: readonly string[] = [
   'bad_request',
@@ -32,8 +41,12 @@ async function failureCode(response: Response): Promise<ErrorCode> {
 }
 
 /** The daemon's `POST /v1/auth/login`. */
-export function liveAuth(fetchFn: typeof fetch, device: string): AuthAdapter {
+export function liveAuth(fetchFn: typeof fetch, device: string, store: LocalStore): AuthAdapter {
   return {
+    signedIn: () => store.get<Session>(SESSION_KEY) !== null,
+    async signOut() {
+      store.remove(SESSION_KEY);
+    },
     async login(password) {
       let response: Response;
 
@@ -48,21 +61,34 @@ export function liveAuth(fetchFn: typeof fetch, device: string): AuthAdapter {
         return { ok: false, code: 'offline' };
       }
 
-      if (response.ok) return { ok: true };
+      if (!response.ok) return { ok: false, code: await failureCode(response) };
 
-      return { ok: false, code: await failureCode(response) };
+      store.set(SESSION_KEY, { device, since: Date.now() } satisfies Session);
+
+      return { ok: true };
     },
   };
 }
 
-/** The password the fixtures accept. */
-export const FIXTURE_PASSWORD = 'dune';
+/** The password the local (demo) adapter accepts. */
+export const DEMO_PASSWORD = 'dune-demo';
 
-export const fixturesAuth: AuthAdapter = {
-  async login(password) {
-    return password === FIXTURE_PASSWORD ? { ok: true } : { ok: false, code: 'unauthorized' };
-  },
-};
+/** Runs without a daemon: the demo password signs in, the session lives in the local store. */
+export function localAuth(store: LocalStore, device: string): AuthAdapter {
+  return {
+    async login(password) {
+      if (password !== DEMO_PASSWORD) return { ok: false, code: 'unauthorized' };
+
+      store.set(SESSION_KEY, { device, since: Date.now() } satisfies Session);
+
+      return { ok: true };
+    },
+    signedIn: () => store.get<Session>(SESSION_KEY) !== null,
+    async signOut() {
+      store.remove(SESSION_KEY);
+    },
+  };
+}
 
 const BROWSERS: [RegExp, string][] = [
   [/Edg\//, 'Edge'],

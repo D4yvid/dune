@@ -103,6 +103,6 @@ describe('pwa/service-worker policy for the dune daemon', () => {
 
   test('caches app routes that only look like the API', () => {
     expect(shouldBypassCache(new URL(`${origin}/v1x`), origin, 'GET')).toBe(false);
-    expect(shouldBypassCache(new URL(`${origin}/kit`), origin, 'GET')).toBe(false);
+    expect(shouldBypassCache(new URL(`${origin}/__design_kit`), origin, 'GET')).toBe(false);
   });
 });

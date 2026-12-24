@@ -1,3 +1,40 @@
-<h1>dune</h1>
-<a href="/kit">kit</a>
-<a href="/login">login</a>
+<script lang="ts">
+import { onMount } from 'svelte';
+import { goto } from '$app/navigation';
+import { auth } from '#lib/adapters/index.ts';
+import Button from '#lib/components/Button.svelte';
+
+let ready = $state(false);
+
+onMount(() => {
+  if (!auth.signedIn()) {
+    void goto('/login', { replaceState: true });
+
+    return;
+  }
+
+  ready = true;
+});
+
+async function signOut() {
+  await auth.signOut();
+  await goto('/login', { replaceState: true });
+}
+</script>
+
+{#if ready}
+  <main class="home">
+    <h1>dune</h1>
+    <a href="/__design_kit">design kit</a>
+    <Button onclick={signOut}>Sign out</Button>
+  </main>
+{/if}
+
+<style>
+  .home {
+    display: grid;
+    justify-items: start;
+    gap: var(--space-4);
+    padding: var(--space-7);
+  }
+</style>
