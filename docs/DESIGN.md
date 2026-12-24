@@ -539,9 +539,11 @@ A dune instance that is not set up yet opens an onboarding flow in the frontend 
 
 1. **Claim the instance.** If no owner password exists (none set by `DUNE_SERVER_PASSWORD[_FILE]` or `owner set-password`), the daemon prints a one-time setup code to its log at start. The first screen asks for that code, then for the owner password. Without the code nobody can claim an instance that is reachable before its owner (the Jupyter/Grafana pattern). The code is single-use and expires when the owner is set.
 2. **Engines.** Pick the agent harnesses to use (Claude Code, Codex, Antigravity, Kimi, …). dune installs them in the agent user's Nix profile (§ engine installation from the UI) and shows progress live.
-3. **Tools.** Pick the tools agents may use (GitHub CLI, GitLab CLI, cloud CLIs, …) from a catalog; installed the same way, into the agent user's profile. Projects can add more later.
+3. **Languages and tools.** Pick the languages the owner works in (Rust, TypeScript, Go, Python, …: each brings its toolchain and language server) and the tools agents may use (GitHub CLI, GitLab CLI, cloud CLIs, …) from a catalog. dune installs them the same way, into the agent user's Nix profile, on top of the core packages (§25.3).
 4. **Engine logins.** Log in to each engine with the owner's subscription. dune runs the engine's own login command for the agent user in a PTY (the task-terminal machinery, §13.1). A **login adapter** per engine reads that session: it detects the login URL and any device code, shows them as a card with a "open link" button and, when the engine needs it, a field to paste back the code; the owner never has to touch a terminal. The raw terminal (xterm.js) is always one click away as the fallback, and it is the default for an engine without an adapter. Credentials stay in the engine's own config dir under the agent user's home (an engine account = a config dir, core spec §7).
 5. **Done.** A short summary, then the main screen with a first project prompt.
+
+Everything chosen here can be changed later from settings: add or remove engines, languages and tools at any time, globally or per project.
 
 API: `onboarding.state`, `onboarding.claim`, `engine.available|install|remove`, `tool.available|install|remove`, `engine.login.start|input|cancel` with live events for install progress and login state (`url_ready`, `code_needed`, `logged_in`, `failed`). Builds on plan 2 (engines, PTY) and plan 3 (task terminals); it gets its own plan after them.
 
