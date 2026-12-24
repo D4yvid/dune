@@ -1,24 +1,34 @@
 <script lang="ts">
 import type { Snippet } from 'svelte';
 import type { HTMLButtonAttributes } from 'svelte/elements';
+import type { TextSize } from './text-size.ts';
 
 type Props = HTMLButtonAttributes & {
   variant?: 'default' | 'primary' | 'danger';
+  size?: TextSize;
   href?: string;
   children: Snippet;
 };
 
-let { variant = 'default', href, type = 'button', children, ...rest }: Props = $props();
+let {
+  variant = 'default',
+  size = 'default',
+  href,
+  type = 'button',
+  children,
+  ...rest
+}: Props = $props();
 </script>
 
 {#if href}
-  <a class="btn" data-variant={variant} {href}>{@render children()}</a>
+  <a class="btn" data-variant={variant} data-text={size} {href}>{@render children()}</a>
 {:else}
-  <button class="btn" data-variant={variant} {type} {...rest}>{@render children()}</button>
+  <button class="btn" data-variant={variant} data-text={size} {type} {...rest}>{@render children()}</button>
 {/if}
 
 <style>
   .btn {
+    font-size: var(--size);
     display: inline-flex;
     align-items: center;
     gap: var(--space-2);
@@ -26,7 +36,7 @@ let { variant = 'default', href, type = 'button', children, ...rest }: Props = $
     border: 0;
     background: var(--bg0);
     color: var(--fg);
-    font: inherit;
+    font-family: inherit;
     text-decoration: none;
     cursor: pointer;
   }

@@ -5,6 +5,8 @@ import CardDemo from '#lib/kit/demos/CardDemo.svelte';
 import AvatarDemo from '#lib/kit/demos/AvatarDemo.svelte';
 import MentionDemo from '#lib/kit/demos/MentionDemo.svelte';
 import NavDemo from '#lib/kit/demos/NavDemo.svelte';
+import StatusDemo from '#lib/kit/demos/StatusDemo.svelte';
+import TextSizeDemo from '#lib/kit/demos/TextSizeDemo.svelte';
 import IconGallery from '#lib/kit/IconGallery.svelte';
 import KitSection from '#lib/kit/KitSection.svelte';
 import TypeSpecimen from '#lib/kit/TypeSpecimen.svelte';
@@ -42,6 +44,8 @@ import TypeSpecimen from '#lib/kit/TypeSpecimen.svelte';
     <AvatarDemo />
     <MentionDemo />
     <NavDemo />
+    <StatusDemo />
+    <TextSizeDemo />
   </main>
 </div>
 

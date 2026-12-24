@@ -1,5 +1,6 @@
 <script lang="ts">
 import Icon from './Icon.svelte';
+import { devicePixels, snapIconSize } from './pixel-grid.svelte.ts';
 
 let {
   variant = 'color',
@@ -9,10 +10,12 @@ let {
   /** Multiples of 24 keep every pixel square. */
   size?: 24 | 48 | 72 | 96;
 } = $props();
+
+const px = $derived(snapIconSize(size, devicePixels.ratio));
 </script>
 
 {#if variant === 'color'}
-  <img class="logo" src="/brand/dune.svg" alt="dune" width={size} height={size} />
+  <img class="logo" src="/brand/dune.svg" alt="dune" width={px} height={px} />
 {:else}
   <Icon name="dune" {size} label="dune" />
 {/if}

@@ -64,3 +64,31 @@ body {
   scrollbar-color: var(--bg3) var(--bg-dim);
   scrollbar-width: thin;
 }
+
+/*
+ * Text size. Components set `data-text` on their root and read `--size`;
+ * plain markup can use the `.text-*` classes.
+ */
+[data-text="default"] {
+  --size: var(--text);
+}
+
+[data-text="small"] {
+  --size: var(--text-small);
+}
+
+[data-text="tiny"] {
+  --size: var(--text-tiny);
+}
+
+.text-default {
+  font-size: var(--text);
+}
+
+.text-small {
+  font-size: var(--text-small);
+}
+
+.text-tiny {
+  font-size: var(--text-tiny);
+}

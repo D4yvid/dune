@@ -1,10 +1,15 @@
 <script lang="ts">
 import type { Snippet } from 'svelte';
+import type { TextSize } from './text-size.ts';
 
-let { children, trailing }: { children: Snippet; trailing?: Snippet } = $props();
+let {
+  size = 'default',
+  children,
+  trailing,
+}: { size?: TextSize; children: Snippet; trailing?: Snippet } = $props();
 </script>
 
-<div class="sec">
+<div class="sec" data-text={size}>
   <span class="label">{@render children()}</span>
   {#if trailing}
     <span class="trailing">{@render trailing()}</span>
@@ -13,11 +18,11 @@ let { children, trailing }: { children: Snippet; trailing?: Snippet } = $props()
 
 <style>
   .sec {
+    font-size: var(--size);
     display: flex;
     align-items: center;
     gap: var(--space-3);
     padding: var(--space-4) var(--space-6) var(--space-2);
-    font-size: var(--text-tiny);
     letter-spacing: 0.05em;
     color: var(--grey);
   }

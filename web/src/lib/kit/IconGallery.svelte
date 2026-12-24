@@ -9,7 +9,7 @@ const names = Object.keys(iconPaths).filter(isIconName);
 <ul class="grid">
   {#each names as name (name)}
     <li class="cell">
-      <span class="glyphs"><Icon {name} /><Icon {name} size={24} /></span>
+      <span class="glyphs"><Icon {name} size="tiny" /><Icon {name} /><Icon {name} size={48} /></span>
       <span class="name">{name}</span>
     </li>
   {/each}

@@ -1,27 +1,31 @@
 <script lang="ts">
 import type { Snippet } from 'svelte';
+import type { TextSize } from './text-size.ts';
 
 let {
   accent = 'none',
+  size = 'default',
   onclick,
   children,
 }: {
   accent?: 'none' | 'warn' | 'red' | 'blue';
+  size?: TextSize;
   onclick?: () => void;
   children: Snippet;
 } = $props();
 </script>
 
 {#if onclick}
-  <button type="button" class="card interactive" data-accent={accent} {onclick}>
+  <button type="button" class="card interactive" data-accent={accent} data-text={size} {onclick}>
     {@render children()}
   </button>
 {:else}
-  <div class="card" data-accent={accent}>{@render children()}</div>
+  <div class="card" data-accent={accent} data-text={size}>{@render children()}</div>
 {/if}
 
 <style>
   .card {
+    font-size: var(--size);
     display: block;
     width: 100%;
     padding: var(--space-4) var(--space-5);
@@ -29,7 +33,7 @@ let {
     border-left: var(--accent-w) solid var(--bg3);
     background: var(--bg0);
     color: var(--fg);
-    font: inherit;
+    font-family: inherit;
     text-align: left;
   }
 

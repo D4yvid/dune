@@ -16,12 +16,16 @@ test('is an image named by its label when labelled', () => {
   expect(screen.getByRole('img', { name: 'Inbox' })).toBeInTheDocument();
 });
 
-test('renders at the requested pixel size, 16 by default', () => {
-  const { container, rerender } = render(Icon, { name: 'server' });
+test('snaps to whole device pixels: the default text size is 24px at 1x', () => {
+  const { container } = render(Icon, { name: 'server' });
 
-  expect(container.querySelector('svg')).toHaveAttribute('width', '16');
-  rerender({ name: 'server', size: 24 });
-  expect(container.querySelector('svg')).toHaveAttribute('height', '24');
+  expect(container.querySelector('svg')).toHaveAttribute('width', '24');
+});
+
+test('takes a pixel target and snaps it to the 24px grid', () => {
+  const { container } = render(Icon, { name: 'server', size: 40 });
+
+  expect(container.querySelector('svg')).toHaveAttribute('height', '48');
 });
 
 test('draws the icon paths', () => {

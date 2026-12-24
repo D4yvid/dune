@@ -2,8 +2,10 @@
 import type { Snippet } from 'svelte';
 import type { IconName } from '../icons/paths.ts';
 import Icon from './Icon.svelte';
+import type { TextSize } from './text-size.ts';
 
 let {
+  size = 'default',
   icon,
   active = false,
   sub = false,
@@ -14,6 +16,7 @@ let {
   badge,
   children,
 }: {
+  size?: TextSize;
   icon?: IconName;
   active?: boolean;
   sub?: boolean;
@@ -36,15 +39,16 @@ const current = $derived(active ? 'page' : undefined);
 {/snippet}
 
 {#if href}
-  <a class={["item", { sub, dim }]} {href} {title} aria-current={current}>{@render body()}</a>
+  <a class={["item", { sub, dim }]} {href} {title} aria-current={current} data-text={size}>{@render body()}</a>
 {:else}
-  <button type="button" class={["item", { sub, dim }]} {onclick} {title} aria-current={current}>
+  <button type="button" class={["item", { sub, dim }]} {onclick} {title} aria-current={current} data-text={size}>
     {@render body()}
   </button>
 {/if}
 
 <style>
   .item {
+    font-size: var(--size);
     display: flex;
     align-items: center;
     gap: var(--space-3);
@@ -53,7 +57,7 @@ const current = $derived(active ? 'page' : undefined);
     border: 0;
     background: none;
     color: var(--grey);
-    font: inherit;
+    font-family: inherit;
     text-align: left;
     text-decoration: none;
     cursor: pointer;

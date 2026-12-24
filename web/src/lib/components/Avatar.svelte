@@ -1,5 +1,6 @@
 <script lang="ts">
 import { paintIdenticon } from './identicon.ts';
+import { devicePixels, snapIconSize } from './pixel-grid.svelte.ts';
 import StatusSquare, { type Status } from './StatusSquare.svelte';
 
 let {
@@ -10,11 +11,13 @@ let {
 }: {
   name: string;
   src?: string | null;
-  size?: 14 | 22 | 28 | 36 | 44;
+  /** Pixel target, snapped so each identicon pixel covers whole device pixels. */
+  size?: number;
   status?: Status;
 } = $props();
 
 let failed = $state<string | null>(null);
+const px = $derived(snapIconSize(size, devicePixels.ratio, 8));
 const showImage = $derived(Boolean(src) && failed !== src);
 
 function identiconOf(canvas: HTMLCanvasElement) {
@@ -22,9 +25,9 @@ function identiconOf(canvas: HTMLCanvasElement) {
 }
 </script>
 
-<span class="avatar" style:width="{size}px" style:height="{size}px">
+<span class="avatar" style:width="{px}px" style:height="{px}px">
   {#if showImage && src}
-    <img {src} alt={name} width={size} height={size} onerror={() => (failed = src)} />
+    <img {src} alt={name} width={px} height={px} onerror={() => (failed = src)} />
   {:else}
     {#key name}
       <span class="art" role="img" aria-label={name}>

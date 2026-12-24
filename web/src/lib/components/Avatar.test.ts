@@ -34,8 +34,8 @@ test('shows the status square when given a status', () => {
   expect(screen.getByRole('img', { name: 'working' })).toBeInTheDocument();
 });
 
-test('sizes the box in pixels, 28 by default', () => {
-  const { container } = render(Avatar, { name: 'Leo' });
+test('snaps its box so each identicon pixel covers whole device pixels', () => {
+  const { container } = render(Avatar, { name: 'Leo', size: 28 });
 
-  expect(container.querySelector('.avatar')).toHaveStyle({ width: '28px', height: '28px' });
+  expect(container.querySelector('.avatar')).toHaveStyle({ width: '32px', height: '32px' });
 });
