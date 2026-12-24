@@ -7,17 +7,20 @@ let {
   name,
   src = null,
   size = 28,
+  fit = false,
   status,
 }: {
   name: string;
   src?: string | null;
   /** Pixel target, snapped so each identicon pixel covers whole device pixels. */
   size?: number;
+  /** Never exceed `size` when snapping (for avatars that must fit a parent box). */
+  fit?: boolean;
   status?: Status;
 } = $props();
 
 let failed = $state<string | null>(null);
-const px = $derived(snapIconSize(size, devicePixels.ratio, 8));
+const px = $derived(snapIconSize(size, devicePixels.ratio, 8, fit ? 'fit' : 'nearest'));
 const showImage = $derived(Boolean(src) && failed !== src);
 
 function identiconOf(canvas: HTMLCanvasElement) {

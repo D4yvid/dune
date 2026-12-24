@@ -34,3 +34,15 @@ test('snaps to other grids, like the 8×8 identicon', () => {
   expect(snapIconSize(44, 2, 8)).toBe(44);
   expect(snapIconSize(28, 1, 8)).toBe(32);
 });
+
+test.each([
+  [44, 1, 40],
+  [44, 1.25, 38.4],
+  [44, 2, 44],
+  [44, 3, 128 / 3],
+])(
+  'fit mode never exceeds the target: snapIconSize(%d, %d, 8, fit) is %d',
+  (target, dpr, expected) => {
+    expect(snapIconSize(target, dpr, 8, 'fit')).toBeCloseTo(expected, 9);
+  },
+);

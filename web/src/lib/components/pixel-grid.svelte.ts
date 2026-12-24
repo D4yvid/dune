@@ -6,11 +6,18 @@ const ICON_GRID = 24;
 export const TEXT_PX: Record<TextSize, number> = { default: 16.5, small: 14, tiny: 11 };
 
 /**
- * The CSS size nearest to `target` at which every icon pixel covers a whole
- * number of device pixels (at least one), so icons never blur or wobble.
+ * The CSS size near `target` at which every icon pixel covers a whole number
+ * of device pixels (at least one), so icons never blur or wobble. `nearest`
+ * may overshoot the target; `fit` never does, for boxes that must fit a parent.
  */
-export function snapIconSize(target: number, dpr: number, grid: number = ICON_GRID): number {
-  const devicePerCell = Math.max(1, Math.round((target * dpr) / grid));
+export function snapIconSize(
+  target: number,
+  dpr: number,
+  grid: number = ICON_GRID,
+  mode: 'nearest' | 'fit' = 'nearest',
+): number {
+  const cells = (target * dpr) / grid;
+  const devicePerCell = Math.max(1, mode === 'fit' ? Math.floor(cells) : Math.round(cells));
 
   return (grid * devicePerCell) / dpr;
 }

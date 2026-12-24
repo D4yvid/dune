@@ -45,3 +45,9 @@ test('home and add show icons, not identicons', () => {
   expect(container.querySelector('canvas')).toBeNull();
   expect(container.querySelector('svg')).not.toBeNull();
 });
+
+test('a project avatar never grows past its 44px button', () => {
+  const { container } = render(ServerIcon, { variant: 'project', label: 'club-device' });
+
+  expect(container.querySelector('.avatar')).toHaveStyle({ width: '40px', height: '40px' });
+});

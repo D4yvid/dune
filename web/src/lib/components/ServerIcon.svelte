@@ -42,7 +42,7 @@ const pip = $derived(pending > 99 ? '99+' : String(pending));
   {onclick}
 >
   {#if variant === 'project'}
-    <Avatar name={label} {src} size={44} />
+    <Avatar name={label} {src} size={44} fit />
   {:else}
     <Icon name={ICONS[variant]} size={24} />
   {/if}
