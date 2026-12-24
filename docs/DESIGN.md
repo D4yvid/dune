@@ -527,6 +527,12 @@ The backlog of the project: every unit of work is a work item, so a big feature 
 - **Native install** stays supported (the owner's own setup): the `dune` binary on Linux, with or without Nix.
 - The image is built in CI for x86-64 and aarch64. It is part of the first plan, so the owner runs dune on his devbox with Docker from the start and every later plan is tested there.
 
+## 25.3 Core packages
+
+A small set of **core packages** is always present wherever dune runs agents: in the Docker image, on node machines (installed with `dune node`, through Nix when available, else into dune's tool dir), and checked at start on native installs. Agents and the harness can rely on them without asking. The first set: **ripgrep**, git, curl, jq, coreutils/findutils, and tree-sitter grammars for the codegraph's tier 2. The set is versioned with dune; adding one is a design change.
+
+The harness builds its own tools on them and gives agents those tools (through the dune MCP server) instead of raw shell use where it can: `search` (ripgrep with structured results: file, line, match, context; respects `.gitignore` and the project's ignore rules), `find_files`, `read_range`, and the task tools of §13.1. Agents can still call `rg` in a shell; the tools are preferred because their output is bounded, structured and cheap in context.
+
 ## 25.2 Onboarding
 
 A dune instance that is not set up yet opens an onboarding flow in the frontend instead of the main screen. Steps, each skippable and reachable again later from settings:
