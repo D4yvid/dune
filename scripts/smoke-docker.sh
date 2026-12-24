@@ -88,4 +88,15 @@ grep -q 'Permission denied' <<< "$listing" \
 echo "permission denied, as expected"
 in_dune dune stat -c 'data dir mode %a, db mode %a' /var/lib/dune /var/lib/dune/dune.db | tr '\n' ' '; echo
 
+echo "==> the entrypoint refuses agent ids of root or of the dune user"
+for ids in DUNE_UID=0 DUNE_UID=900 DUNE_GID=900; do
+  if refused=$(timeout 120 docker compose -p dune-smoke run --rm -T -e "$ids" dune 2>&1); then
+    echo "smoke failed: the container started with $ids" >&2
+    exit 1
+  fi
+  grep -q 'DUNE_UID and DUNE_GID must not be' <<< "$refused" \
+    || { echo "smoke failed: $ids: unexpected output: $refused" >&2; exit 1; }
+  echo "$ids refused"
+done
+
 echo "smoke ok"

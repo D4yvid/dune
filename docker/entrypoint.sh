@@ -29,6 +29,15 @@ if [ "$agent_uid" -eq 0 ] || [ "$agent_gid" -eq 0 ]; then
   exit 1
 fi
 
+# Sharing the `dune` user's ids would let agents read the database.
+dune_uid="$(id -u dune)"
+dune_gid="$(id -g dune)"
+
+if [ "$agent_uid" -eq "$dune_uid" ] || [ "$agent_gid" -eq "$dune_gid" ]; then
+  echo "DUNE_UID and DUNE_GID must not be $dune_uid/$dune_gid, the ids of the dune user" >&2
+  exit 1
+fi
+
 # Never chown host files: the data dir must not live in the /work bind mount.
 data_dir="$(realpath -m "$DUNE_DATA_DIR")"
 
