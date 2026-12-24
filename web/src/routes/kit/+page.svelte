@@ -1,5 +1,7 @@
 <script lang="ts">
 import Logo from '#lib/components/Logo.svelte';
+import ActionsDemo from '#lib/kit/demos/ActionsDemo.svelte';
+import CardDemo from '#lib/kit/demos/CardDemo.svelte';
 import IconGallery from '#lib/kit/IconGallery.svelte';
 import KitSection from '#lib/kit/KitSection.svelte';
 import TypeSpecimen from '#lib/kit/TypeSpecimen.svelte';
@@ -31,6 +33,9 @@ import TypeSpecimen from '#lib/kit/TypeSpecimen.svelte';
     <KitSection title="Icon">
       <IconGallery />
     </KitSection>
+
+    <ActionsDemo />
+    <CardDemo />
   </main>
 </div>
 
