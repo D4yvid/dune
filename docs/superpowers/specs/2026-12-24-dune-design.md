@@ -104,6 +104,7 @@ The reference implementation for many mechanisms is **moe** (https://github.com/
 ```
 
 - **One binary, several roles** (`dune serve`, `dune hold`, `dune acp claude|codex`, `dune task-run`, `dune index`, `dune ingest`, `dune relay`, `dune mcp`).
+- **Process registry and resource usage**: the daemon records every process it starts or adopts (holders, agent processes and everything they spawn, task runners, indexers, ingest workers, relays, MCP servers, and itself) and exposes dune's complete resource usage through the API: per process, per agent, per session, per project, and the total. API only for now; the frontend decides later where to show it.
 - **SQLite is the source of truth** for server-side state (moe ADR 0002, 0040, 0044). Project knowledge that belongs to a project lives in the project's git repo.
 - **Agents talk to dune through an MCP server** that dune exposes to every agent session (`dune mcp`): channel messages, recall, search, codegraph, run_task, skills, logbook entries, views, publishing. Tool access is gated by the agent's role (moe ADR 0053/0083 role check).
 - **The frontend is a separate track** and talks to the daemon only through the versioned API.
@@ -424,6 +425,14 @@ Copied moe code keeps attribution in file headers and a NOTICE entry, is transla
 - `dune task-run`: detached runner for `run_task` (local or remote over ssh), queues via flock slots.
 - `dune mcp`: stdio MCP server spawned per agent session, connecting back to the daemon over the Unix socket with a per-session token.
 
+### 3.1 Process registry
+
+- Every process the daemon starts is written to a `processes` table when it starts: pid, process start time (pid + start time identify it across pid reuse), role (`serve`, `hold`, `agent`, `acp-adapter`, `mcp`, `task-run`, `index`, `ingest`, `relay`), Unix user, parent, and links to session, agent, project and task run when they apply. Exit time and exit status are written when it ends. The table is append-only history plus a live view.
+- **Process trees**: agent processes spawn their own children (shells, builds, test runners). The daemon discovers them by walking the process tree under each registered root (the agent user from Part II §7 makes this unambiguous: everything run as `dune-agent` belongs to some holder), and attributes their usage to the root's session/agent/project.
+- **On daemon restart** it re-adopts live holders and their trees from the table (checking pid + start time), so the registry survives restarts like the agents do.
+- **Sampling**: CPU %, resident memory, disk read/write rates, open file count and uptime, per process and aggregated, using `sysinfo` or `/proc`. Sampled only while a client is subscribed (moe ADR 0027), at a configurable interval (default 2 s); otherwise only start/exit are recorded. A low-rate summary (e.g. per-minute averages per agent) is kept for history.
+- Remote task runs report their remote process (host, remote pid, state) through the task runner; remote resource usage stays in the machine stats (§7.4), not in dune's own usage.
+
 ## 4. Data model (first cut)
 
 - `projects` (id, name, path on server, created_at, settings JSON)
@@ -436,6 +445,7 @@ Copied moe code keeps attribution in file headers and a NOTICE entry, is transla
 - `env_history` (id, ts, project, machine, actor, kind: command | deploy | build | failure | attempt, summary, detail ref, why) — append-only (no UPDATE/DELETE path in code; enforced by a trigger)
 - `tasks_runs` (id, project, machine, task, args, state, queue, log path, summary, timestamps)
 - `devices` (id, name, token hash, created_at, last_seen) and `owner` (password hash)
+- `processes` (pid, start_time, role, unix_user, parent, session, agent, project, task_run, started_at, exited_at, exit_status) and `process_usage_minutely` (process or agent, minute, cpu avg, rss avg/max, io bytes)
 - Every row that a future multi-instance design might need carries no tenant column: dune is single-user by decision.
 
 ## 5. API surface (first cut)
@@ -443,6 +453,8 @@ Copied moe code keeps attribution in file headers and a NOTICE entry, is transla
 Commands (typed replies): `hello`; `auth.login`, `device.pair`, `device.revoke`; `project.create`, `project.import`, `project.list`; `machine.add|update|remove|list`, `project.machines.set`; `engine.profile.add|list`; `session.start`, `session.prompt`, `session.steer`, `session.stop`, `session.list`, `session.transcript(range)`; `permission.answer`; `task.run`, `task.cancel`, `task.list`; `env_history.query`.
 
 Events: session lifecycle, ACP updates folded into transcript items (message chunks, tool calls with status, plans, permission requests), task progress/done, machine stats (CPU, memory, disk; sampled only while a client watches), env_history appended.
+
+Resource usage (API only): `usage.subscribe {scope: total | project | agent | session | process, interval}` / `usage.unsubscribe` stream `usage.sample` events (CPU, memory, disk I/O per process plus the aggregate for the scope); `process.list {live | history}` returns the registry with trees; `usage.history {scope, range}` returns the per-minute summaries.
 
 Streams (binary frames): task log tail, terminal (later), file upload chunks.
 
@@ -482,5 +494,6 @@ Calls made by the design author (marked *[call]*), open to the owner's correctio
 - Restart the daemon while an agent is mid-turn: the turn completes, the client resyncs.
 - Register a machine, allow it for one project, run a declared task there from an agent through `run_task`; refused for a project that did not allow it; deploy-kind tasks require owner confirmation.
 - Every command and remote run appears in the environment history; there is no code path that updates or deletes it.
+- The process registry lists the daemon, every holder, agent and child process with correct attribution; it survives a daemon restart; `usage.subscribe` streams per-agent and total CPU/memory while subscribed and stops sampling when no client is subscribed.
 - TS types generated from `dune-proto` compile in `web/`.
 - Tests: unit and property tests for `dune-core` and `dune-proto` (wire compatibility fixtures, moe ADR 0063 item 6 style), integration tests for holder replay/resume, store migrations, machine permission checks; fuzz targets for the wire decoder.
