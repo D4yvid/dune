@@ -2,7 +2,7 @@
 
 Status: approved by the owner in conversation
 Date: 2026-12-24
-Spec: `docs/superpowers/specs/2026-12-24-dune-design.md` Part I §20 (frontend), §21 (API)
+Design: `docs/DESIGN.md` §20 (frontend), §21 (API)
 
 ## Intent
 

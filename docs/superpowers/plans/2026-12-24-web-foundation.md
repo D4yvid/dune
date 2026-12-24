@@ -8,7 +8,7 @@
 
 **Tech Stack:** bun 1.4, SvelteKit 3.7, Svelte 5.63 (runes), Vite 8.4, `@sveltejs/adapter-static` 4, TypeScript 7 (already in `web/`), svelte-check 4.8, Vitest 5, `@testing-library/svelte` 5, jsdom 31, Biome 2.6, ESLint 10 + `@stylistic/eslint-plugin` 6 + `typescript-eslint` 8 + `svelte-eslint-parser` 1, knip 6, pixelarticons 2.4, `@resvg/resvg-js` 2.6 (icon PNGs).
 
-**Spec:** `docs/superpowers/specs/2026-12-24-web-foundation-design.md` (and Part I §20 of `docs/superpowers/specs/2026-12-24-dune-design.md`). Visual source of truth: `docs/design/reference/main-screen-v9.html`. PWA source: the whup zip, unpacked at `$SCRATCH/whup/whup/frontend` (`unzip ~/whup.zip`).
+**Spec:** `docs/superpowers/specs/2026-12-24-web-foundation-design.md` (and §20 of `docs/DESIGN.md`). Visual source of truth: `docs/design/reference/main-screen-v9.html`. PWA source: the whup zip, unpacked at `$SCRATCH/whup/whup/frontend` (`unzip ~/whup.zip`).
 
 ## Global Constraints
 

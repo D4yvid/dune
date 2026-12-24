@@ -8,7 +8,7 @@
 
 **Tech Stack:** Rust (edition 2024, stable), tokio, axum (with `ws`), serde / serde_json, ts-rs, rusqlite (`bundled`), argon2, clap, directories, tracing, thiserror, proptest, tokio-tungstenite (tests), cargo-nextest, cargo-machete, jscpd (via bun), bun + TypeScript (type-check of generated bindings).
 
-**Spec:** `docs/superpowers/specs/2026-12-24-dune-design.md` (Part I §5, §12.1, §20, §21; Part II §2, §4, §5, §6, §7.5, §8).
+**Spec:** `docs/superpowers/specs/2026-12-24-core-design.md` (§2, §4, §5, §6, §7.5, §8) and the system design `docs/DESIGN.md` (§5, §12.1, §20, §21, §25.1).
 
 ## Global Constraints
 
