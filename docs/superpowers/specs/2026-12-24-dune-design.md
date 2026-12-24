@@ -532,6 +532,18 @@ The backlog of the project: every unit of work is a work item, so a big feature 
 - **Native install** stays supported (the owner's own setup): the `dune` binary on Linux, with or without Nix.
 - The image is built in CI for x86-64 and aarch64. It is part of the first plan, so the owner runs dune on his devbox with Docker from the start and every later plan is tested there.
 
+## 25.2 Onboarding
+
+A dune instance that is not set up yet opens an onboarding flow in the frontend instead of the main screen. Steps, each skippable and reachable again later from settings:
+
+1. **Claim the instance.** If no owner password exists (none set by `DUNE_SERVER_PASSWORD[_FILE]` or `owner set-password`), the daemon prints a one-time setup code to its log at start. The first screen asks for that code, then for the owner password. Without the code nobody can claim an instance that is reachable before its owner (the Jupyter/Grafana pattern). The code is single-use and expires when the owner is set.
+2. **Engines.** Pick the agent harnesses to use (Claude Code, Codex, Antigravity, Kimi, …). dune installs them in the agent user's Nix profile (§ engine installation from the UI) and shows progress live.
+3. **Tools.** Pick the tools agents may use (GitHub CLI, GitLab CLI, cloud CLIs, …) from a catalog; installed the same way, into the agent user's profile. Projects can add more later.
+4. **Engine logins.** Log in to each engine with the owner's subscription. dune runs the engine's own login command for the agent user in a PTY (the task-terminal machinery, §13.1). A **login adapter** per engine reads that session: it detects the login URL and any device code, shows them as a card with a "open link" button and, when the engine needs it, a field to paste back the code; the owner never has to touch a terminal. The raw terminal (xterm.js) is always one click away as the fallback, and it is the default for an engine without an adapter. Credentials stay in the engine's own config dir under the agent user's home (an engine account = a config dir, Part II §7).
+5. **Done.** A short summary, then the main screen with a first project prompt.
+
+API: `onboarding.state`, `onboarding.claim`, `engine.available|install|remove`, `tool.available|install|remove`, `engine.login.start|input|cancel` with live events for install progress and login state (`url_ready`, `code_needed`, `logged_in`, `failed`). Builds on plan 2 (engines, PTY) and plan 3 (task terminals); it gets its own plan after them.
+
 ## 26. Milestones
 
 1. **Core**: daemon, holders, ACP client and adapters, store, API, auth, projects, sessions, machines and `run_task`, environment history, the dune MCP skeleton. (Part II.)
