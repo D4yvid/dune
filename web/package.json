@@ -16,10 +16,12 @@
     "verify": "bun run lint && bun run format:check && bun run arch && bun run dead && bun run check && bun run test && bun run build",
     "arch": "depcruise src --config .dependency-cruiser.cjs",
     "icons:set": "bun scripts/build-icon-set.ts",
-    "icons:app": "bun scripts/build-app-icons.ts"
+    "icons:app": "bun scripts/build-app-icons.ts",
+    "brands": "bun scripts/build-brand-logos.ts"
   },
   "devDependencies": {
     "@biomejs/biome": "^2.6.12",
+    "@lobehub/icons-static-svg": "^1.107.0",
     "@resvg/resvg-js": "^2.6.2",
     "@stylistic/eslint-plugin": "^6.1.1",
     "@sveltejs/adapter-static": "^4.0.2",
@@ -31,6 +33,7 @@
     "@types/node": "^26.6.12",
     "@vitejs/plugin-basic-ssl": "^2.3.0",
     "dependency-cruiser": "^18.9.1",
+    "devicon": "^2.18.0",
     "eslint": "^10.17.0",
     "jsdom": "^31.3.0",
     "knip": "^6.58.0",

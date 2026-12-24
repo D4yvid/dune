@@ -10,5 +10,5 @@
   "project": ["src/**/*.{ts,svelte}", "scripts/**/*.ts"],
   "ignore": ["src/lib/proto/**"],
   "ignoreExportsUsedInFile": true,
-  "ignoreDependencies": ["pixelarticons"]
+  "ignoreDependencies": ["pixelarticons", "devicon", "@lobehub/icons-static-svg"]
 }
