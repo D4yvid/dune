@@ -34,7 +34,7 @@ const pip = $derived(pending > 99 ? '99+' : String(pending));
 
 <button
   type="button"
-  class={["srv", "ring-on-top", { "pixel-ring": active }]}
+  class={["srv", { "pixel-ring": active }]}
   data-variant={variant}
   aria-label={label}
   title={label}

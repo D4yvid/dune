@@ -74,8 +74,8 @@ const id = $props.id();
     border-color: var(--red);
   }
 
-  /* The focus frame takes the border's place, so the field shows one ring. */
-  .input:focus-visible {
+  /* The focus ring takes the border's place, so the field shows one ring. */
+  :global(html[data-focus-ring]) .input:focus-visible {
     border-color: transparent;
   }
 </style>

@@ -62,55 +62,23 @@ body {
 }
 
 /*
- * Pixel frame: four 2px bars that stop short of each corner, so the ring has
- * chamfered corners like pixel art. It is drawn as backgrounds, inside the
- * box, so a scrolling parent never clips it. Set --ring-color on an element
- * to recolor its frame (an invalid field uses red).
+ * Focus ring: a square 2px outline, only while navigating with Tab
+ * (pwa/focus-ring.ts sets html[data-focus-ring]); clicks and taps never show
+ * it. Set --ring-color on an element to recolor it (an invalid field uses red).
  */
-:root {
-  --ring-size:
-    calc(100% - 4px) 2px, calc(100% - 4px) 2px, 2px calc(100% - 4px), 2px calc(100% - 4px);
-  --ring-position: 2px 0, 2px 100%, 0 2px, 100% 2px;
-}
-
-/* Focus: the frame under the content (!important beats `background` shorthands). */
 :focus-visible {
   outline: none;
-  background-image:
-    linear-gradient(var(--ring-color, var(--purple)), var(--ring-color, var(--purple))),
-    linear-gradient(var(--ring-color, var(--purple)), var(--ring-color, var(--purple))),
-    linear-gradient(var(--ring-color, var(--purple)), var(--ring-color, var(--purple))),
-    linear-gradient(var(--ring-color, var(--purple)), var(--ring-color, var(--purple))) !important;
-  background-size: var(--ring-size) !important;
-  background-position: var(--ring-position) !important;
-  background-repeat: no-repeat !important;
-  background-origin: border-box !important;
 }
 
-/*
- * The frame on top of the content, for boxes their content fills (an avatar
- * in a rail button): `.pixel-ring` always, `.ring-on-top` when focused.
- */
-.pixel-ring,
-.ring-on-top {
-  position: relative;
+html[data-focus-ring] :focus-visible {
+  outline: 2px solid var(--ring-color, var(--purple));
+  outline-offset: -2px;
 }
 
-.pixel-ring::after,
-.ring-on-top:focus-visible::after {
-  content: "";
-  position: absolute;
-  inset: 0;
-  z-index: 1;
-  pointer-events: none;
-  background-image:
-    linear-gradient(var(--ring-color, var(--purple)), var(--ring-color, var(--purple))),
-    linear-gradient(var(--ring-color, var(--purple)), var(--ring-color, var(--purple))),
-    linear-gradient(var(--ring-color, var(--purple)), var(--ring-color, var(--purple))),
-    linear-gradient(var(--ring-color, var(--purple)), var(--ring-color, var(--purple)));
-  background-size: var(--ring-size);
-  background-position: var(--ring-position);
-  background-repeat: no-repeat;
+/* The same square ring as a state (the active project in the rail). */
+.pixel-ring {
+  outline: 2px solid var(--ring-color, var(--purple));
+  outline-offset: -2px;
 }
 
 * {

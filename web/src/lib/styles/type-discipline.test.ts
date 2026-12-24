@@ -46,19 +46,15 @@ test('base.css resets headings to the surrounding text', () => {
   );
 });
 
-test('focus rings are pixel frames with chamfered corners, not browser outlines', () => {
+test('the focus ring is a square outline that shows only after Tab', () => {
   const base = readFileSync('src/lib/styles/base.css', 'utf8');
-  const focus = base.match(/:focus-visible \{[^}]*\}/)?.[0] ?? '';
-  const ring = base.match(/:root \{\s*--ring-size[^}]*\}/)?.[0] ?? '';
 
-  expect(focus).toMatch(/outline: none/);
-  expect(focus).toMatch(/background-size: var\(--ring-size\)/);
-  // Four 2px bars that stop 2px short of each corner.
-  expect(ring).toMatch(
-    /--ring-size:\s*calc\(100% - 4px\) 2px,\s*calc\(100% - 4px\) 2px,\s*2px calc\(100% - 4px\),\s*2px calc\(100% - 4px\)/,
+  expect(base).toMatch(/:focus-visible \{\s*outline: none;\s*\}/);
+  expect(base).toMatch(
+    /html\[data-focus-ring\] :focus-visible \{\s*outline: 2px solid var\(--ring-color, var\(--purple\)\);\s*outline-offset: -2px;/,
   );
 
-  expect(ring).toMatch(/--ring-position:\s*2px 0,\s*2px 100%,\s*0 2px,\s*100% 2px/);
+  expect(base).not.toMatch(/--ring-size|ring-on-top/);
 });
 
 test('no component draws a plain outline ring of its own', () => {
@@ -77,9 +73,10 @@ test('the login name uses the display size', () => {
 
 test('a focused field shows one frame: its own border steps aside, and an invalid field keeps red', () => {
   const input = readFileSync('src/lib/components/TextInput.svelte', 'utf8');
-  const base = readFileSync('src/lib/styles/base.css', 'utf8');
 
-  expect(input).toMatch(/\.input:focus-visible \{[^}]*border-color: transparent/);
+  expect(input).toMatch(
+    /:global\(html\[data-focus-ring\]\) \.input:focus-visible \{[^}]*border-color: transparent/,
+  );
+
   expect(input).toMatch(/\.input\[aria-invalid='true'\] \{[^}]*--ring-color: var\(--red\)/);
-  expect(base).toMatch(/var\(--ring-color, var\(--purple\)\)/);
 });

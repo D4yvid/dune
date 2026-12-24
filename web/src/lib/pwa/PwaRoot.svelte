@@ -1,5 +1,6 @@
 <script lang="ts">
 import { onMount, type Snippet } from 'svelte';
+import { attachFocusRing } from './focus-ring.js';
 import { mountInstallTracker } from './install.svelte.js';
 import { mountKeyboardTracker } from './keyboard.svelte.js';
 import { attachSelectionGuard } from './selection-guard.js';
@@ -15,6 +16,7 @@ onMount(() => {
   syncThemeColor();
 
   const cleanups = [
+    attachFocusRing(),
     attachSelectionGuard(),
     attachZoomGuard(),
     mountKeyboardTracker(),
