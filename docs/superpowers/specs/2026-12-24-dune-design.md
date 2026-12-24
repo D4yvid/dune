@@ -412,7 +412,9 @@ The owner drops anything into the frontend; dune delivers it in a form the agent
 - **Video**: one frame per scene change (not every frame) plus a timestamped audio transcript; the agent can ask for a specific segment.
 - **Audio**: transcript.
 - **PDF / Office**: text and structure as markdown, pages with figures also as images.
-- **Archives**: unpacked and converted item by item.
+- **Archives, binaries and any other file** are **not** processed by dune: they arrive as **file attachments** the agent pokes around itself. Dropping a `.zip` lets the agent decide whether and what to unpack; dropping a `.exe` and asking "reverse engineer it" hands the reverse engineer the file as is.
+  - An attachment is stored once (by content hash) and placed read-only in an `attachments/` folder of the session's working directory, readable by the agent user, with metadata the agent sees in the prompt: name, size, detected type (magic bytes, not the extension), hash.
+  - dune never executes attachments and never sets the executable bit. Running an untrusted binary is the agent's decision and only on an isolated environment the project allows (§15's rule for targets).
 - The original is always kept; conversions are cached by content hash; the agent gets the converted form with an id and can recall the original or a specific page/frame.
 
 ## 18. Views, publishing, streams
