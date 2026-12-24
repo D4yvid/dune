@@ -1,1 +1,3 @@
 .superpowers/
+target/
+web/node_modules/

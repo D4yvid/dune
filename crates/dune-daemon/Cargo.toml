@@ -1,0 +1,12 @@
+[package]
+name = "dune-daemon"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[[bin]]
+name = "dune"
+path = "src/main.rs"
+
+[lints]
+workspace = true
