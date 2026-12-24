@@ -14,10 +14,13 @@
     "format": "biome format --write .",
     "dead": "knip",
     "verify": "bun run lint && bun run format:check && bun run arch && bun run dead && bun run check && bun run test && bun run build",
-    "arch": "depcruise src --config .dependency-cruiser.cjs"
+    "arch": "depcruise src --config .dependency-cruiser.cjs",
+    "icons:set": "bun scripts/build-icon-set.ts",
+    "icons:app": "bun scripts/build-app-icons.ts"
   },
   "devDependencies": {
     "@biomejs/biome": "^2.6.12",
+    "@resvg/resvg-js": "^2.6.2",
     "@stylistic/eslint-plugin": "^6.1.1",
     "@sveltejs/adapter-static": "^4.0.2",
     "@sveltejs/kit": "^3.7.0",
@@ -30,6 +33,7 @@
     "eslint": "^10.17.0",
     "jsdom": "^31.3.0",
     "knip": "^6.58.0",
+    "pixelarticons": "^2.4.2",
     "svelte": "^5.63.0",
     "svelte-check": "^4.8.2",
     "svelte-eslint-parser": "^1.13.0",

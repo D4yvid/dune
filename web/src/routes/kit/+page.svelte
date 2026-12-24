@@ -1,0 +1,88 @@
+<script lang="ts">
+import Logo from '#lib/components/Logo.svelte';
+import IconGallery from '#lib/kit/IconGallery.svelte';
+import KitSection from '#lib/kit/KitSection.svelte';
+import TypeSpecimen from '#lib/kit/TypeSpecimen.svelte';
+</script>
+
+<div class="kit">
+  <header class="head">
+    <Logo size={24} />
+    <h1 class="title">dune <span class="dim">· kit</span></h1>
+    <span class="hint">v9 components · review surface</span>
+  </header>
+
+  <main class="body">
+    <KitSection title="Logo">
+      <div class="row">
+        {#each [24, 48, 72, 96] as const as size (size)}
+          <Logo {size} />
+        {/each}
+        {#each [24, 48, 72, 96] as const as size (size)}
+          <span class="mono"><Logo variant="mono" {size} /></span>
+        {/each}
+      </div>
+    </KitSection>
+
+    <KitSection title="Type">
+      <TypeSpecimen />
+    </KitSection>
+
+    <KitSection title="Icon">
+      <IconGallery />
+    </KitSection>
+  </main>
+</div>
+
+<style>
+  .kit {
+    height: 100%;
+    overflow-y: auto;
+    background: var(--bg-dim);
+  }
+
+  .head {
+    position: sticky;
+    top: 0;
+    display: flex;
+    align-items: center;
+    gap: var(--space-5);
+    height: var(--head-h);
+    padding: 0 var(--space-7);
+    padding-top: var(--pwa-safe-top, 0px);
+    background: var(--bg-dim);
+    border-bottom: 1px solid var(--bg3);
+  }
+
+  .title {
+    font-size: var(--text);
+    font-weight: 400;
+    color: var(--fg-bright);
+  }
+
+  .dim,
+  .hint {
+    color: var(--grey);
+  }
+
+  .hint {
+    margin-left: auto;
+    font-size: var(--text-tiny);
+  }
+
+  .body {
+    max-width: 1100px;
+    padding: var(--space-6) var(--space-7) calc(var(--space-7) + var(--pwa-safe-bottom, 0px));
+  }
+
+  .row {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: end;
+    gap: var(--space-7);
+  }
+
+  .mono {
+    color: var(--fg-bright);
+  }
+</style>
