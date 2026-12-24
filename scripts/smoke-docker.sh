@@ -77,6 +77,26 @@ echo "owner on the host: $owner"
 [ "$owner" = 1000:1000 ] || { echo "smoke failed: /work/probe owner is $owner" >&2; exit 1; }
 in_dune -u dune dune test -r /work/probe
 
+echo "==> core packages are on PATH for both users"
+for user in dune dune-agent; do
+  for tool in rg jq git curl ls find; do
+    path=$(in_dune -u "$user" dune sh -c "command -v $tool") \
+      || { echo "smoke failed: $tool not on PATH for $user" >&2; exit 1; }
+    case "$path" in
+      /nix/var/nix/profiles/default/bin/*) ;;
+      *) echo "smoke failed: $tool for $user resolves to $path" >&2; exit 1 ;;
+    esac
+  done
+done
+in_dune -u dune-agent dune rg --version | head -1
+in_dune -u dune-agent dune jq --version
+in_dune -u dune-agent dune git --version
+in_dune -u dune-agent dune sh -c 'mkdir -p /work/core && echo "core-needle-$$" > /work/core/probe.txt'
+found=$(in_dune -u dune-agent dune rg -n 'core-needle-' /work)
+echo "rg found: $found"
+grep -q '^/work/core/probe.txt:1:core-needle-' <<< "$found" \
+  || { echo "smoke failed: rg did not find the planted string" >&2; exit 1; }
+
 echo "==> the agent user cannot read the database"
 if in_dune -u dune-agent dune cat /var/lib/dune/dune.db >/dev/null 2>&1; then
   echo "smoke failed: dune-agent can read dune.db" >&2

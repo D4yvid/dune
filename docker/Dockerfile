@@ -31,10 +31,20 @@ RUN printf '%s\n' \
  && echo '{ allowUnfree = true; }' > /etc/nixpkgs/config.nix
 
 # Tools on the system-wide profile (root's own profile is not readable by
-# other users): curl serves the healthcheck, setpriv drops privileges and usermod maps the agent user's
-# uid/gid in the entrypoint.
+# other users), so both `dune` and `dune-agent` find them on PATH:
+# - the core packages agents and the harness may always rely on (DESIGN
+#   §25.3): ripgrep, jq, git, curl, coreutils and findutils; curl also serves
+#   the healthcheck. The base image already has git (git-minimal), curl,
+#   coreutils-full and findutils in this profile; listing the same package
+#   names keeps the set explicit (nix-env replaces them in place) instead of
+#   adding conflicting variants;
+# - setpriv (util-linux) drops privileges and usermod (shadow) maps the agent
+#   user's uid/gid in the entrypoint.
 # Build steps run Nix directly on the store: no daemon is up during the build.
-RUN NIX_REMOTE= nix-env --profile /nix/var/nix/profiles/default -iA nixpkgs.util-linux nixpkgs.shadow nixpkgs.curl
+RUN NIX_REMOTE= nix-env --profile /nix/var/nix/profiles/default -iA \
+      nixpkgs.ripgrep nixpkgs.jq nixpkgs.gitMinimal nixpkgs.curl \
+      nixpkgs.coreutils-full nixpkgs.findutils \
+      nixpkgs.util-linux nixpkgs.shadow
 
 # `dune` serves (system uid/gid 900); `dune-agent` runs agents with no login
 # shell and no ssh keys. The entrypoint maps `dune-agent` to DUNE_UID/DUNE_GID

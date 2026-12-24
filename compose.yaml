@@ -21,6 +21,10 @@ services:
       # DUNE_INSECURE_HTTP: "true"
       # DUNE_ALLOWED_ORIGINS: https://dune.example.ts.net
       # DUNE_FIXTURES: "true"
+      # Rate limits (docs/install/docker.md); trust the proxy in front, if any:
+      # DUNE_TRUSTED_PROXIES: 172.16.0.0/12
+      # DUNE_HTTP_RATE_BURST: "30"
+      # DUNE_HTTP_RATE_PER_SEC: "2"
     # secrets:
     #   - dune_password
     volumes:

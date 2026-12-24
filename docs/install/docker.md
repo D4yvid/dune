@@ -4,6 +4,10 @@ The image is based on the official Nix image, so agent engines (for example
 `claude-code`) install later with `nix profile add`. Unfree packages are
 allowed for every user inside the container.
 
+The image ships the core packages agents can always rely on: ripgrep (`rg`),
+`jq`, `git`, `curl`, coreutils and findutils, on the `PATH` of both the `dune`
+and the `dune-agent` user.
+
 ## Requirements
 
 - Docker with the compose plugin (`docker compose`).
@@ -60,11 +64,47 @@ proxy on the host. Add the public origin with `DUNE_ALLOWED_ORIGINS`.
 `DUNE_INSECURE_HTTP=true` sends the cookie without `Secure`; use it only for
 testing on a private network.
 
-Behind Docker's port publishing the login rate limiter may see one shared
-source IP (the Docker gateway) for all clients, so five failed logins within a
-minute from anyone can lock everyone out for that minute. The limit applies per
-IP address that dune sees. A reverse proxy or Tailscale on the host keeps the
-exposure small; do not publish port 7420 on the public internet.
+## Rate limits and proxies
+
+dune limits clients by IP address:
+
+- every HTTP route except `/v1/health`: a bucket of 30 requests per IP,
+  refilled at 2 per second; over it the answer is `429 {"code":"rate_limited"}`
+  with `Retry-After` in seconds;
+- logins: 5 failed logins per IP within a minute, then every login from that
+  IP is refused with `429` until the minute ends;
+- WebSocket upgrades: 10 failed token checks per IP within a minute, then every
+  upgrade from that IP is refused with `429` until the minute ends (a valid
+  token does not count);
+- WebSocket commands: a bucket of 100 commands per connection, refilled at 20
+  per second; a command over it gets an `error` event with code
+  `rate_limited` and its id, and the connection stays open. A connection
+  that has 500 commands rejected within 10 seconds is closed with code 1008;
+- password checks: at most 4 Argon2 checks run at once across all clients; a
+  login that gets no slot within 2 seconds is refused with `429` and
+  `Retry-After: 1`.
+
+The address dune sees is the TCP peer. Behind Docker's port publishing that
+can be one shared address (the Docker gateway) for all clients, so they share
+one budget: five failed logins within a minute from anyone lock everyone out
+for that minute. Behind a reverse proxy or Tailscale Serve on the host, every
+request comes from the proxy. In both cases tell dune which peers to believe:
+`DUNE_TRUSTED_PROXIES` takes IPs and CIDR ranges, and only for a peer in that
+list dune reads the client from `X-Forwarded-For` (the right-most address that
+is not itself a trusted proxy). Every other peer is the client, whatever it
+sends in that header, so a client cannot pick its own address.
+
+- Reverse proxy on the host (Caddy, nginx) reaching the container through the
+  published port: trust the Docker gateway of the compose network, for example
+  `DUNE_TRUSTED_PROXIES=172.16.0.0/12` (see `docker network inspect`), and
+  make the proxy set `X-Forwarded-For`. Publish the port on loopback only
+  (`127.0.0.1:7420:7420`) so nothing reaches dune except through the proxy.
+- Tailscale Serve on the host sets `X-Forwarded-For` the same way; trust the
+  gateway as above.
+- No proxy: leave `DUNE_TRUSTED_PROXIES` empty. Never trust a range that
+  clients can send from directly.
+
+Do not publish port 7420 on the public internet.
 
 ## Configuration
 
@@ -73,7 +113,8 @@ Configure the container through these environment variables only. Do not pass
 the directory in `DUNE_DATA_DIR` (outside `/work`, owned by `dune`, mode 700),
 so a `--data-dir` argument would bypass those checks. Boolean variables accept
 `1`/`0`, `true`/`false`, `yes`/`no` and `on`/`off`, in any case.
-`DUNE_ALLOWED_ORIGINS` ignores spaces around each origin and empty entries.
+`DUNE_ALLOWED_ORIGINS` and `DUNE_TRUSTED_PROXIES` ignore spaces around each
+entry and empty entries. The numeric limits must be at least 1.
 
 | Variable | Meaning | Default |
 | --- | --- | --- |
@@ -89,6 +130,14 @@ so a `--data-dir` argument would bypass those checks. Boolean variables accept
 | `DUNE_WORK_DIR` | Compose only: host folder mounted at `/work` | `~/work` |
 | `DUNE_UID`, `DUNE_GID` | Host user the `dune-agent` user is mapped to | `1000`, `1000` |
 | `DUNE_PROJECTS_ROOT` | Projects root inside the container (not used by the daemon yet) | `/work` |
+| `DUNE_TRUSTED_PROXIES` | Comma-separated IPs and CIDR ranges of proxies whose `X-Forwarded-For` is believed (see above) | none |
+| `DUNE_HTTP_RATE_BURST` | HTTP requests per IP allowed back to back (every route but `/v1/health`) | `30` |
+| `DUNE_HTTP_RATE_PER_SEC` | HTTP requests per IP and second after the burst | `2` |
+| `DUNE_LOGIN_FAILURES` | Failed logins per IP within a minute | `5` |
+| `DUNE_WS_TOKEN_FAILURES` | Failed WebSocket token checks per IP within a minute | `10` |
+| `DUNE_WS_COMMAND_BURST` | WebSocket commands per connection allowed back to back | `100` |
+| `DUNE_WS_COMMAND_PER_SEC` | WebSocket commands per connection and second after the burst | `20` |
+| `DUNE_PASSWORD_CHECKS` | Password checks (Argon2) running at once across all clients | `4` |
 
 ## Volumes and the work folder
 
