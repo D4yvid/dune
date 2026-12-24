@@ -1,0 +1,113 @@
+//! The HTTP and WebSocket server behind `dune serve`.
+
+mod commands;
+mod connections;
+mod http;
+mod session;
+mod ws;
+
+use std::future::Future;
+use std::net::SocketAddr;
+use std::sync::Arc;
+
+use anyhow::Context;
+use axum::Router;
+use axum::routing::{get, post};
+use dune_store::{Store, owner};
+use tokio::net::TcpListener;
+
+use crate::config::{ServerConfig, database_path};
+use crate::hub::{DEFAULT_RING, Hub};
+use crate::rate_limit::LoginLimiter;
+use connections::Connections;
+
+/// State shared by every request and connection.
+pub(crate) struct AppState {
+    pub store: Store,
+    pub hub: Hub,
+    pub limiter: LoginLimiter,
+    pub connections: Connections,
+    pub fixtures: bool,
+    pub allowed_origins: Vec<String>,
+    pub insecure_http: bool,
+}
+
+pub(crate) type SharedState = Arc<AppState>;
+
+/// Opens the store, binds the listener and returns the bound address with
+/// the future that serves until the process ends.
+pub async fn bind(
+    config: ServerConfig,
+) -> anyhow::Result<(SocketAddr, impl Future<Output = anyhow::Result<()>>)> {
+    bind_with_shutdown(config, std::future::pending()).await
+}
+
+/// Serves until `shutdown` resolves, then stops accepting and drains.
+pub async fn run(
+    config: ServerConfig,
+    shutdown: impl Future<Output = ()> + Send + 'static,
+) -> anyhow::Result<()> {
+    let (addr, serve) = bind_with_shutdown(config, shutdown).await?;
+
+    tracing::info!(%addr, "dune is listening");
+
+    serve.await
+}
+
+async fn bind_with_shutdown(
+    config: ServerConfig,
+    shutdown: impl Future<Output = ()> + Send + 'static,
+) -> anyhow::Result<(SocketAddr, impl Future<Output = anyhow::Result<()>>)> {
+    let state = open_state(&config)?;
+    let listener = TcpListener::bind(config.listen)
+        .await
+        .with_context(|| format!("cannot listen on {}", config.listen))?;
+    let addr = listener.local_addr()?;
+    let app = router(state).into_make_service_with_connect_info::<SocketAddr>();
+    let serve = async move {
+        axum::serve(listener, app)
+            .with_graceful_shutdown(shutdown)
+            .await
+            .context("server failed")
+    };
+
+    Ok((addr, serve))
+}
+
+fn open_state(config: &ServerConfig) -> anyhow::Result<SharedState> {
+    std::fs::create_dir_all(&config.data_dir)
+        .with_context(|| format!("cannot create data directory {}", config.data_dir.display()))?;
+    let store = Store::open(&database_path(&config.data_dir))?;
+    let reader = store.reader()?;
+    let has_owner = owner::password_hash(&reader)?.is_some();
+
+    drop(reader);
+
+    if !has_owner {
+        anyhow::bail!("no owner password is set; run `dune owner set-password` first");
+    }
+
+    if config.insecure_http {
+        tracing::warn!(
+            "--insecure-http: the device cookie is sent without `Secure`; \
+             use this only on a trusted private network"
+        );
+    }
+
+    Ok(Arc::new(AppState {
+        store,
+        hub: Hub::new(DEFAULT_RING),
+        limiter: LoginLimiter::default(),
+        connections: Connections::default(),
+        fixtures: config.fixtures,
+        allowed_origins: config.allowed_origins.clone(),
+        insecure_http: config.insecure_http,
+    }))
+}
+
+fn router(state: SharedState) -> Router {
+    Router::new()
+        .route("/v1/auth/login", post(http::login))
+        .route("/v1/ws", get(ws::upgrade))
+        .with_state(state)
+}

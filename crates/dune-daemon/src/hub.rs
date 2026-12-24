@@ -140,7 +140,7 @@ fn replay_after(ring: &VecDeque<Envelope>, seq: u64, head: u64) -> Backlog {
     Backlog::Replay(ring.iter().filter(|e| e.seq > seq).cloned().collect())
 }
 
-fn now_ms() -> u64 {
+pub(crate) fn now_ms() -> u64 {
     let millis = SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .map_or(0, |d| d.as_millis());
