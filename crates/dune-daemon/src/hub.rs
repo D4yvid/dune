@@ -29,6 +29,8 @@ pub enum Backlog {
 /// or equal to the last replayed one, as those may appear in both.
 #[derive(Debug)]
 pub struct Subscription {
+    /// Head sequence at the moment of subscribing, read under the same lock.
+    pub head_seq: u64,
     pub backlog: Backlog,
     pub live: broadcast::Receiver<Envelope>,
 }
@@ -112,7 +114,11 @@ impl Hub {
             Some(seq) => replay_after(&state.ring, seq, head),
         };
 
-        Subscription { backlog, live }
+        Subscription {
+            head_seq: head,
+            backlog,
+            live,
+        }
     }
 
     fn lock(&self) -> MutexGuard<'_, State> {

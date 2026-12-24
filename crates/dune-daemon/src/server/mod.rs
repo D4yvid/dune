@@ -84,7 +84,9 @@ fn open_state(config: &ServerConfig) -> anyhow::Result<SharedState> {
     drop(reader);
 
     if !has_owner {
-        anyhow::bail!("no owner password is set; run `dune owner set-password` first");
+        tracing::warn!(
+            "no owner password is set; logins fail until `dune owner set-password` runs"
+        );
     }
 
     if config.insecure_http {

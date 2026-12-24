@@ -4,6 +4,7 @@ use std::net::{IpAddr, SocketAddr};
 use std::time::Instant;
 
 use axum::Json;
+use axum::extract::rejection::JsonRejection;
 use axum::extract::{ConnectInfo, State};
 use axum::http::{HeaderValue, StatusCode, header};
 use axum::response::{IntoResponse, Response};
@@ -14,6 +15,7 @@ use serde::Deserialize;
 use super::SharedState;
 use crate::auth;
 use crate::hub::now_ms;
+use crate::rate_limit::Attempt;
 
 /// Name of the cookie carrying the device token.
 pub(crate) const DEVICE_COOKIE: &str = "dune_device";
@@ -33,8 +35,12 @@ pub(crate) fn error_response(status: StatusCode, code: ErrorCode) -> Response {
 pub(crate) async fn login(
     State(state): State<SharedState>,
     ConnectInfo(peer): ConnectInfo<SocketAddr>,
-    Json(request): Json<LoginRequest>,
+    request: Result<Json<LoginRequest>, JsonRejection>,
 ) -> Response {
+    let Ok(Json(request)) = request else {
+        return error_response(StatusCode::BAD_REQUEST, ErrorCode::BadRequest);
+    };
+
     match try_login(&state, peer.ip(), request).await {
         Ok(response) | Err(response) => response,
     }
@@ -45,14 +51,20 @@ async fn try_login(
     ip: IpAddr,
     request: LoginRequest,
 ) -> Result<Response, Response> {
-    ensure_not_limited(state, ip)?;
     let name = device_name(&request.device_name)?;
+    let attempt = begin_attempt(state, ip)?;
     let matches = password_matches(state, request.password)
         .await
         .map_err(|err| internal(&err))?;
 
     if !matches {
-        return Err(wrong_password(state, ip));
+        attempt.fail(Instant::now());
+        tracing::warn!(%ip, "login failed: wrong password");
+
+        return Err(error_response(
+            StatusCode::UNAUTHORIZED,
+            ErrorCode::Unauthorized,
+        ));
     }
 
     let (device_id, token) = create_device(state, name.clone())
@@ -64,30 +76,21 @@ async fn try_login(
     Ok(logged_in(&device_id, &token, state.insecure_http))
 }
 
-fn ensure_not_limited(state: &SharedState, ip: IpAddr) -> Result<(), Response> {
-    if state.limiter.is_blocked(ip, Instant::now()) {
+fn begin_attempt(state: &SharedState, ip: IpAddr) -> Result<Attempt<'_>, Response> {
+    state.limiter.try_begin(ip, Instant::now()).ok_or_else(|| {
         tracing::warn!(%ip, "login refused: rate limited");
 
-        return Err(error_response(
-            StatusCode::TOO_MANY_REQUESTS,
-            ErrorCode::RateLimited,
-        ));
-    }
-
-    Ok(())
-}
-
-fn wrong_password(state: &SharedState, ip: IpAddr) -> Response {
-    state.limiter.record_failure(ip, Instant::now());
-    tracing::warn!(%ip, "login failed: wrong password");
-
-    error_response(StatusCode::UNAUTHORIZED, ErrorCode::Unauthorized)
+        error_response(StatusCode::TOO_MANY_REQUESTS, ErrorCode::RateLimited)
+    })
 }
 
 fn device_name(given: &str) -> Result<String, Response> {
     let name = given.trim();
 
-    if name.is_empty() || name.chars().count() > MAX_DEVICE_NAME {
+    if name.is_empty()
+        || name.chars().count() > MAX_DEVICE_NAME
+        || name.chars().any(char::is_control)
+    {
         return Err(error_response(
             StatusCode::BAD_REQUEST,
             ErrorCode::BadRequest,

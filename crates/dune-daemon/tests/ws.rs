@@ -211,3 +211,12 @@ async fn not_yet_implemented_commands_are_not_available() {
     assert_eq!(id.as_deref(), Some("i1"));
     assert_eq!(code, ErrorCode::NotAvailable);
 }
+
+#[tokio::test]
+async fn two_mebibyte_frame_closes_with_1009() {
+    let (_server, mut client) = connected().await;
+
+    client.send_text("a".repeat(2 * 1024 * 1024)).await;
+
+    assert_eq!(client.close_code(Duration::from_secs(5)).await, 1009);
+}

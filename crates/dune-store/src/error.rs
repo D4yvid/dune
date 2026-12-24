@@ -14,6 +14,8 @@ pub enum StoreError {
     Locked,
     #[error("the store writer thread has stopped")]
     WriterGone,
+    #[error("the database is not initialized; start `dune serve` once to create it")]
+    NotInitialized,
     #[error("not found")]
     NotFound,
     #[error("timestamp does not fit the database integer range")]

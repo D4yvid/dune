@@ -30,15 +30,27 @@ pub struct TestServer {
 }
 
 pub async fn start(fixtures: bool) -> TestServer {
+    start_with_owner(fixtures, true).await
+}
+
+/// A server whose database has no owner password yet.
+pub async fn start_without_owner() -> TestServer {
+    start_with_owner(false, false).await
+}
+
+async fn start_with_owner(fixtures: bool, with_owner: bool) -> TestServer {
     let dir = tempfile::tempdir().unwrap();
     let data_dir: PathBuf = dir.path().to_owned();
     let store = Store::open(&data_dir.join("dune.db")).unwrap();
-    let hash = hash_password(PASSWORD).unwrap();
 
-    store
-        .write(move |tx| owner::set_password_hash(tx, &hash, 1))
-        .await
-        .unwrap();
+    if with_owner {
+        let hash = hash_password(PASSWORD).unwrap();
+
+        store
+            .write(move |tx| owner::set_password_hash(tx, &hash, 1))
+            .await
+            .unwrap();
+    }
     drop(store);
 
     let config = ServerConfig {
@@ -60,13 +72,24 @@ pub async fn start(fixtures: bool) -> TestServer {
 }
 
 impl TestServer {
-    pub async fn login_response(&self, password: &str, device_name: &str) -> reqwest::Response {
+    pub fn db_path(&self) -> PathBuf {
+        self._dir.path().join("dune.db")
+    }
+
+    pub async fn post_login(&self, body: String) -> reqwest::Response {
         self.http
             .post(format!("http://{}/v1/auth/login", self.addr))
-            .json(&serde_json::json!({ "password": password, "device_name": device_name }))
+            .header("content-type", "application/json")
+            .body(body)
             .send()
             .await
             .unwrap()
+    }
+
+    pub async fn login_response(&self, password: &str, device_name: &str) -> reqwest::Response {
+        let body = serde_json::json!({ "password": password, "device_name": device_name });
+
+        self.post_login(body.to_string()).await
     }
 
     /// Logs in a new device; returns `(device_id, token)`.

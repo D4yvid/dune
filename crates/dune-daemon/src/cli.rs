@@ -5,7 +5,7 @@ use std::path::PathBuf;
 
 use anyhow::Context;
 use clap::{Args, Parser, Subcommand};
-use dune_store::{Store, owner};
+use dune_store::{Store, StoreError, owner};
 
 use crate::auth;
 use crate::config::{DEFAULT_LISTEN, ServerConfig, database_path, default_data_dir};
@@ -100,11 +100,19 @@ async fn set_password(data_dir: PathBuf) -> anyhow::Result<()> {
 
     std::fs::create_dir_all(&data_dir)
         .with_context(|| format!("cannot create data directory {}", data_dir.display()))?;
-    let store = Store::open(&database_path(&data_dir))?;
+    let path = database_path(&data_dir);
 
-    store
-        .write(move |tx| owner::set_password_hash(tx, &hash, now_ms()))
-        .await?;
+    match Store::open(&path) {
+        Ok(store) => {
+            store
+                .write(move |tx| owner::set_password_hash(tx, &hash, now_ms()))
+                .await?;
+        }
+        // `dune serve` holds the store: write through SQLite's own locking.
+        Err(StoreError::Locked) => owner::set_password_hash_unlocked(&path, &hash, now_ms())?,
+        Err(err) => return Err(err.into()),
+    }
+
     println!("Owner password updated.");
 
     Ok(())

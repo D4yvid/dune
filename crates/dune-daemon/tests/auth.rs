@@ -1,6 +1,8 @@
 mod support;
 
-use support::{ALLOWED_ORIGIN, PASSWORD, rejected_status, start, with_bearer};
+use dune_daemon::auth::hash_password;
+use dune_store::owner;
+use support::{ALLOWED_ORIGIN, PASSWORD, rejected_status, start, start_without_owner, with_bearer};
 use tokio_tungstenite::tungstenite::http::HeaderValue;
 
 #[tokio::test]
@@ -108,4 +110,61 @@ async fn ws_with_allowed_origin_and_cookie_connects() {
     let mut client = server.try_ws(request).await.unwrap();
 
     assert_eq!(client.hello(None).await.protocol_max, 1);
+}
+
+#[tokio::test]
+async fn concurrent_wrong_logins_cannot_exceed_the_limit() {
+    let server = start(false).await;
+    let attempts = (0..20).map(|_| server.login_response("wrong", "laptop"));
+    let statuses: Vec<u16> = futures_util::future::join_all(attempts)
+        .await
+        .iter()
+        .map(|response| response.status().as_u16())
+        .collect();
+    let unauthorized = statuses.iter().filter(|s| **s == 401).count();
+    let limited = statuses.iter().filter(|s| **s == 429).count();
+
+    assert!(unauthorized <= 5, "{unauthorized} attempts got through");
+    assert_eq!(unauthorized + limited, 20, "{statuses:?}");
+}
+
+#[tokio::test]
+async fn malformed_login_body_is_json_bad_request() {
+    let server = start(false).await;
+    let response = server.post_login("{not json".into()).await;
+
+    assert_eq!(response.status(), 400);
+    let body: serde_json::Value = response.json().await.unwrap();
+
+    assert_eq!(body["code"], "bad_request");
+}
+
+#[tokio::test]
+async fn device_name_with_control_characters_is_bad_request() {
+    let server = start(false).await;
+    let response = server.login_response(PASSWORD, "evil\nname").await;
+
+    assert_eq!(response.status(), 400);
+    let body: serde_json::Value = response.json().await.unwrap();
+
+    assert_eq!(body["code"], "bad_request");
+}
+
+#[tokio::test]
+async fn serve_starts_without_owner_and_accepts_a_password_set_later() {
+    let server = start_without_owner().await;
+
+    assert_eq!(
+        server.login_response(PASSWORD, "laptop").await.status(),
+        401
+    );
+
+    let hash = hash_password(PASSWORD).unwrap();
+
+    owner::set_password_hash_unlocked(&server.db_path(), &hash, 2).unwrap();
+
+    assert_eq!(
+        server.login_response(PASSWORD, "laptop").await.status(),
+        200
+    );
 }

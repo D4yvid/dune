@@ -15,9 +15,11 @@ use crate::hub::now_ms;
 
 /// Largest text message a client may send.
 pub(crate) const MAX_MESSAGE: usize = 1024 * 1024;
-/// The library limit sits above [`MAX_MESSAGE`] so a slightly oversized
-/// message is read whole and answered with close code 1009 by the session.
-const LIBRARY_LIMIT: usize = MAX_MESSAGE + 64 * 1024;
+/// What the WebSocket library reads at most. Any message up to 16 MiB is
+/// read whole, and one over [`MAX_MESSAGE`] is answered with close code 1009
+/// by the session. A frame or message over 16 MiB makes the library fail
+/// the read and the connection is dropped without a close frame.
+const LIBRARY_LIMIT: usize = 16 * 1024 * 1024;
 
 pub(crate) async fn upgrade(
     State(state): State<SharedState>,

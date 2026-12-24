@@ -143,6 +143,7 @@ impl Session {
         };
 
         tracing::debug!(device_id = %self.registration.device_id(), code, reason, "closing websocket");
+
         if self.socket.send(Message::Close(Some(frame))).await.is_err() {
             return;
         }
@@ -224,15 +225,14 @@ impl Session {
                 .await;
         }
 
-        let hub = self.state.hub.clone();
+        let subscription = self.state.hub.subscribe(hello.resume_from);
         let welcome = Welcome {
             protocol_min: PROTOCOL_MIN,
             protocol_max: PROTOCOL_MAX,
-            head_seq: hub.head_seq(),
+            head_seq: subscription.head_seq,
             server_version: env!("CARGO_PKG_VERSION").to_owned(),
             fixtures: self.state.fixtures,
         };
-        let subscription = hub.subscribe(hello.resume_from);
 
         self.live = Some(subscription.live);
         let mut step = self
@@ -250,6 +250,7 @@ impl Session {
             }
             Backlog::Resync { head_seq } => {
                 self.last_seq = head_seq;
+
                 if matches!(step, Step::Continue) {
                     step = self.send(&direct(Event::Resync { head_seq })).await;
                 }
