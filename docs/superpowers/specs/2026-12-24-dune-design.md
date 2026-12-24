@@ -55,6 +55,7 @@ The reference implementation for many mechanisms is **moe** (https://github.com/
 - **English only for everything technical**: code, identifiers, comments, docs, folder names, routes, commit messages, specs, plans, ADRs, UI strings of the default frontend. This is a locked global rule dune enforces on agents and also applies to dune's own repository. (Conversation with the owner can be in any language.)
 - **Agent names are English and not women's names**, with one exception: the default orchestrator is **Pearl** (configurable name).
 - **Irreversible or outward-facing actions always go to the owner**, in every mode: deploys to production, migrations on real data, deleting data or worktrees with changes, spending money, contacting people, secrets and credentials.
+- **dune follows its own rules.** Every rule dune applies to the projects it manages applies to the dune repository too: Conventional Commits, GitFlow (`main` for releases, `master` for development, `feature/*` and `bugfix/*` branches merged into `master` by pull request, no direct pushes to `main` or `master`, no merge without the owner's permission), the full quality baseline (§12.1), TDD (§14), English only. The repository is public on GitHub under AGPL-3.0-only; development is committed and pushed there so the owner can follow it.
 - **No approval without context.** Approve buttons exist only inside the conversation or document where the request is made, never in the inbox, a notification or a toast.
 
 ## 6. Approaches considered
