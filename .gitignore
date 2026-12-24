@@ -1,3 +1,5 @@
 .superpowers/
 target/
 web/node_modules/
+web/.svelte-kit/
+web/build/

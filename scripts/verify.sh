@@ -39,5 +39,5 @@ fi
 
 if [ -f web/package.json ]; then
   echo "==> web"
-  (cd web && bun install --frozen-lockfile && bun run typecheck)
+  (cd web && bun install --frozen-lockfile && bun run verify)
 fi

@@ -1,11 +1,10 @@
 {
+  "extends": "$app/tsconfig",
   "compilerOptions": {
     "strict": true,
-    "noEmit": true,
-    "target": "ES2022",
-    "module": "ESNext",
-    "moduleResolution": "bundler",
-    "skipLibCheck": true
+    "noUncheckedIndexedAccess": true,
+    "types": ["$app/types", "node", "@testing-library/jest-dom/vitest"]
   },
-  "include": ["src/lib/proto/**/*.ts"]
+  "include": ["src", "scripts", "*.ts"],
+  "exclude": ["src/service-worker"]
 }

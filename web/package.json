@@ -3,9 +3,39 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "typecheck": "tsc --noEmit -p tsconfig.json"
+    "dev": "vite dev",
+    "build": "vite build",
+    "preview": "vite preview",
+    "prepare": "svelte-kit sync || echo",
+    "check": "svelte-kit sync && svelte-check --tsconfig ./tsconfig.json --fail-on-warnings",
+    "test": "vitest run",
+    "lint": "biome lint . && eslint .",
+    "format:check": "biome format .",
+    "format": "biome format --write .",
+    "dead": "knip",
+    "verify": "bun run lint && bun run format:check && bun run dead && bun run check && bun run test && bun run build"
   },
   "devDependencies": {
-    "typescript": "^7.1.2"
-  }
+    "@biomejs/biome": "^2.6.12",
+    "@stylistic/eslint-plugin": "^6.1.1",
+    "@sveltejs/adapter-static": "^4.0.2",
+    "@sveltejs/kit": "^3.7.0",
+    "@sveltejs/vite-plugin-svelte": "^7.4.0",
+    "@testing-library/jest-dom": "^8.0.0",
+    "@testing-library/svelte": "^5.4.2",
+    "@types/node": "^26.6.12",
+    "@vitejs/plugin-basic-ssl": "^2.3.0",
+    "eslint": "^10.17.0",
+    "jsdom": "^31.3.0",
+    "knip": "^6.58.0",
+    "svelte": "^5.63.0",
+    "svelte-check": "^4.8.2",
+    "svelte-eslint-parser": "^1.13.0",
+    "typescript": "~6.0.3",
+    "typescript-eslint": "^8.77.0",
+    "vite": "^8.4.6",
+    "vitest": "^5.1.2"
+  },
+  "license": "AGPL-3.0-only",
+  "packageManager": "bun@1.4.5"
 }
