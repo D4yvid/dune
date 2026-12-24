@@ -39,5 +39,8 @@
     "vitest": "^5.1.2"
   },
   "license": "AGPL-3.0-only",
-  "packageManager": "bun@1.4.5"
+  "packageManager": "bun@1.4.5",
+  "imports": {
+    "#lib/*": "./src/lib/*"
+  }
 }
