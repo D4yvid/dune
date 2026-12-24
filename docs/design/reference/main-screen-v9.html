@@ -1,0 +1,289 @@
+<!DOCTYPE html>
+<html><head><meta charset="utf-8"><title>main screen v2</title>
+<style>
+:root{
+  --bg_dim:#1b1b1b;--bg0:#282828;--bg1:#32302f;--bg3:#45403d;--bg_purple:#443840;
+  --fg:#ddc7a1;--fg_b:#fbf1c7;--red:#ea6962;--yellow:#d8a657;--green:#a9b665;--blue:#7daea3;--purple:#d3869b;--grey:#928374;--grey_dim:#7c6f64;
+}
+*{box-sizing:border-box;border-radius:0!important}
+html,body{margin:0;background:var(--bg_dim);color:var(--fg);font:14px/1.45 "Scientifica Nerd Font","Scientifica",monospace;height:100%}
+.note{padding:8px 12px;color:var(--grey);background:var(--bg0);border-bottom:1px solid var(--bg3);font-size:13px}
+.note b{color:var(--fg_b)}
+/* top bar, like the eww bar */
+.bar{display:flex;height:34px;background:var(--bg_dim);border-bottom:1px solid var(--bg3)}
+.ws{display:flex;align-items:center;padding:0 12px;background:var(--bg0);color:var(--grey);min-width:32px;cursor:pointer}
+.ws:hover{background:var(--bg1);color:var(--fg)}
+.ws.focused{background:var(--bg_purple);color:var(--fg_b)}
+.ws.urgent{background:var(--red);color:var(--bg_dim)}
+.mode{display:flex;align-items:center;padding:0 12px;background:var(--green);color:var(--bg_dim)}
+.spacer{flex:1}
+.mod{display:flex;align-items:center;padding:0 10px;gap:6px}
+.mod.clock{background:var(--bg0);padding:0 12px}
+.c-blue{color:var(--blue)}.c-green{color:var(--green)}.c-yellow{color:var(--yellow)}.c-red{color:var(--red)}.c-purple{color:var(--purple)}.c-grey{color:var(--grey)}.c-dim{color:var(--grey_dim)}.c-b{color:var(--fg_b)}
+/* body */
+.app{display:flex;height:calc(100vh - 35px)}
+.side{width:260px;background:var(--bg_dim);border-right:1px solid var(--bg3);display:flex;flex-direction:column}
+.sscroll{flex:1;overflow:auto;padding:8px 0}
+.side .card{margin:4px 8px}
+.sec{color:var(--grey);font-size:12px;padding:8px 12px 4px;letter-spacing:.05em}
+.item{padding:3px 12px;color:var(--grey);cursor:pointer;display:flex;gap:6px;align-items:center}
+.item:hover{background:var(--bg1);color:var(--fg)}
+.item.on{background:var(--bg_purple);color:var(--fg_b)}
+.item.sub{padding-left:26px}
+.badge{margin-left:auto;background:var(--bg0);padding:0 6px;font-size:12px}
+.badge.warn{color:var(--yellow)}.badge.red{background:var(--red);color:var(--bg_dim)}
+.main{flex:1;display:flex;flex-direction:column;background:var(--bg0);min-width:0}
+.chead{height:38px;display:flex;align-items:center;gap:10px;padding:0 14px;border-bottom:1px solid var(--bg3);background:var(--bg_dim)}
+.feed{flex:1;overflow:auto;padding:10px 14px}
+.m{display:flex;gap:10px;padding:5px 0}
+.av{width:28px;height:28px;flex:none;display:flex;align-items:center;justify-content:center;background:var(--bg1);color:var(--fg_b);font-size:12px}
+.m .who{color:var(--fg_b)} .m .t{color:var(--grey_dim);font-size:12px;margin-left:6px}
+.m .body{color:var(--fg)}
+.seen{color:var(--grey_dim);font-size:12px;padding:0 0 4px 38px}
+.tool{margin:4px 0 0;padding:4px 8px;background:var(--bg_dim);border-left:2px solid var(--bg3);color:var(--grey);font-size:13px}
+.tool.ok{border-left-color:var(--green)}.tool.run{border-left-color:var(--yellow)}
+.appr{margin:6px 0 0;padding:8px 10px;background:var(--bg1);border-left:2px solid var(--yellow)}
+.btn{display:inline-block;background:var(--bg0);color:var(--fg);padding:3px 10px;margin:6px 4px 0 0;cursor:pointer}
+.btn:hover{background:var(--bg_purple);color:var(--fg_b)}
+.btn.primary{background:var(--bg_purple);color:var(--fg_b)}
+.btn.primary:hover{background:var(--purple);color:var(--bg_dim)}
+.btn.danger:hover{background:var(--red);color:var(--bg_dim)}
+.comp{margin:0 14px 12px;display:flex;border:1px solid var(--bg3);background:var(--bg_dim)}
+.comp .p{background:var(--bg0);padding:6px 10px;border-right:1px solid var(--bg3);color:var(--purple)}
+.comp .i{flex:1;padding:6px 8px;color:var(--grey_dim)}
+.comp .a{padding:6px 10px;color:var(--grey)}
+.right{width:290px;background:var(--bg_dim);border-left:1px solid var(--bg3);overflow:auto}
+.card{margin:6px 10px;padding:8px 10px;background:var(--bg0);border-left:2px solid var(--bg3)}
+.card.warn{border-left-color:var(--yellow)}.card.red{border-left-color:var(--red)}.card.blue{border-left-color:var(--blue)}
+.card .ttl{color:var(--fg_b)} .card .sub{color:var(--grey);font-size:12px}
+.mem{display:flex;align-items:center;gap:8px;padding:3px 12px}
+.mem .st{color:var(--grey_dim);font-size:12px;margin-left:auto;max-width:130px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.sq{width:8px;height:8px;background:var(--grey_dim);flex:none}
+.sq.on{background:var(--green)}.sq.busy{background:var(--yellow)}.sq.err{background:var(--red)}
+.prog{height:4px;background:var(--bg0);margin-top:6px}.prog i{display:block;height:4px;background:var(--purple)}
+
+.rail{width:64px;background:#141414;border-right:1px solid var(--bg3);display:flex;flex-direction:column;align-items:center;gap:8px;padding:8px 0;flex:none}
+.srv{position:relative;width:44px;height:44px;background:var(--bg0);display:flex;align-items:center;justify-content:center;color:var(--fg);cursor:pointer;font-size:13px}
+.srv:hover{background:var(--bg_purple);color:var(--fg_b)}
+.srv.on{background:var(--bg_purple);color:var(--fg_b);outline:2px solid var(--purple);outline-offset:-2px}
+.srv.on::before{content:"";position:absolute;left:-10px;top:8px;width:4px;height:28px;background:var(--fg_b)}
+.srv .pip{position:absolute;right:-4px;bottom:-4px;min-width:16px;height:16px;padding:0 3px;background:var(--red);color:var(--bg_dim);font-size:11px;display:flex;align-items:center;justify-content:center;border:2px solid #141414}
+.srv .dotb{position:absolute;right:-3px;top:-3px;width:10px;height:10px;background:var(--yellow);border:2px solid #141414}
+.srv canvas{width:44px;height:44px;image-rendering:pixelated}
+.rsep{width:32px;height:2px;background:var(--bg3)}
+.srv.add{color:var(--green);background:var(--bg_dim);border:1px dashed var(--bg3)}
+.av{padding:0;overflow:hidden}
+.av canvas,.mav canvas{width:100%;height:100%;image-rendering:pixelated;display:block}
+.av{width:36px;height:36px}
+.mav{width:22px;height:22px;flex:none;position:relative}
+.mav .sq{position:absolute;right:-3px;bottom:-3px;border:2px solid var(--bg_dim);width:10px;height:10px}
+.mem .sq:not(.in){display:none}
+.uplh{color:var(--grey_dim);font-size:12px;padding:2px 12px 8px}
+
+.mpanel{background:#141414;border-top:1px solid var(--bg3);padding:8px 10px}
+.mrow{display:flex;align-items:center;gap:8px}
+.mic{position:relative;width:32px;height:32px;background:var(--bg0);display:flex;align-items:center;justify-content:center;color:var(--blue);font-size:16px}
+.mic .sq{position:absolute;right:-3px;bottom:-3px;width:10px;height:10px;border:2px solid #141414}
+.mname{flex:1;line-height:1.2}.mname .sub{color:var(--grey);font-size:12px}
+.mbtn{width:26px;height:26px;display:flex;align-items:center;justify-content:center;color:var(--grey);cursor:pointer}
+.mbtn:hover{background:var(--bg1);color:var(--fg_b)}
+.res{display:flex;align-items:center;gap:6px;font-size:12px;color:var(--grey);margin-top:5px}
+.res span:first-child{width:30px}.res span:last-child{width:58px;text-align:right}
+.res .prog{flex:1;margin:0}
+.mothers{display:flex;gap:10px;margin-top:7px;font-size:12px;color:var(--grey_dim)}
+.mothers .sq{display:inline-block;width:7px;height:7px}
+
+.pi{width:16px;height:16px;flex:none;vertical-align:-3px;shape-rendering:crispEdges}
+.srv .pi,.pi.big{width:24px;height:24px}
+.mic .pi{width:16px;height:16px}
+.card .ttl .pi{color:var(--yellow)} .card.red .ttl .pi{color:var(--red)} .card.blue .ttl .pi{color:var(--blue)}
+
+.ib{cursor:pointer}.ib:hover{background:var(--bg1)}
+.ib .sum{color:var(--fg);font-size:13px;margin-top:3px}
+.ib .go{color:var(--grey);font-size:12px;margin-top:5px;display:flex;gap:4px;align-items:center}
+.ib:hover .go{color:var(--fg_b)}
+.mline{display:flex;align-items:center;gap:8px;padding:3px 0}
+.mline .mic{width:28px;height:28px}
+.stat{display:flex;align-items:center;gap:3px;font-size:12px;color:var(--fg);min-width:44px}
+.stat .pi{color:var(--grey)}
+.more{color:var(--grey_dim);font-size:12px;padding-top:4px}
+
+.mention{display:inline-flex;align-items:center;gap:4px;background:var(--bg_purple);color:var(--fg_b);padding:0 5px 0 2px;border:1px solid #5a4a54;vertical-align:1px;line-height:18px;cursor:pointer}
+.mention:hover{background:var(--purple);color:var(--bg_dim)}
+.mention canvas{width:14px;height:14px;image-rendering:pixelated}
+.mem2{display:flex;gap:8px;align-items:center;padding:4px 12px;cursor:pointer}
+.mem2:hover{background:var(--bg1)}
+.mem2 .mav{width:28px;height:28px}
+.mem2 .nm{color:var(--fg_b);line-height:1.15}
+.st2{color:var(--grey);font-size:12px;line-height:1.2;display:flex;gap:6px;align-items:center}
+.mtag{display:inline-flex;gap:2px;align-items:center;color:var(--blue)}
+.mtag .pi{width:12px;height:12px}
+.stats{display:flex;gap:8px;margin-top:1px}
+.stat{min-width:0;gap:2px}
+.stat.c-blue .pi{color:var(--blue)}.stat.c-purple .pi{color:var(--purple)}.stat.c-green .pi{color:var(--green)}
+.stat .pi{width:14px;height:14px}
+.users{display:flex;gap:3px}
+.users .mav{width:22px;height:22px;cursor:pointer;outline:1px solid var(--bg3)}
+.users .mav:hover{outline-color:var(--purple)}
+.hcard{position:fixed;z-index:9;width:240px;background:var(--bg_dim);border:1px solid var(--bg3);border-left:2px solid var(--purple);padding:10px;display:none;box-shadow:0 6px 20px #0008}
+.hcard .top{display:flex;gap:10px;align-items:center}
+.hcard canvas{width:48px;height:48px;image-rendering:pixelated}
+.hcard .n{color:var(--fg_b);font-size:15px}.hcard .r{color:var(--grey);font-size:12px}
+.hcard .row{font-size:12px;color:var(--grey);margin-top:6px}.hcard .row b{color:var(--fg);font-weight:normal}
+.mlist{padding:0 12px 10px}
+.mlist .mline{padding:4px 0}
+
+.pane{display:flex;flex-direction:column;flex:1;min-height:0}
+.nl{display:flex;gap:6px;align-items:center;padding:2px 12px 2px 26px;color:var(--grey);font-size:13px;cursor:pointer;white-space:nowrap}
+.nl .tx{overflow:hidden;text-overflow:ellipsis}
+.nl:hover{background:var(--bg1);color:var(--fg_b)}
+.nl .pi{width:14px;height:14px}
+.ibox .card{margin:0 0 8px;max-width:620px;padding:10px 12px}
+.ibox .sum{font-size:14px}
+</style></head><body>
+<div class="note">v9: Inbox is a tab. Closed: single-line notifications under it (click → the conversation). Open (click "Inbox"): the pending cards with summaries in the main area.</div>
+
+
+<div class="app">
+  <div class="rail">
+    <div class="srv" title="Home / all projects" data-big><svg class="pi" xmlns="http://www.w3.org/2000/svg" fill="currentColor" viewBox="0 0 24 24"> <path d="M4 20h16v2H4zm16-10h2v10h-2zM2 10h2v10H2zm2-2h2v2H4zm2-2h2v2H6zm2-2h2v2H8zm2-2h4v2h-4zm4 2h2v2h-2zm2 2h2v2h-2zm2 2h2v2h-2zM8 14h2v6H8zm2-2h4v2h-4zm4 2h2v6h-2z"/> </svg></div>
+    <div class="rsep"></div>
+    <div class="srv on" title="club-device"><canvas data-px="club-device"></canvas><span class="pip">1</span></div>
+    <div class="srv" title="dune"><canvas data-px="dune"></canvas><span class="dotb"></span></div>
+    <div class="srv" title="infra"><canvas data-px="infra"></canvas><span class="pip">1</span></div>
+    <div class="srv" title="quick agents (no project)"><svg class="pi" xmlns="http://www.w3.org/2000/svg" fill="currentColor" viewBox="0 0 24 24"> <path d="M5 7h14v2H5zm0 12h14v2H5zM3 9h2v10H3zm16 0h2v10h-2zM1 13h2v2H1zm20 0h2v2h-2zM11 5h2v2h-2zM7 3h4v2H7zm1 9h2v4H8zm6 0h2v4h-2z"/> </svg></div>
+    <div class="rsep"></div>
+    <div class="srv add" title="New project"><svg class="pi big" xmlns="http://www.w3.org/2000/svg" fill="currentColor" viewBox="0 0 24 24"> <path d="M13 11h7v2h-7v7h-2v-7H4v-2h7V4h2v7Z"/> </svg></div>
+  </div>
+  <div class="side"><div class="sscroll">
+    <div class="sec c-b" style="font-size:14px;padding-top:2px">club-device ▾</div>
+    <div class="item tabi" id="inboxTab" onclick="showInbox()"><svg class="pi" xmlns="http://www.w3.org/2000/svg" fill="currentColor" viewBox="0 0 24 24"> <path d="M2 4h2v16H2zm2 16h16v2H4zM20 4h2v16h-2zM4 2h16v2H4zm0 12h4v2H4zm4 2h8v2H8zm8-2h4v2h-4z"/> </svg> Inbox <span class="badge red">3</span></div>
+    <div class="nl" onclick="showChannel()"><span class="c-yellow"><svg class="pi" xmlns="http://www.w3.org/2000/svg" fill="currentColor" viewBox="0 0 24 24"> <path d="M6 4H4v16h2zm10-2H6v2h10zm4 4h-2v14h2zm-2 14H6v2h12zM16 4h2v2h-2zm-4 0h2v6h-2z"/> <path d="M12 8h6v2h-6zm-4 8h8v2H8zm0-4h8v2H8zm0-4h2v2H8z"/> </svg></span><span class="tx">Pearl: plan v2 ready · WA login</span></div>
+    <div class="nl" onclick="showChannel()"><span class="c-red"><svg class="pi" xmlns="http://www.w3.org/2000/svg" fill="currentColor" viewBox="0 0 24 24"> <path d="M19 21H5v-2h14v2ZM5 19H3v-4h2v4Zm16 0h-2v-4h2v4ZM13 5h2v2h2v2h-4v8h-2V9H7V7h2V5h2V3h2v2Z"/> </svg></span><span class="tx">Pearl: deploy to prod · infra</span></div>
+    <div class="nl" onclick="showChannel()"><span class="c-blue"><svg class="pi" xmlns="http://www.w3.org/2000/svg" fill="currentColor" viewBox="0 0 24 24"> <path d="M4 2h4v2H4zm0 6h4v2H4zM2 4h2v4H2zm6 0h2v4H8zm8 10h4v2h-4zm0 6h4v2h-4zm-2-4h2v4h-2zm6 0h2v4h-2zM5 12h2v10H5zm7 0h2v2h-2zm-2-2h2v2h-2z"/> </svg></span><span class="tx">merge ready · fuzz adb · dune</span></div>
+
+    <div class="sec">CHANNELS</div>
+    <div class="item on" id="chanTab" onclick="showChannel()"><svg class="pi" xmlns="http://www.w3.org/2000/svg" fill="currentColor" viewBox="0 0 24 24"> <path d="M9 3h2v5H9zm6 0h2v5h-2zm-7 7h2v4H8zm6 0h2v4h-2zm-7 6h2v5H7zm6 0h2v5h-2zM3 8h18v2H3zm0 6h18v2H3z"/> </svg> agents</div>
+    <div class="item sub">└ WA login flow <span class="badge warn">plan</span></div>
+    <div class="item sub">└ fuzz adb bridge</div>
+    <div class="item sub c-dim">└ 14 closed</div>
+
+    <div class="sec">VIEWS</div>
+    <div class="item"><svg class="pi" xmlns="http://www.w3.org/2000/svg" fill="currentColor" viewBox="0 0 24 24"> <path d="M6 2h12v2H6zm0 18h12v2H6zM4 4h2v16H4zm14 0h2v16h-2zm-7 13h2v2h-2z"/> </svg> device live</div>
+    <div class="item"><svg class="pi" xmlns="http://www.w3.org/2000/svg" fill="currentColor" viewBox="0 0 24 24"> <path d="M7 2h10v2H7zm1 2h2v16H8zm2 16h4v2h-4zm4-16h2v16h-2z"/> <path d="M8 13h8v2H8z"/> </svg> test board</div>
+    <div class="item"><svg class="pi" xmlns="http://www.w3.org/2000/svg" fill="currentColor" viewBox="0 0 24 24"> <path d="M14 2h6v2h-6zm0 18h6v2h-6zM4 20h10v2H4zm8-16h2v16h-2zm8 0h2v16h-2zM2 16h2v4H2zm2-2h8v2H4zm12 2h2v2h-2zM6 12h2v2H6zM4 8h2v4H4zm2-2h4v2H6zm4 2h2v2h-2z"/> </svg> design: login</div>
+
+    <div class="sec">DOCS</div>
+    <div class="item"><svg class="pi" xmlns="http://www.w3.org/2000/svg" fill="currentColor" viewBox="0 0 24 24"> <path d="M6 4H4v16h2zm10-2H6v2h10zm4 4h-2v14h2zm-2 14H6v2h12zM16 4h2v2h-2zm-4 0h2v6h-2z"/> <path d="M12 8h6v2h-6zm-4 8h8v2H8zm0-4h8v2H8zm0-4h2v2H8z"/> </svg> plan v2: WA login <span class="badge warn">approve</span></div>
+    <div class="item"><svg class="pi" xmlns="http://www.w3.org/2000/svg" fill="currentColor" viewBox="0 0 24 24"> <path d="M6 4H4v16h2zm10-2H6v2h10zm4 4h-2v14h2zm-2 14H6v2h12zM16 4h2v2h-2zm-4 0h2v6h-2z"/> <path d="M12 8h6v2h-6zm-4 8h8v2H8zm0-4h8v2H8zm0-4h2v2H8z"/> </svg> spec: WA login</div>
+    <div class="item"><svg class="pi" xmlns="http://www.w3.org/2000/svg" fill="currentColor" viewBox="0 0 24 24"> <path d="M6 2h14v2H6zm0 18h14v2H6zM20 4h2v16h-2zM4 4h2v16H4z"/> <path d="M2 7h6v2H2zm0 4h6v2H2zm0 4h6v2H2zM16 4h2v16h-2z"/> </svg> logbook</div>
+    <div class="item"><svg class="pi" xmlns="http://www.w3.org/2000/svg" fill="currentColor" viewBox="0 0 24 24"> <path d="M11 16h4v2h-4zm-8 0h4v2H3zm16 0h4v2h-4zM9 16h2v6H9zm-8 0h2v6H1zm16 0h2v6h-2z"/> <path d="M9 20h6v2H9zm-8 0h6v2H1zm16 0h6v2h-6z"/> <path d="M13 16h2v6h-2zm-8 0h2v6H5zm16 0h2v6h-2zM8 8h8v2H8z"/> <path d="M8 2h2v8H8z"/> <path d="M8 2h8v2H8z"/> <path d="M14 2h2v8h-2zM3 14h2v3H3zm2-2h14v2H5zm14 2h2v3h-2z"/> <path d="M11 9h2v9h-2zm5-4h2v2h-2zm-5-5h2v2h-2zM6 5h2v2H6z"/> </svg> state machines</div>
+
+    <div class="sec">PROJECT</div>
+    <div class="item"><svg class="pi" xmlns="http://www.w3.org/2000/svg" fill="currentColor" viewBox="0 0 24 24"> <path d="M4 2h16v2H4zm0 18h16v2H4zM2 4h2v16H2zm18 0h2v16h-2zM8 6h2v2H8zm8 12h-2v-2h2zM6 8h2v2H6zm12 8h-2v-2h2zM8 10h2v2H8zm8 4h-2v-2h2zm-6-6h6v2h-6zm4 8H8v-2h6zm2-12h2v4h-2zM8 20H6v-4h2z"/> </svg> codegraph</div>
+    <div class="item"><svg class="pi" xmlns="http://www.w3.org/2000/svg" fill="currentColor" viewBox="0 0 24 24"><path d="M14 22H12V20H14V22ZM20 22H18V20H20V22ZM5 19H9V21H3V15H5V19ZM18 20H16V18H18V20ZM22 20H20V18H22V20ZM11 19H9V16H11V19ZM20 18H18V16H20V18ZM13 16H11V13H13V16ZM8 15H5V13H8V15ZM11 13H8V11H11V13ZM15 13H13V11H15V13ZM21 13H19V11H21V13ZM4 12H2V10H4V12ZM13 11H11V9H13V11ZM17 11H15V9H17V11ZM15 9H13V7H15V9ZM19 9H17V7H19V9ZM6 8H4V6H6V8ZM17 7H15V5H17V7ZM21 7H19V5H17V3H21V7ZM4 6H2V4H4V6ZM8 6H6V4H8V6ZM13 5H11V3H13V5ZM6 4H4V2H6V4Z"/></svg> skills · 7</div>
+    <div class="item"><svg class="pi" xmlns="http://www.w3.org/2000/svg" fill="currentColor" viewBox="0 0 24 24"> <path d="M6 7h4v2H6zm0 8h4v2H6zM2 5h2v14H2zm18 0h2v14h-2zM4 19h16v2H4zM4 3h16v2H4zm0 8h16v2H4z"/> </svg> machines</div>
+  </div>
+  </div>
+
+  <div class="main">
+   <div id="chan" class="pane">
+    <div class="chead"><span class="c-b" style="display:flex;gap:6px;align-items:center"><svg class="pi" xmlns="http://www.w3.org/2000/svg" fill="currentColor" viewBox="0 0 24 24"> <path d="M9 3h2v5H9zm6 0h2v5h-2zm-7 7h2v4H8zm6 0h2v4h-2zm-7 6h2v5H7zm6 0h2v5h-2zM3 8h18v2H3zm0 6h18v2H3z"/> </svg>agents</span><span class="c-grey">› WA login flow</span><span class="spacer"></span><span class="c-dim">thread · 9 members · live</span></div>
+    <div class="feed">
+      <div class="m"><div class="av"><canvas data-px="Pearl"></canvas></div><div><span class="who">Pearl</span><span class="t">16:21</span>
+        <div class="body">New task from you: <span class="c-b">WA login flow</span>. <span class="mention" data-agent="CEO"><canvas data-px="CEO"></canvas>CEO</span> explain value, <span class="mention" data-agent="CTO"><canvas data-px="CTO"></canvas>CTO</span> risks, <span class="mention" data-agent="Tony"><canvas data-px="Tony"></canvas>Tony</span> map the login classes.</div></div></div>
+      <div class="seen">✓ seen by CEO · CTO · Tony · Saul · Mark</div>
+
+      <div class="m"><div class="av"><canvas data-px="CEO"></canvas></div><div><span class="who">CEO</span><span class="t">16:23</span>
+        <div class="body">In plain words: users log in once and the device stays linked. Good for retention. Go.</div></div></div>
+
+      <div class="m"><div class="av"><canvas data-px="CTO"></canvas></div><div><span class="who">CTO</span><span class="t">16:24</span>
+        <div class="body">Risk: session tokens stored on disk in clear. Needs Android Keystore. Cost: +1 day.</div></div></div>
+
+      <div class="m"><div class="av"><canvas data-px="Tony"></canvas></div><div><span class="who">Tony</span><span class="t">16:30</span>
+        <div class="body">Found it. Renamed in the graph:</div>
+        <div class="tool ok">codegraph.rename  a.b.c → LoginManager · a.b.d → TokenStore  (exact, 31 refs)</div></div></div>
+
+      <div class="m"><div class="av"><canvas data-px="Saul"></canvas></div><div><span class="who">Saul</span><span class="t">16:38</span>
+        <div class="body"><span class="mention" data-agent="Pearl"><canvas data-px="Pearl"></canvas>Pearl</span> plan v2 ok after the Keystore change. Improver left 2 notes.</div></div></div>
+
+      <div class="m"><div class="av"><canvas data-px="Pearl"></canvas></div><div><span class="who">Pearl</span><span class="t">16:40</span>
+        <div class="body">Plan ready for you.</div>
+        <div class="appr"><span class="c-b"><svg class="pi" xmlns="http://www.w3.org/2000/svg" fill="currentColor" viewBox="0 0 24 24"> <path d="M6 4H4v16h2zm10-2H6v2h10zm4 4h-2v14h2zm-2 14H6v2h12zM16 4h2v2h-2zm-4 0h2v6h-2z"/> <path d="M12 8h6v2h-6zm-4 8h8v2H8zm0-4h8v2H8zm0-4h2v2H8z"/> </svg> plan v2: WA login flow</span> <span class="c-grey">· 4 devs · 4 pentesters · est. 2 days</span><br>
+          <span class="c-grey">CEO ok · CTO ok (Keystore) · Saul ok · improver: 2 notes</span><br>
+          <span class="btn primary">Approve</span><span class="btn">Open</span><span class="btn">Comment</span></div></div></div>
+
+      <div class="m"><div class="av"><canvas data-px="Mark"></canvas></div><div><span class="who">Mark</span><span class="t">16:41</span>
+        <div class="body">Prepping the worktree while we wait. <span class="mention" data-agent="Leo"><canvas data-px="Leo"></canvas>Leo</span> take the fuzz harness?</div>
+        <div class="tool run">run_task build · on build-box · queued 1/2</div></div></div>
+    </div>
+    <div class="comp"><div class="p">›</div><div class="i">Message # agents · @mention to steer · drop any file</div><div class="a"><svg class="pi" xmlns="http://www.w3.org/2000/svg" fill="currentColor" viewBox="0 0 24 24"> <path d="M7 7v10H5V7zm12 0v12h-2V7zm-8 2v10H9V9zm4 0v8h-2V9zm0-6v2H9V3zm-2 4v2h-2V7zm4 12v2h-6v-2zm0-14v2h-2V5zM9 5v2H7V5z"/> </svg></div></div>
+   </div>
+   <div id="inbox" class="pane" style="display:none">
+    <div class="chead"><span class="c-b" style="display:flex;gap:6px;align-items:center"><svg class="pi" xmlns="http://www.w3.org/2000/svg" fill="currentColor" viewBox="0 0 24 24"> <path d="M2 4h2v16H2zm2 16h16v2H4zM20 4h2v16h-2zM4 2h16v2H4zm0 12h4v2H4zm4 2h8v2H8zm8-2h4v2h-4z"/> </svg>Inbox</span><span class="c-grey">· 3 pending · across all projects</span><span class="spacer"></span><span class="c-dim">click a card → opens the conversation</span></div>
+    <div class="feed ibox"><div class="card warn ib" onclick="showChannel()"><div class="ttl"><svg class="pi" xmlns="http://www.w3.org/2000/svg" fill="currentColor" viewBox="0 0 24 24"> <path d="M6 4H4v16h2zm10-2H6v2h10zm4 4h-2v14h2zm-2 14H6v2h12zM16 4h2v2h-2zm-4 0h2v6h-2z"/> <path d="M12 8h6v2h-6zm-4 8h8v2H8zm0-4h8v2H8zm0-4h2v2H8z"/> </svg> Plan v2 ready</div>
+      <div class="sum">Pearl wants to start the WA login flow: 4 devs, Keystore for tokens, ~2 days.</div>
+      <div class="go"><svg class="pi" xmlns="http://www.w3.org/2000/svg" fill="currentColor" viewBox="0 0 24 24"> <path d="M6 16h14v-2H6zm-2-2h2V4H4z"/> <path d="M16 10h-2v8h2zm2 2h-2v2h2zm0 4h-2v2h2zm-2 2h-2v2h2z"/> </svg> #agents › WA login flow</div></div>
+    <div class="card red ib" onclick="showChannel()"><div class="ttl"><svg class="pi" xmlns="http://www.w3.org/2000/svg" fill="currentColor" viewBox="0 0 24 24"> <path d="M19 21H5v-2h14v2ZM5 19H3v-4h2v4Zm16 0h-2v-4h2v4ZM13 5h2v2h2v2h-4v8h-2V9H7V7h2V5h2V3h2v2Z"/> </svg> Deploy to prod</div>
+      <div class="sum">Pearl wants to reload nginx on prod with the new rate-limit config.</div>
+      <div class="go"><svg class="pi" xmlns="http://www.w3.org/2000/svg" fill="currentColor" viewBox="0 0 24 24"> <path d="M6 16h14v-2H6zm-2-2h2V4H4z"/> <path d="M16 10h-2v8h2zm2 2h-2v2h2zm0 4h-2v2h2zm-2 2h-2v2h2z"/> </svg> #agents › nginx rate limit · infra</div></div>
+    <div class="card blue ib" onclick="showChannel()"><div class="ttl"><svg class="pi" xmlns="http://www.w3.org/2000/svg" fill="currentColor" viewBox="0 0 24 24"> <path d="M4 2h4v2H4zm0 6h4v2H4zM2 4h2v4H2zm6 0h2v4H8zm8 10h4v2h-4zm0 6h4v2h-4zm-2-4h2v4h-2zm6 0h2v4h-2zM5 12h2v10H5zm7 0h2v2h-2zm-2-2h2v2h-2z"/> </svg> Merge ready</div>
+      <div class="sum">fuzz adb bridge: tests green, pentest 0 findings, improver 1 note.</div>
+      <div class="go"><svg class="pi" xmlns="http://www.w3.org/2000/svg" fill="currentColor" viewBox="0 0 24 24"> <path d="M6 16h14v-2H6zm-2-2h2V4H4z"/> <path d="M16 10h-2v8h2zm2 2h-2v2h2zm0 4h-2v2h2zm-2 2h-2v2h2z"/> </svg> #agents › fuzz adb bridge · dune</div></div>
+
+    </div>
+   </div>
+  </div>
+
+  <div class="right">
+    <div class="sec">TEAM · club-device</div>
+    <div class="uplh">click a member → change picture, name, model</div>
+    <div class="mem2 uav" data-agent="Pearl" data-role="orchestrator" data-act="waiting on you" data-mach=""><span class="mav"><canvas data-px="Pearl"></canvas><span class="sq in on"></span></span><div><div class="nm">Pearl</div><div class="st2">waiting on you</div></div></div>
+    <div class="mem2 uav" data-agent="Tony" data-role="reverse engineer" data-act="explore LoginManager" data-mach="devbox"><span class="mav"><canvas data-px="Tony"></canvas><span class="sq in busy"></span></span><div><div class="nm">Tony</div><div class="st2">explore LoginManager <span class="mtag"><svg class="pi" xmlns="http://www.w3.org/2000/svg" fill="currentColor" viewBox="0 0 24 24"> <path d="M6 7h4v2H6zm0 8h4v2H6zM2 5h2v14H2zm18 0h2v14h-2zM4 19h16v2H4zM4 3h16v2H4zm0 8h16v2H4z"/> </svg>devbox</span></div></div></div>
+    <div class="mem2 uav" data-agent="Mark" data-role="developer" data-act="build" data-mach="build-box"><span class="mav"><canvas data-px="Mark"></canvas><span class="sq in busy"></span></span><div><div class="nm">Mark</div><div class="st2">build <span class="mtag"><svg class="pi" xmlns="http://www.w3.org/2000/svg" fill="currentColor" viewBox="0 0 24 24"> <path d="M6 7h4v2H6zm0 8h4v2H6zM2 5h2v14H2zm18 0h2v14h-2zM4 19h16v2H4zM4 3h16v2H4zm0 8h16v2H4z"/> </svg>build-box</span></div></div></div>
+    <div class="mem2 uav" data-agent="Leo" data-role="developer" data-act="fuzz 3/12" data-mach="build-box"><span class="mav"><canvas data-px="Leo"></canvas><span class="sq in busy"></span></span><div><div class="nm">Leo</div><div class="st2">fuzz 3/12 <span class="mtag"><svg class="pi" xmlns="http://www.w3.org/2000/svg" fill="currentColor" viewBox="0 0 24 24"> <path d="M6 7h4v2H6zm0 8h4v2H6zM2 5h2v14H2zm18 0h2v14h-2zM4 19h16v2H4zM4 3h16v2H4zm0 8h16v2H4z"/> </svg>build-box</span></div></div></div>
+    <div class="mem2 uav" data-agent="Owen" data-role="developer" data-act="idle" data-mach=""><span class="mav"><canvas data-px="Owen"></canvas><span class="sq in "></span></span><div><div class="nm">Owen</div><div class="st2">idle</div></div></div>
+    <div class="mem2 uav" data-agent="Hugo" data-role="developer" data-act="idle" data-mach=""><span class="mav"><canvas data-px="Hugo"></canvas><span class="sq in "></span></span><div><div class="nm">Hugo</div><div class="st2">idle</div></div></div>
+    <div class="mem2 uav" data-agent="John" data-role="tester" data-act="idle" data-mach=""><span class="mav"><canvas data-px="John"></canvas><span class="sq in "></span></span><div><div class="nm">John</div><div class="st2">idle</div></div></div>
+    <div class="mem2 uav" data-agent="Saul" data-role="plan reviewer" data-act="idle" data-mach=""><span class="mav"><canvas data-px="Saul"></canvas><span class="sq in "></span></span><div><div class="nm">Saul</div><div class="st2">idle</div></div></div>
+    <div class="mem2 uav" data-agent="CEO" data-role="owner (non-technical)" data-act="idle" data-mach=""><span class="mav"><canvas data-px="CEO"></canvas><span class="sq in "></span></span><div><div class="nm">CEO</div><div class="st2">idle</div></div></div>
+    <div class="mem2 uav" data-agent="CTO" data-role="tech lead" data-act="idle" data-mach=""><span class="mav"><canvas data-px="CTO"></canvas><span class="sq in "></span></span><div><div class="nm">CTO</div><div class="st2">idle</div></div></div>
+    <div class="mem2 uav" data-agent="Pentest" data-role="pentesters ×4" data-act="after merge-ready" data-mach=""><span class="mav"><canvas data-px="Pentest"></canvas><span class="sq in "></span></span><div><div class="nm">Pentest</div><div class="st2">after merge-ready</div></div></div>
+
+    <div class="sec">MACHINES</div>
+    <div class="mlist">    
+      <div class="mline"><span class="mic"><svg class="pi" xmlns="http://www.w3.org/2000/svg" fill="currentColor" viewBox="0 0 24 24"> <path d="M6 7h4v2H6zm0 8h4v2H6zM2 5h2v14H2zm18 0h2v14h-2zM4 19h16v2H4zM4 3h16v2H4zm0 8h16v2H4z"/> </svg><span class="sq in busy"></span></span>
+        <div class="mname"><div class="c-b">build-box</div><div class="stats"><span class="stat c-blue"><svg class="pi" xmlns="http://www.w3.org/2000/svg" fill="currentColor" viewBox="0 0 24 24"> <path d="M5 3h14v2H5zm0 16h14v2H5zM3 5h2v14H3zm16 0h2v14h-2zM9 7h6v2H9zm0 8h6v2H9zM7 9h2v6H7zm8 0h2v6h-2zm-4-8h2v2h-2zm0 20h2v2h-2zM1 11h2v2H1zm20 0h2v2h-2zm0-4h2v2h-2zm0 8h2v2h-2zM1 15h2v2H1zm0-8h2v2H1zm6-6h2v2H7zm8 0h2v2h-2zm0 20h2v2h-2zm-8 0h2v2H7z"/> </svg>72%</span><span class="stat c-purple"><svg class="pi" xmlns="http://www.w3.org/2000/svg" fill="currentColor" viewBox="0 0 24 24"> <path d="M3 4h18v2H3zM1 6h2v3H1zm0 5h2v7H1zm20 0h2v7h-2zM3 9h2v2H3zm16 0h2v2h-2zm2-3h2v3h-2zM3 18h18v2H3zm0-4h18v2H3zm2 2h2v2H5zm4 0h2v2H9zm4 0h2v2h-2zm4 0h2v2h-2zM7 8h2v4H7zm4 0h2v4h-2zm4 0h2v4h-2z"/> </svg>32%</span><span class="stat c-green"><svg class="pi" xmlns="http://www.w3.org/2000/svg" fill="currentColor" viewBox="0 0 24 24"> <path d="M2 6h2v4H2zm0 4h2v4H2zm0 4h2v4H2zm18-8h2v4h-2zm0 4h2v4h-2zm0 4h2v4h-2zM4 4h4v2H4zm0 8h4v-2H4zm0 4h4v-2H4zm0 4h4v-2H4zM16 4h4v2h-4zm0 8h4v-2h-4zm0 4h4v-2h-4zm0 4h4v-2h-4zM8 2h8v2H8zm0 12h8v-2H8zm0 4h8v-2H8zm0 4h8v-2H8z"/> </svg>28%</span></div></div>
+        <div class="users"><span class="mav uav" data-agent="Mark"><canvas data-px="Mark"></canvas></span><span class="mav uav" data-agent="Leo"><canvas data-px="Leo"></canvas></span></div></div>
+      <div class="mline"><span class="mic"><svg class="pi" xmlns="http://www.w3.org/2000/svg" fill="currentColor" viewBox="0 0 24 24"> <path d="M6 7h4v2H6zm0 8h4v2H6zM2 5h2v14H2zm18 0h2v14h-2zM4 19h16v2H4zM4 3h16v2H4zm0 8h16v2H4z"/> </svg><span class="sq in on"></span></span>
+        <div class="mname"><div class="c-b">devbox</div><div class="stats"><span class="stat c-blue"><svg class="pi" xmlns="http://www.w3.org/2000/svg" fill="currentColor" viewBox="0 0 24 24"> <path d="M5 3h14v2H5zm0 16h14v2H5zM3 5h2v14H3zm16 0h2v14h-2zM9 7h6v2H9zm0 8h6v2H9zM7 9h2v6H7zm8 0h2v6h-2zm-4-8h2v2h-2zm0 20h2v2h-2zM1 11h2v2H1zm20 0h2v2h-2zm0-4h2v2h-2zm0 8h2v2h-2zM1 15h2v2H1zm0-8h2v2H1zm6-6h2v2H7zm8 0h2v2h-2zm0 20h2v2h-2zm-8 0h2v2H7z"/> </svg>18%</span><span class="stat c-purple"><svg class="pi" xmlns="http://www.w3.org/2000/svg" fill="currentColor" viewBox="0 0 24 24"> <path d="M3 4h18v2H3zM1 6h2v3H1zm0 5h2v7H1zm20 0h2v7h-2zM3 9h2v2H3zm16 0h2v2h-2zm2-3h2v3h-2zM3 18h18v2H3zm0-4h18v2H3zm2 2h2v2H5zm4 0h2v2H9zm4 0h2v2h-2zm4 0h2v2h-2zM7 8h2v4H7zm4 0h2v4h-2zm4 0h2v4h-2z"/> </svg>47%</span><span class="stat c-green"><svg class="pi" xmlns="http://www.w3.org/2000/svg" fill="currentColor" viewBox="0 0 24 24"> <path d="M2 6h2v4H2zm0 4h2v4H2zm0 4h2v4H2zm18-8h2v4h-2zm0 4h2v4h-2zm0 4h2v4h-2zM4 4h4v2H4zm0 8h4v-2H4zm0 4h4v-2H4zm0 4h4v-2H4zM16 4h4v2h-4zm0 8h4v-2h-4zm0 4h4v-2h-4zm0 4h4v-2h-4zM8 2h8v2H8zm0 12h8v-2H8zm0 4h8v-2H8zm0 4h8v-2H8z"/> </svg>61%</span></div></div>
+        <div class="users"><span class="mav uav" data-agent="Tony"><canvas data-px="Tony"></canvas></span></div></div>
+      <div class="more">+ 2 idle · mac, prod</div>
+    </div>
+  </div>
+</div>
+<script>
+const pal=['#ea6962','#d8a657','#a9b665','#7daea3','#d3869b','#e78a4e','#89b482','#ddc7a1'];
+function h(str){let x=2166136261;for(const c of str){x^=c.charCodeAt(0);x=Math.imul(x,16777619)}return x>>>0}
+function paint(cv){
+  const k=cv.dataset.px,n=8;cv.width=n;cv.height=n;const g=cv.getContext('2d');
+  let x=h(k);const fg=pal[x%pal.length];const bg='#32302f';
+  g.fillStyle=bg;g.fillRect(0,0,n,n);
+  for(let yy=1;yy<n-1;yy++)for(let xx=1;xx<n/2;xx++){x=Math.imul(x^(x>>>13),1274126177)>>>0;
+    if(x%100<52){g.fillStyle=fg;g.fillRect(xx,yy,1,1);g.fillRect(n-1-xx,yy,1,1)}}
+}
+document.querySelectorAll('canvas[data-px]').forEach(paint);
+const info={Pearl:['orchestrator','claude · opus','waiting on your approval of plan v2',''],Tony:['reverse engineer','claude · opus','explore LoginManager (codegraph)','devbox'],Mark:['developer','codex · gpt','run_task build','build-box'],Leo:['developer','claude · sonnet','fuzz adb bridge 3/12','build-box'],CEO:['owner (non-technical)','gpt',"idle",''],CTO:['tech lead','claude · opus','idle',''],Saul:['plan reviewer','kimi','idle',''],John:['tester','claude · sonnet','idle','']};
+const hc=document.createElement('div');hc.className='hcard';document.body.appendChild(hc);
+document.querySelectorAll('.uav,.mention').forEach(el=>{
+  el.addEventListener('mouseenter',e=>{const n=el.dataset.agent;const i=info[n]||[el.dataset.role||'agent','claude',el.dataset.act||'idle',el.dataset.mach||''];
+    hc.innerHTML=`<div class="top"><canvas data-px="${n}"></canvas><div><div class="n">${n}</div><div class="r">${i[0]} · ${i[1]}</div></div></div><div class="row">doing: <b>${i[2]}</b></div>${i[3]?`<div class="row">on: <b>${i[3]}</b></div>`:''}<div class="row">memory: <b>12 lessons</b> · tasks: <b>41</b></div>`;
+    paint(hc.querySelector('canvas'));const r=el.getBoundingClientRect();hc.style.display='block';
+    let x=r.right+8,y=r.top;if(x+250>innerWidth)x=r.left-250;if(y+150>innerHeight)y=innerHeight-160;hc.style.left=x+'px';hc.style.top=y+'px';});
+  el.addEventListener('mouseleave',()=>hc.style.display='none');
+});
+
+
+function showInbox(){chan.style.display='none';inbox.style.display='flex';inboxTab.classList.add('on');chanTab.classList.remove('on');document.querySelectorAll('.nl').forEach(e=>e.style.display='none')}
+function showChannel(){inbox.style.display='none';chan.style.display='flex';inboxTab.classList.remove('on');chanTab.classList.add('on');document.querySelectorAll('.nl').forEach(e=>e.style.display='flex')}
+</script></body></html>
