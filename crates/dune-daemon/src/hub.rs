@@ -1,0 +1,149 @@
+//! Event hub: assigns sequence numbers, keeps a bounded ring of recent
+//! envelopes and fans events out to live subscribers, so a reconnecting
+//! client can resume from the last sequence number it saw.
+
+use std::collections::VecDeque;
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+use std::time::{SystemTime, UNIX_EPOCH};
+
+use dune_proto::{ENVELOPE_VERSION, Envelope, Event};
+use tokio::sync::broadcast;
+
+/// Default number of envelopes kept for resume.
+pub const DEFAULT_RING: usize = 4096;
+
+/// What a subscriber missed while it was away.
+#[derive(Debug, PartialEq)]
+pub enum Backlog {
+    /// Every envelope after the requested sequence, in order.
+    Replay(Vec<Envelope>),
+    /// The requested sequence is outside the ring (too old or ahead of the
+    /// head); the client must reload its state.
+    Resync { head_seq: u64 },
+}
+
+/// A subscription: the backlog to replay, then the live stream.
+///
+/// The receiver is created before the backlog is read, so no event falls
+/// between them. Callers must drop live envelopes whose `seq` is less than
+/// or equal to the last replayed one, as those may appear in both.
+#[derive(Debug)]
+pub struct Subscription {
+    pub backlog: Backlog,
+    pub live: broadcast::Receiver<Envelope>,
+}
+
+#[derive(Debug)]
+struct State {
+    next_seq: u64,
+    ring: VecDeque<Envelope>,
+}
+
+#[derive(Debug)]
+struct Inner {
+    capacity: usize,
+    state: Mutex<State>,
+    tx: broadcast::Sender<Envelope>,
+}
+
+/// Cheaply cloneable handle to the shared hub.
+#[derive(Debug, Clone)]
+pub struct Hub {
+    inner: Arc<Inner>,
+}
+
+impl Hub {
+    /// Creates a hub keeping the last `capacity` envelopes (at least 1).
+    #[must_use]
+    pub fn new(capacity: usize) -> Hub {
+        let capacity = capacity.max(1);
+        let (tx, _) = broadcast::channel(capacity);
+        let state = State {
+            next_seq: 1,
+            ring: VecDeque::with_capacity(capacity),
+        };
+
+        Hub {
+            inner: Arc::new(Inner {
+                capacity,
+                state: Mutex::new(state),
+                tx,
+            }),
+        }
+    }
+
+    /// Assigns the next sequence number, stores the envelope and broadcasts
+    /// it. Runs under the lock so sequence order equals broadcast order.
+    pub fn publish(&self, event: Event) -> Envelope {
+        let mut state = self.lock();
+        let envelope = Envelope {
+            v: ENVELOPE_VERSION,
+            seq: state.next_seq,
+            ts: now_ms(),
+            event,
+        };
+
+        state.next_seq += 1;
+        if state.ring.len() == self.inner.capacity {
+            state.ring.pop_front();
+        }
+        state.ring.push_back(envelope.clone());
+        // An error only means nobody is listening, which is fine.
+        let _ = self.inner.tx.send(envelope.clone());
+
+        envelope
+    }
+
+    /// Sequence number of the latest published envelope, 0 if none.
+    #[must_use]
+    pub fn head_seq(&self) -> u64 {
+        self.lock().next_seq - 1
+    }
+
+    /// Subscribes to live events and computes the backlog after
+    /// `resume_from`.
+    #[must_use]
+    pub fn subscribe(&self, resume_from: Option<u64>) -> Subscription {
+        let state = self.lock();
+        let live = self.inner.tx.subscribe();
+        let head = state.next_seq - 1;
+        let backlog = match resume_from {
+            None => Backlog::Replay(Vec::new()),
+            Some(seq) => replay_after(&state.ring, seq, head),
+        };
+
+        Subscription { backlog, live }
+    }
+
+    fn lock(&self) -> MutexGuard<'_, State> {
+        self.inner
+            .state
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+    }
+}
+
+fn replay_after(ring: &VecDeque<Envelope>, seq: u64, head: u64) -> Backlog {
+    if seq > head {
+        return Backlog::Resync { head_seq: head };
+    }
+    if seq == head {
+        return Backlog::Replay(Vec::new());
+    }
+    // `seq < head` means the ring is not empty.
+    let oldest = ring.front().map_or(head + 1, |e| e.seq);
+
+    if seq + 1 < oldest {
+        return Backlog::Resync { head_seq: head };
+    }
+
+    Backlog::Replay(ring.iter().filter(|e| e.seq > seq).cloned().collect())
+}
+
+fn now_ms() -> u64 {
+    let millis = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map_or(0, |d| d.as_millis());
+
+    u64::try_from(millis).unwrap_or(u64::MAX)
+}

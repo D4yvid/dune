@@ -10,3 +10,10 @@ path = "src/main.rs"
 
 [lints]
 workspace = true
+
+[dependencies]
+dune-proto = { version = "0.1.0", path = "../dune-proto" }
+tokio = { version = "1.55.0", features = ["sync"] }
+
+[dev-dependencies]
+tokio = { version = "1.55.0", features = ["macros", "rt"] }
