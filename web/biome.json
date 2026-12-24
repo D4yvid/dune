@@ -25,7 +25,9 @@
     }
   },
   "html": {
-    "formatter": { "enabled": false }
+    "formatter": {
+      "enabled": false
+    }
   },
   "linter": {
     "enabled": true,
@@ -33,11 +35,17 @@
       "complexity": {
         "noExcessiveCognitiveComplexity": {
           "level": "error",
-          "options": { "maxAllowedComplexity": 15 }
+          "options": {
+            "maxAllowedComplexity": 15
+          }
         }
       },
-      "suspicious": { "noExplicitAny": "error" },
-      "style": { "noNonNullAssertion": "error" }
+      "suspicious": {
+        "noExplicitAny": "error"
+      },
+      "style": {
+        "noNonNullAssertion": "error"
+      }
     }
   },
   "overrides": [
@@ -45,8 +53,24 @@
       "includes": ["**/*.svelte"],
       "linter": {
         "rules": {
-          "correctness": { "noUnusedImports": "off", "noUnusedVariables": "off" },
-          "style": { "useConst": "off", "useImportType": "off" }
+          "correctness": {
+            "noUnusedImports": "off",
+            "noUnusedVariables": "off"
+          },
+          "style": {
+            "useConst": "off",
+            "useImportType": "off"
+          }
+        }
+      }
+    },
+    {
+      "includes": ["src/lib/styles/base.css"],
+      "linter": {
+        "rules": {
+          "complexity": {
+            "noImportantStyles": "off"
+          }
         }
       }
     }
