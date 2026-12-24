@@ -53,7 +53,7 @@ The reference implementation for many mechanisms is **moe** (https://github.com/
 ## 5. Hard rules
 
 - **English only for everything technical**: code, identifiers, comments, docs, folder names, routes, commit messages, specs, plans, ADRs, UI strings of the default frontend. This is a locked global rule dune enforces on agents and also applies to dune's own repository. (Conversation with the owner can be in any language.)
-- **Agent names are English.** The default orchestrator is **Pearl** (name configurable).
+- **Agent names**: random Greek names by default, renamable. The default orchestrator is **Pearl** (name configurable).
 - **Irreversible or outward-facing actions always go to the owner**, in every mode: deploys to production, migrations on real data, deleting data or worktrees with changes, spending money, contacting people, secrets and credentials.
 - **dune follows its own rules.** Every rule dune applies to the projects it manages applies to the dune repository too: Conventional Commits, GitFlow (`main` for releases, `master` for development, `feature/*` and `bugfix/*` branches merged into `master` by pull request, no direct pushes to `main` or `master`, no merge without the owner's permission), the full quality baseline (§12.1), TDD (§14), English only. The repository is public on GitHub under AGPL-3.0-only; development is committed and pushed there so the owner can follow it.
 - **No approval without context.** Approve buttons exist only inside the conversation or document where the request is made, never in the inbox, a notification or a toast.
@@ -118,22 +118,27 @@ The reference implementation for many mechanisms is **moe** (https://github.com/
 - **Engine profiles**: an engine + account + model, so different agents can run on different harnesses/subscriptions (e.g. Pearl on Claude, Mark on Codex, Saul on Kimi). Quota/usage limits pause work instead of failing it (moe ADR 0034).
 - **Lean agents**: agents get only dune's MCP plus the project (moe ADR 0037), not the owner's global MCPs, unless the project enables more.
 
-## 9. The team
+## 9. The roster and its teams
 
-- Teams are **per project**, created from a **default set** and then customized. Each agent has: name, role, picture (uploaded by the owner, per project), engine profile, instructions, skills, and memory.
-- **Default roles**:
-  - **Orchestrator** (Pearl by default, name configurable): the owner's main contact; runs the workflow; in a continuous session.
-  - **CEO**: a non-technical owner; wants a plain explanation of the feature and its value before anything else.
-  - **CTO**: responsible for the feature/project: feasibility, cost, infrastructure, failure modes.
-  - **Plan reviewer** (e.g. Saul).
-  - **Code reviewer**.
-  - **Tester** (e.g. John): writes all the tests.
-  - **Developers**: a team working in parallel, **default 4** (e.g. Mark, Leo, Owen, Hugo).
-  - **Pentesters**: **default 4**, for projects that need them.
-  - **Improver**: reviews the whole package right before each owner approval and attaches a short list of improvements.
-  - Optional specialists per project: reverse engineer (e.g. Tony), tools builder (e.g. Paul), etc.
-- **Team sizes are configurable** per project and role.
-- **Projectless quick agents**: simple agents for small tasks (document conversion, quick questions) with no repo, no team, no gates.
+- Each project has a **roster** of agents, created from a **default set** and then customized. Each agent has: name, role, team, picture (uploaded by the owner, per project), engine profile, instructions, skills, and memory.
+- **Agents are grouped into teams** by discipline. Each team has a **lead** (one of its members) who triages what is sent to the team and assigns it.
+- **Default teams and roles** (sizes are defaults, configurable per project):
+
+| Team | Members (default) | What it does |
+|---|---|---|
+| **Leadership** | Orchestrator (Pearl, name configurable), CEO | Pearl is the owner's main contact, runs the workflow, continuous session. The CEO is a non-technical owner who wants a plain explanation of the feature and its value before anything else. |
+| **Architecture** | CTO (lead), 1 architect, plan reviewer | Engineers the solution without writing code: feasibility, cost, infrastructure, failure modes, ADRs, plan review. |
+| **Development** | 4 developers | Implement work items in parallel, TDD. |
+| **Design** | 1 designer (more for UI-heavy projects) | Works in the design tool (§19) and the design system. |
+| **Quality** | tester (lead), code reviewer, improver | Tests everything, reviews code, attaches improvement notes before each owner approval. |
+| **Security** | 4 pentesters (projects that need them) | Pentest every feature (§15). |
+| **Reverse Engineering** | 1 reverse engineer (projects that need it) | Decompiles and maps targets with codegraph (§16). |
+
+  Projects add custom teams and specialists (e.g. a tools builder).
+- **Team mentions**: a team can be mentioned like an agent (a chip with the team's icon and name). The message goes to the team lead, who answers or assigns; with an `all` flag it reaches every member.
+- **Work items can be assigned to a team** (§22.1); the lead or any idle member of that team claims it.
+- **Names**: by default each new agent gets a random Greek name (e.g. Ajax, Castor, Leander, Nikias), unique within the project; the owner can rename any agent. Pearl is the default orchestrator name.
+- **Projectless quick agents**: simple agents for small tasks (document conversion, quick questions) with no repo, no roster, no gates.
 
 ## 10. Workflow (mode C)
 
@@ -324,7 +329,7 @@ The frontend is built separately from the backend; the owner iterates on compone
 - **Inbox**: a tab. Closed: single-line clickable notifications under it. Open: pending items in the main area, each with a one-line summary of what the agent wants and why, and a link to the conversation. **No approve/deny buttons in the inbox** (§5).
 - **Channel**: Discord-style messages (picture, name, time); "seen by" line; tool calls as bordered lines (green done, yellow running); approval cards inline in the conversation.
 - **Mentions** are square chips with the agent's small picture and name (no `@Name` text).
-- **Team list**: picture with status square, name, and below it the current activity and, if any, the machine in use (server icon + name).
+- **Team list**: grouped by team (collapsible team headers with the lead first); each agent shows picture with status square, name, and below it the current activity and, if any, the machine in use (server icon + name).
 - **Machines list**: only machines in use; name, colored stats under it (CPU blue, memory purple, disk green, each with its icon and %), pictures of the agents using it on the right; one dim line for idle machines.
 - **Hover card** on any agent picture: picture, name, role, engine/model, current activity, machine, memory size.
 - **Customizable by agents**, including layout. Safeguards: a minimal, immutable **safe mode** (e.g. `/safe`: channel, Pearl chat, "roll back to previous version") no agent can change; every customization versioned and approved like code; one-click rollback; **per-device layouts** (phone, desktop, tablet).
