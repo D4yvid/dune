@@ -32,7 +32,7 @@ const current = $derived(active ? 'page' : undefined);
 </script>
 
 {#snippet body()}
-  {#if sub}<span class="branch" aria-hidden="true">└</span>{/if}
+  {#if sub}<span class="branch" aria-hidden="true"><Icon name="indent-branch" /></span>{/if}
   {#if icon}<Icon name={icon} />{/if}
   <span class="label">{@render children()}</span>
   {#if badge}<span class="badge">{@render badge()}</span>{/if}
@@ -71,6 +71,10 @@ const current = $derived(active ? 'page' : undefined);
   .item[aria-current='page'] {
     background: var(--bg-purple);
     color: var(--fg-bright);
+  }
+
+  .branch {
+    display: flex;
   }
 
   .sub {

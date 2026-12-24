@@ -22,10 +22,12 @@ test('is a button with a click handler, not current by default', async () => {
   expect(button).not.toHaveAttribute('aria-current');
 });
 
-test('a sub item shows the thread branch', () => {
+test('a sub item draws the thread branch as a pixel icon, not a font glyph', () => {
   render(SidebarItem, { sub: true, onclick: () => {}, children: text('WA login flow') });
+  const button = screen.getByRole('button');
 
-  expect(screen.getByRole('button')).toHaveTextContent('└');
+  expect(button.querySelector('.branch svg.icon')).not.toBeNull();
+  expect(button).not.toHaveTextContent('└');
 });
 
 test('renders a badge', () => {
