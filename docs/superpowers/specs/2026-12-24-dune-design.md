@@ -534,6 +534,8 @@ Frontend track runs in parallel from milestone 1, against the API.
 
 - **Distributed reverse engineering**: integrate RE tools (radare2 first; others such as Ghidra headless later) directly into dune, and split one analysis across several node machines at once. Example: analyze a large binary with radare2 on 8 machines, each taking a share of the functions/sections, with results merged into the project's codegraph and rename map (§16). Builds on node machines (§13), task terminals (§13.1) and the codegraph. Needs its own design when it is scheduled.
 
+- **Agent containers**: each agent gets its own small sandbox machine (an Alpine-based container or micro-VM with Nix for reproducible toolchains) where it works without risking the host: a broken build, a runaway process or an untrusted binary stays inside. Fits the existing model: the container is a node machine (§13) per agent or per session, the agent Unix user (Part II §7) becomes the container boundary, and the project's Nix setup defines the tools. Also gives the isolated environment needed to run untrusted attachments (§17). Needs its own design when it is scheduled.
+
 ## 27. Left to the builder
 
 Internal module boundaries beyond those named here, SQL schema details, crate names, choice of HTTP/WebSocket libraries, test frameworks per language, the exact semantic-search embedding approach, the exact mutation/fuzzing tools per language, and the wording of agent prompts.
