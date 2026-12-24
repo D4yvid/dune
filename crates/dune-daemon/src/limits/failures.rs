@@ -1,12 +1,11 @@
-//! Login throttling: a fixed window of failed attempts per client IP.
+//! Failure throttling: a fixed window of failed attempts per client IP, used
+//! for logins and for WebSocket token checks.
 
 use std::collections::HashMap;
 use std::net::IpAddr;
 use std::sync::{Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant};
 
-/// Failed logins allowed per IP within one window.
-pub const MAX_FAILURES: u32 = 5;
 /// Length of a window, counted from the first attempt after the previous
 /// window ended.
 pub const WINDOW: Duration = Duration::from_secs(60);
@@ -32,14 +31,15 @@ impl Window {
     }
 }
 
-/// Counts failed logins per IP. An attempt reserves a slot before the
-/// password is checked, and failures plus attempts still in flight may not
-/// exceed [`MAX_FAILURES`] inside one window, so parallel requests cannot
-/// slip past the limit. Once the limit is reached every attempt from that
-/// IP is refused until the window ends. A success only releases its slot.
-/// Time is passed in, which keeps the window testable without sleeping.
-#[derive(Debug, Default)]
-pub struct LoginLimiter {
+/// Counts failed attempts per IP. An attempt reserves a slot before the
+/// secret is checked, and failures plus attempts still in flight may not
+/// exceed the limit inside one window, so parallel requests cannot slip past
+/// it. Once the limit is reached every attempt from that IP is refused until
+/// the window ends. A success only releases its slot. Time is passed in,
+/// which keeps the window testable without sleeping.
+#[derive(Debug)]
+pub struct FailureLimiter {
+    max_failures: u32,
     windows: Mutex<HashMap<IpAddr, Window>>,
 }
 
@@ -47,12 +47,21 @@ pub struct LoginLimiter {
 /// dropping it (a success or an aborted request) releases the slot.
 #[derive(Debug)]
 pub struct Attempt<'a> {
-    limiter: &'a LoginLimiter,
+    limiter: &'a FailureLimiter,
     ip: IpAddr,
     settled: bool,
 }
 
-impl LoginLimiter {
+impl FailureLimiter {
+    /// A limiter allowing `max_failures` failures per IP within [`WINDOW`].
+    #[must_use]
+    pub fn new(max_failures: u32) -> FailureLimiter {
+        FailureLimiter {
+            max_failures,
+            windows: Mutex::default(),
+        }
+    }
+
     /// Reserves an attempt for `ip`, or `None` if it is rate limited.
     pub fn try_begin(&self, ip: IpAddr, now: Instant) -> Option<Attempt<'_>> {
         let mut windows = self.lock();
@@ -67,7 +76,7 @@ impl LoginLimiter {
 
         window.refresh(now);
 
-        if window.failures.saturating_add(window.in_flight) >= MAX_FAILURES {
+        if window.failures.saturating_add(window.in_flight) >= self.max_failures {
             return None;
         }
 
@@ -122,7 +131,13 @@ mod tests {
         IpAddr::from([10, 0, 0, last])
     }
 
-    fn fail_times(limiter: &LoginLimiter, ip: IpAddr, count: u32, now: Instant) {
+    const MAX_FAILURES: u32 = 5;
+
+    fn limiter() -> FailureLimiter {
+        FailureLimiter::new(MAX_FAILURES)
+    }
+
+    fn fail_times(limiter: &FailureLimiter, ip: IpAddr, count: u32, now: Instant) {
         for _ in 0..count {
             limiter.try_begin(ip, now).unwrap().fail(now);
         }
@@ -130,7 +145,7 @@ mod tests {
 
     #[test]
     fn blocks_after_five_failures_until_the_window_ends() {
-        let limiter = LoginLimiter::default();
+        let limiter = limiter();
         let start = Instant::now();
 
         fail_times(&limiter, ip(1), MAX_FAILURES, start);
@@ -148,8 +163,19 @@ mod tests {
     }
 
     #[test]
+    fn the_limit_is_configurable() {
+        let limiter = FailureLimiter::new(10);
+        let now = Instant::now();
+
+        fail_times(&limiter, ip(1), 9, now);
+        assert!(limiter.try_begin(ip(1), now).is_some());
+        fail_times(&limiter, ip(1), 1, now);
+        assert!(limiter.try_begin(ip(1), now).is_none());
+    }
+
+    #[test]
     fn failures_of_one_ip_do_not_block_another() {
-        let limiter = LoginLimiter::default();
+        let limiter = limiter();
         let now = Instant::now();
 
         fail_times(&limiter, ip(1), MAX_FAILURES, now);
@@ -160,7 +186,7 @@ mod tests {
 
     #[test]
     fn a_new_window_starts_after_the_old_one_expires() {
-        let limiter = LoginLimiter::default();
+        let limiter = limiter();
         let start = Instant::now();
 
         fail_times(&limiter, ip(1), MAX_FAILURES - 1, start);
@@ -173,7 +199,7 @@ mod tests {
 
     #[test]
     fn attempts_in_flight_count_against_the_limit() {
-        let limiter = LoginLimiter::default();
+        let limiter = limiter();
         let now = Instant::now();
         let held: Vec<Attempt<'_>> = (0..MAX_FAILURES)
             .map(|_| limiter.try_begin(ip(1), now).unwrap())
@@ -186,7 +212,7 @@ mod tests {
 
     #[test]
     fn successful_attempts_release_their_slot() {
-        let limiter = LoginLimiter::default();
+        let limiter = limiter();
         let now = Instant::now();
 
         for _ in 0..3 * MAX_FAILURES {

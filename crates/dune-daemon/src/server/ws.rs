@@ -1,4 +1,7 @@
-//! `GET /v1/ws`: origin and token checks, then the upgrade.
+//! `GET /v1/ws`: origin, failure-limit and token checks, then the upgrade.
+
+use std::net::IpAddr;
+use std::time::Instant;
 
 use axum::extract::State;
 use axum::extract::ws::WebSocketUpgrade;
@@ -9,6 +12,7 @@ use dune_store::devices;
 
 use super::SharedState;
 use super::http::{DEVICE_COOKIE, error_response};
+use super::limits::ClientIp;
 use super::session;
 use crate::auth;
 use crate::hub::now_ms;
@@ -23,6 +27,7 @@ const LIBRARY_LIMIT: usize = 16 * 1024 * 1024;
 
 pub(crate) async fn upgrade(
     State(state): State<SharedState>,
+    ClientIp(ip): ClientIp,
     headers: HeaderMap,
     ws: WebSocketUpgrade,
 ) -> Response {
@@ -37,18 +42,51 @@ pub(crate) async fn upgrade(
     };
     let token_hash = auth::hash_token(token);
 
-    match authenticate(&state, &token_hash).await {
-        Ok(Some(device_id)) => ws
+    match check_token(&state, ip, &token_hash).await {
+        Ok(device_id) => ws
             .max_message_size(LIBRARY_LIMIT)
             .max_frame_size(LIBRARY_LIMIT)
             .on_upgrade(move |socket| session::run(socket, state, device_id, token_hash)),
-        Ok(None) => error_response(StatusCode::UNAUTHORIZED, ErrorCode::Unauthorized),
-        Err(err) => {
-            tracing::error!(error = %err, "websocket authentication failed");
-
-            error_response(StatusCode::INTERNAL_SERVER_ERROR, ErrorCode::Internal)
-        }
+        Err(response) => response,
     }
+}
+
+/// Looks the token up unless `ip` already failed too often; an unknown token
+/// counts as a failure, a valid one does not.
+async fn check_token(
+    state: &SharedState,
+    ip: IpAddr,
+    token_hash: &str,
+) -> Result<String, Response> {
+    let Some(attempt) = state.token_failures.try_begin(ip, Instant::now()) else {
+        return Err(too_many_failures(ip));
+    };
+
+    match authenticate(state, token_hash).await {
+        Ok(Some(device_id)) => Ok(device_id),
+        Ok(None) => {
+            attempt.fail(Instant::now());
+            tracing::warn!(%ip, "websocket refused: unknown token");
+
+            Err(error_response(
+                StatusCode::UNAUTHORIZED,
+                ErrorCode::Unauthorized,
+            ))
+        }
+        Err(err) => Err(internal(&err)),
+    }
+}
+
+fn too_many_failures(ip: IpAddr) -> Response {
+    tracing::warn!(%ip, "websocket refused: too many failed token checks");
+
+    error_response(StatusCode::TOO_MANY_REQUESTS, ErrorCode::RateLimited)
+}
+
+fn internal(err: &anyhow::Error) -> Response {
+    tracing::error!(error = %err, "websocket authentication failed");
+
+    error_response(StatusCode::INTERNAL_SERVER_ERROR, ErrorCode::Internal)
 }
 
 /// No `Origin` (a non-browser client) passes; a present one must be listed.

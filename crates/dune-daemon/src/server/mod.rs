@@ -3,6 +3,7 @@
 mod commands;
 mod connections;
 mod http;
+mod limits;
 mod session;
 mod ws;
 
@@ -12,6 +13,7 @@ use std::sync::Arc;
 
 use anyhow::Context;
 use axum::Router;
+use axum::middleware;
 use axum::routing::{get, post};
 use dune_store::{Store, owner};
 use tokio::net::TcpListener;
@@ -21,15 +23,20 @@ use crate::auth;
 use crate::config::{ServerConfig, create_data_dir, database_path};
 use crate::fixtures::{Fixtures, spawn_script};
 use crate::hub::{DEFAULT_RING, Hub};
+use crate::limits::{FailureLimiter, KeyedBuckets, PasswordGate, Rate, TrustedProxies};
 use crate::owner_env;
-use crate::rate_limit::LoginLimiter;
 use connections::Connections;
 
 /// State shared by every request and connection.
 pub(crate) struct AppState {
     pub store: Store,
     pub hub: Hub,
-    pub limiter: LoginLimiter,
+    pub login_failures: FailureLimiter,
+    pub token_failures: FailureLimiter,
+    pub http_buckets: KeyedBuckets,
+    pub password_gate: PasswordGate,
+    pub trusted_proxies: TrustedProxies,
+    pub ws_commands: Rate,
     pub connections: Connections,
     pub fixtures: Option<Fixtures>,
     pub allowed_origins: Vec<String>,
@@ -114,11 +121,17 @@ fn open_state(config: &ServerConfig) -> anyhow::Result<SharedState> {
     }
 
     warn_about_modes(config);
+    let limits = &config.limits;
 
     Ok(Arc::new(AppState {
         store,
         hub: Hub::new(DEFAULT_RING, auth::generate_run_id()?),
-        limiter: LoginLimiter::default(),
+        login_failures: FailureLimiter::new(limits.login_failures),
+        token_failures: FailureLimiter::new(limits.ws_token_failures),
+        http_buckets: KeyedBuckets::new(limits.http),
+        password_gate: PasswordGate::new(limits.password_checks, limits.password_wait),
+        trusted_proxies: limits.trusted_proxies.clone(),
+        ws_commands: limits.ws_commands,
         connections: Connections::default(),
         fixtures: config.fixtures.then(Fixtures::v9),
         allowed_origins: config.allowed_origins.clone(),
@@ -144,5 +157,9 @@ fn router(state: SharedState) -> Router {
         .route("/v1/health", get(http::health))
         .route("/v1/auth/login", post(http::login))
         .route("/v1/ws", get(ws::upgrade))
+        .layer(middleware::from_fn_with_state(
+            Arc::clone(&state),
+            limits::http_rate_limit,
+        ))
         .with_state(state)
 }

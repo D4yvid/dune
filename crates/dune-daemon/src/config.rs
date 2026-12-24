@@ -5,6 +5,8 @@ use std::os::unix::fs::DirBuilderExt;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
+use crate::limits::Limits;
+
 /// Default listen address: loopback only.
 pub const DEFAULT_LISTEN: &str = "127.0.0.1:7420";
 
@@ -23,6 +25,8 @@ pub struct ServerConfig {
     pub fixtures_tick: Duration,
     /// Owner password from the environment; applied at start when it differs.
     pub owner_password: Option<String>,
+    /// Rate limits and the trusted proxies they read client addresses from.
+    pub limits: Limits,
 }
 
 /// The platform data directory for dune, if the home directory is known.

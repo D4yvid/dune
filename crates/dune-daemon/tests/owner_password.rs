@@ -39,6 +39,7 @@ async fn start(data_dir: &std::path::Path, password: &str) -> Running {
         insecure_http: false,
         fixtures_tick: Duration::from_millis(50),
         owner_password: Some(password.to_owned()),
+        limits: dune_daemon::limits::Limits::default(),
     };
     let (stop, rx) = oneshot::channel::<()>();
     let task = tokio::spawn(server::run(config, async move {

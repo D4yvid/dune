@@ -2,12 +2,14 @@
 //! client and hub events to it, until either side closes or the device is
 //! revoked.
 
-use std::time::Duration;
+mod greet;
+
+use std::time::{Duration, Instant};
 
 use axum::extract::ws::{CloseFrame, Message, WebSocket};
 use dune_proto::{
-    ClientFrame, ENVELOPE_VERSION, Envelope, ErrorCode, ErrorData, Event, Hello, PROTOCOL_MAX,
-    PROTOCOL_MIN, Welcome, decode_client, encode_envelope,
+    ClientFrame, ENVELOPE_VERSION, Envelope, ErrorCode, ErrorData, Event, WireError, decode_client,
+    encode_envelope,
 };
 use dune_store::devices;
 use tokio::sync::broadcast::{self, error::RecvError};
@@ -16,7 +18,8 @@ use super::SharedState;
 use super::commands;
 use super::connections::Registration;
 use super::ws::MAX_MESSAGE;
-use crate::hub::{Backlog, now_ms};
+use crate::hub::now_ms;
+use crate::limits::{CommandLimiter, Verdict};
 
 /// Policy violation: bad handshake or revoked device.
 const CLOSE_POLICY: u16 = 1008;
@@ -47,6 +50,7 @@ struct Session {
     live: Option<broadcast::Receiver<Envelope>>,
     /// Live envelopes up to this sequence were already sent.
     last_seq: u64,
+    commands: CommandLimiter,
 }
 
 pub(crate) async fn run(
@@ -56,12 +60,14 @@ pub(crate) async fn run(
     token_hash: String,
 ) {
     let registration = state.connections.register(&device_id);
+    let commands = CommandLimiter::new(state.ws_commands, Instant::now());
     let mut session = Session {
         socket,
         state,
         registration,
         live: None,
         last_seq: 0,
+        commands,
     };
 
     // Registered first, checked second: a revoke racing with this upgrade
@@ -91,6 +97,15 @@ fn error_event(id: Option<String>, code: ErrorCode, message: &str) -> Event {
         code,
         message: message.to_owned(),
     })
+}
+
+/// The command id of a decoded frame, when it has one.
+fn frame_id(decoded: &Result<ClientFrame, WireError>) -> Option<String> {
+    match decoded {
+        Ok(ClientFrame::Command(frame)) => Some(frame.id.clone()),
+        Ok(ClientFrame::Hello(_)) => None,
+        Err(err) => err.command_id().map(str::to_owned),
+    }
 }
 
 async fn recv_live(
@@ -171,6 +186,10 @@ impl Session {
             }
             Some(Ok(Message::Text(text))) => self.on_text(text.as_str()).await,
             Some(Ok(Message::Binary(_))) => {
+                if let Some(step) = self.throttle(None).await {
+                    return step;
+                }
+
                 let event = error_event(
                     None,
                     ErrorCode::BadRequest,
@@ -196,6 +215,10 @@ impl Session {
             };
         }
 
+        if let Some(step) = self.throttle(frame_id(&decoded)).await {
+            return step;
+        }
+
         let event = match decoded {
             Ok(ClientFrame::Command(frame)) => commands::handle(&self.state, frame).await,
             Ok(ClientFrame::Hello(_)) => {
@@ -211,77 +234,21 @@ impl Session {
         self.send(&direct(event)).await
     }
 
-    /// Sends an error and closes with a policy violation.
-    async fn refuse(&mut self, code: ErrorCode, message: &str) -> Step {
-        match self.send(&direct(error_event(None, code, message))).await {
-            Step::Continue => Step::Close(CLOSE_POLICY, "handshake failed"),
-            other => other,
-        }
-    }
+    /// Spends a command token: `None` to go on, or the step that answers a
+    /// command over the limit (an error, or a close when flooding).
+    async fn throttle(&mut self, id: Option<String>) -> Option<Step> {
+        match self.commands.check(Instant::now()) {
+            Verdict::Allow => None,
+            Verdict::Reject => {
+                let event = error_event(id, ErrorCode::RateLimited, "too many commands");
 
-    async fn greet(&mut self, hello: Hello) -> Step {
-        if !(PROTOCOL_MIN..=PROTOCOL_MAX).contains(&hello.protocol) {
-            return self
-                .refuse(
-                    ErrorCode::UnsupportedProtocol,
-                    "unsupported protocol version",
-                )
-                .await;
-        }
-
-        let hub = &self.state.hub;
-        let subscription = hub.resume(hello.resume_from, hello.resume_run.as_deref());
-        let welcome = Welcome {
-            protocol_min: PROTOCOL_MIN,
-            protocol_max: PROTOCOL_MAX,
-            head_seq: subscription.head_seq,
-            server_version: env!("CARGO_PKG_VERSION").to_owned(),
-            fixtures: self.state.fixtures.is_some(),
-            run_id: hub.run_id().to_owned(),
-        };
-
-        self.live = Some(subscription.live);
-        let mut step = self
-            .send_text(serde_json::to_string(&welcome).unwrap_or_default())
-            .await;
-
-        match subscription.backlog {
-            Backlog::Replay(envelopes) => {
-                for envelope in envelopes {
-                    if matches!(step, Step::Continue) {
-                        self.last_seq = envelope.seq;
-                        step = self.send(&envelope).await;
-                    }
-                }
+                Some(self.send(&direct(event)).await)
             }
-            Backlog::Resync { head_seq } => {
-                self.last_seq = head_seq;
+            Verdict::Close => {
+                tracing::warn!(device_id = %self.registration.device_id(), "closing websocket: command flood");
 
-                if matches!(step, Step::Continue) {
-                    step = self.send(&direct(Event::Resync { head_seq })).await;
-                }
+                Some(Step::Close(CLOSE_POLICY, "too many commands"))
             }
-        }
-
-        step
-    }
-
-    async fn on_live(&mut self, live: Result<Envelope, RecvError>) -> Step {
-        match live {
-            Ok(envelope) if envelope.seq <= self.last_seq => Step::Continue,
-            Ok(envelope) => self.send(&envelope).await,
-            Err(RecvError::Lagged(_)) => {
-                // Too far behind: skip to the tail and let the client reload.
-                // The new receiver and its head come from one locked read, so
-                // no event falls between them.
-                let fresh = self.state.hub.subscribe(None);
-                let head_seq = fresh.head_seq;
-
-                self.live = Some(fresh.live);
-                self.last_seq = head_seq;
-                self.send(&direct(Event::Resync { head_seq })).await
-            }
-            Err(RecvError::Closed) => Step::End,
         }
     }
 

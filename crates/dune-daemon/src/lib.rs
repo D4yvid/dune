@@ -5,6 +5,6 @@ pub mod cli;
 pub mod config;
 pub mod fixtures;
 pub mod hub;
+pub mod limits;
 pub mod owner_env;
-pub mod rate_limit;
 pub mod server;

@@ -1,0 +1,83 @@
+//! HTTP glue for the limits: the client address extractor, the per-IP
+//! request bucket and the `429` response.
+
+use std::net::{IpAddr, SocketAddr};
+use std::time::{Duration, Instant};
+
+use axum::extract::{ConnectInfo, FromRequestParts, Request, State};
+use axum::http::request::Parts;
+use axum::http::{HeaderValue, StatusCode, header};
+use axum::middleware::Next;
+use axum::response::Response;
+use dune_proto::ErrorCode;
+
+use super::SharedState;
+use super::http::error_response;
+use crate::limits::retry_after_secs;
+
+/// Exempt from the request bucket: health checks poll it.
+const HEALTH_PATH: &str = "/v1/health";
+
+/// The client address of a request (see [`crate::limits::TrustedProxies`]).
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct ClientIp(pub IpAddr);
+
+impl FromRequestParts<SharedState> for ClientIp {
+    type Rejection = Response;
+
+    async fn from_request_parts(
+        parts: &mut Parts,
+        state: &SharedState,
+    ) -> Result<ClientIp, Response> {
+        let Some(ConnectInfo(peer)) = parts.extensions.get::<ConnectInfo<SocketAddr>>() else {
+            tracing::error!("request without peer address");
+
+            return Err(error_response(
+                StatusCode::INTERNAL_SERVER_ERROR,
+                ErrorCode::Internal,
+            ));
+        };
+        let forwarded = parts
+            .headers
+            .get_all("x-forwarded-for")
+            .iter()
+            .filter_map(|value| value.to_str().ok());
+
+        Ok(ClientIp(
+            state.trusted_proxies.client_ip(peer.ip(), forwarded),
+        ))
+    }
+}
+
+/// Middleware: one token per request from the client's bucket.
+pub(crate) async fn http_rate_limit(
+    State(state): State<SharedState>,
+    ClientIp(ip): ClientIp,
+    request: Request,
+    next: Next,
+) -> Response {
+    if request.uri().path() == HEALTH_PATH {
+        return next.run(request).await;
+    }
+
+    match state.http_buckets.check(ip, Instant::now()) {
+        Ok(()) => next.run(request).await,
+        Err(wait) => {
+            tracing::warn!(%ip, "request refused: rate limited");
+
+            rate_limited(wait)
+        }
+    }
+}
+
+/// `429 {"code":"rate_limited"}` with `Retry-After` in whole seconds.
+pub(crate) fn rate_limited(wait: Duration) -> Response {
+    let mut response = error_response(StatusCode::TOO_MANY_REQUESTS, ErrorCode::RateLimited);
+
+    response.headers_mut().insert(
+        header::RETRY_AFTER,
+        HeaderValue::from(retry_after_secs(wait)),
+    );
+
+    response
+}

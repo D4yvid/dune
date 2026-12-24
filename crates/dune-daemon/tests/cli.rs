@@ -79,6 +79,7 @@ async fn serve_creates_a_private_data_dir() {
         insecure_http: false,
         fixtures_tick: Duration::from_millis(50),
         owner_password: None,
+        limits: dune_daemon::limits::Limits::default(),
     };
 
     drop(server::bind(config).await.unwrap());

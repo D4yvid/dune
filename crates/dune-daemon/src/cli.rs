@@ -1,5 +1,7 @@
 //! Command-line interface of the `dune` binary.
 
+mod limits;
+
 use std::net::SocketAddr;
 use std::path::PathBuf;
 use std::time::Duration;
@@ -16,6 +18,7 @@ use crate::config::{
 use crate::hub::now_ms;
 use crate::owner_env;
 use crate::server;
+use limits::LimitArgs;
 
 #[derive(Debug, Parser)]
 #[command(name = "dune", version, about = "The dune daemon")]
@@ -64,6 +67,8 @@ pub struct ServeArgs {
         hide = true
     )]
     pub fixtures_tick_ms: u64,
+    #[command(flatten)]
+    pub limits: LimitArgs,
 }
 
 #[derive(Debug, Subcommand)]
@@ -91,6 +96,7 @@ pub async fn execute(cli: Cli) -> anyhow::Result<()> {
                 insecure_http: args.insecure_http,
                 fixtures_tick: Duration::from_millis(args.fixtures_tick_ms),
                 owner_password: owner_env::from_env()?,
+                limits: args.limits.into_limits()?,
             };
 
             server::run(config, shutdown_signal()).await

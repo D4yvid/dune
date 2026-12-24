@@ -8,6 +8,7 @@ use std::time::Duration;
 
 use dune_daemon::auth::hash_password;
 use dune_daemon::config::ServerConfig;
+use dune_daemon::limits::Limits;
 use dune_daemon::server;
 use dune_proto::{ClientFrame, Command, CommandFrame, Envelope, Hello, Welcome};
 use dune_store::{Store, owner};
@@ -30,15 +31,20 @@ pub struct TestServer {
 }
 
 pub async fn start(fixtures: bool) -> TestServer {
-    start_with_owner(fixtures, true).await
+    start_with_owner(fixtures, true, Limits::default()).await
 }
 
 /// A server whose database has no owner password yet.
 pub async fn start_without_owner() -> TestServer {
-    start_with_owner(false, false).await
+    start_with_owner(false, false, Limits::default()).await
 }
 
-async fn start_with_owner(fixtures: bool, with_owner: bool) -> TestServer {
+/// A server with an owner password and the given limits.
+pub async fn start_with_limits(limits: Limits) -> TestServer {
+    start_with_owner(false, true, limits).await
+}
+
+async fn start_with_owner(fixtures: bool, with_owner: bool, limits: Limits) -> TestServer {
     let dir = tempfile::tempdir().unwrap();
     let data_dir: PathBuf = dir.path().to_owned();
     let store = Store::open(&data_dir.join("dune.db")).unwrap();
@@ -61,6 +67,7 @@ async fn start_with_owner(fixtures: bool, with_owner: bool) -> TestServer {
         insecure_http: false,
         fixtures_tick: Duration::from_millis(50),
         owner_password: None,
+        limits,
     };
     let (addr, serve) = server::bind(config).await.unwrap();
 
@@ -147,8 +154,21 @@ pub fn with_bearer(mut request: Request<()>, token: &str) -> Request<()> {
 
 /// HTTP status of a rejected upgrade.
 pub fn rejected_status(result: Result<WsClient, tungstenite::Error>) -> u16 {
+    rejected(result).0
+}
+
+/// HTTP status and JSON body of a rejected upgrade.
+pub fn rejected(result: Result<WsClient, tungstenite::Error>) -> (u16, serde_json::Value) {
     match result {
-        Err(tungstenite::Error::Http(response)) => response.status().as_u16(),
+        Err(tungstenite::Error::Http(response)) => {
+            let body = response
+                .body()
+                .as_deref()
+                .and_then(|body| serde_json::from_slice(body).ok())
+                .unwrap_or_default();
+
+            (response.status().as_u16(), body)
+        }
         Err(other) => panic!("unexpected error: {other}"),
         Ok(_) => panic!("upgrade unexpectedly succeeded"),
     }

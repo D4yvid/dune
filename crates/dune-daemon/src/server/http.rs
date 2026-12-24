@@ -1,21 +1,23 @@
 //! `POST /v1/auth/login`: password in, per-device token cookie out.
 
-use std::net::{IpAddr, SocketAddr};
-use std::time::Instant;
+use std::net::IpAddr;
+use std::time::{Duration, Instant};
 
 use axum::Json;
+use axum::extract::State;
 use axum::extract::rejection::JsonRejection;
-use axum::extract::{ConnectInfo, State};
 use axum::http::{HeaderValue, StatusCode, header};
 use axum::response::{IntoResponse, Response};
 use dune_proto::ErrorCode;
 use dune_store::{devices, owner};
 use serde::Deserialize;
+use tokio::sync::OwnedSemaphorePermit;
 
 use super::SharedState;
+use super::limits::{ClientIp, rate_limited};
 use crate::auth;
 use crate::hub::now_ms;
-use crate::rate_limit::Attempt;
+use crate::limits::Attempt;
 
 /// Cookie lifetime in seconds: 400 days, the longest browsers keep one.
 /// The device itself stays valid on the server until it is revoked.
@@ -24,6 +26,8 @@ const COOKIE_MAX_AGE: u32 = 34_560_000;
 /// Name of the cookie carrying the device token.
 pub(crate) const DEVICE_COOKIE: &str = "dune_device";
 const MAX_DEVICE_NAME: usize = 100;
+/// `Retry-After` when every password-check slot is taken.
+const BUSY_RETRY: Duration = Duration::from_secs(1);
 
 #[derive(Deserialize)]
 pub(crate) struct LoginRequest {
@@ -43,14 +47,14 @@ pub(crate) async fn health() -> Json<serde_json::Value> {
 
 pub(crate) async fn login(
     State(state): State<SharedState>,
-    ConnectInfo(peer): ConnectInfo<SocketAddr>,
+    ClientIp(ip): ClientIp,
     request: Result<Json<LoginRequest>, JsonRejection>,
 ) -> Response {
     let Ok(Json(request)) = request else {
         return error_response(StatusCode::BAD_REQUEST, ErrorCode::BadRequest);
     };
 
-    match try_login(&state, peer.ip(), request).await {
+    match try_login(&state, ip, request).await {
         Ok(response) | Err(response) => response,
     }
 }
@@ -62,7 +66,12 @@ async fn try_login(
 ) -> Result<Response, Response> {
     let name = device_name(&request.device_name)?;
     let attempt = begin_attempt(state, ip)?;
-    let matches = password_matches(state, request.password)
+    let permit = state.password_gate.enter().await.map_err(|_| {
+        tracing::warn!(%ip, "login refused: too many password checks running");
+
+        rate_limited(BUSY_RETRY)
+    })?;
+    let matches = password_matches(state, request.password, permit)
         .await
         .map_err(|err| internal(&err))?;
 
@@ -86,11 +95,14 @@ async fn try_login(
 }
 
 fn begin_attempt(state: &SharedState, ip: IpAddr) -> Result<Attempt<'_>, Response> {
-    state.limiter.try_begin(ip, Instant::now()).ok_or_else(|| {
-        tracing::warn!(%ip, "login refused: rate limited");
+    state
+        .login_failures
+        .try_begin(ip, Instant::now())
+        .ok_or_else(|| {
+            tracing::warn!(%ip, "login refused: rate limited");
 
-        error_response(StatusCode::TOO_MANY_REQUESTS, ErrorCode::RateLimited)
-    })
+            error_response(StatusCode::TOO_MANY_REQUESTS, ErrorCode::RateLimited)
+        })
 }
 
 fn device_name(given: &str) -> Result<String, Response> {
@@ -109,14 +121,25 @@ fn device_name(given: &str) -> Result<String, Response> {
     Ok(name.to_owned())
 }
 
-async fn password_matches(state: &SharedState, password: String) -> anyhow::Result<bool> {
+/// Checks the password while holding `permit`, which the blocking task keeps
+/// until Argon2 is done even if the request goes away.
+async fn password_matches(
+    state: &SharedState,
+    password: String,
+    permit: OwnedSemaphorePermit,
+) -> anyhow::Result<bool> {
     let reader = state.store.reader()?;
     let Some(phc) = owner::password_hash(&reader)? else {
         return Ok(false);
     };
 
     // Argon2 is deliberately slow; keep it off the async workers.
-    Ok(tokio::task::spawn_blocking(move || auth::verify_password(&password, &phc)).await?)
+    Ok(tokio::task::spawn_blocking(move || {
+        let _permit = permit;
+
+        auth::verify_password(&password, &phc)
+    })
+    .await?)
 }
 
 async fn create_device(state: &SharedState, name: String) -> anyhow::Result<(String, String)> {
