@@ -116,6 +116,7 @@ const pick = (list: typeof tools, ids: string[]) => list.filter((item) => ids.in
             <AgentsStep items={agents} {installs} oninstall={install} />
           {:else if flow.step === 1}
             <ChoiceStep
+              noun="tools"
               items={tools}
               presets={toolPresets}
               selected={flow.tools}
@@ -123,6 +124,7 @@ const pick = (list: typeof tools, ids: string[]) => list.filter((item) => ids.in
             />
           {:else if flow.step === 2}
             <ChoiceStep
+              noun="languages"
               items={languages}
               presets={languagePresets}
               selected={flow.languages}
@@ -153,10 +155,12 @@ const pick = (list: typeof tools, ids: string[]) => list.filter((item) => ids.in
 {/if}
 
 <style>
+  /* The page is exactly the screen: header and footer stay, the step scrolls inside. */
   .page {
     display: grid;
-    grid-template-rows: auto 1fr auto;
-    min-height: 100dvh;
+    grid-template-rows: auto minmax(0, 1fr) auto;
+    height: 100dvh;
+    overflow: hidden;
     background: var(--bg-dim);
   }
 
@@ -177,6 +181,8 @@ const pick = (list: typeof tools, ids: string[]) => list.filter((item) => ids.in
   /* Steps slide in and out over each other here. */
   .stage {
     display: grid;
+    grid-template: minmax(0, 1fr) / minmax(0, 1fr);
+    min-height: 0;
     overflow: hidden;
   }
 
@@ -184,16 +190,19 @@ const pick = (list: typeof tools, ids: string[]) => list.filter((item) => ids.in
     grid-area: 1 / 1;
   }
 
+  /* Each step is its own scroll context; list steps scroll only their list. */
   .body {
+    display: flex;
+    flex-direction: column;
     width: min(100%, 960px);
+    min-height: 0;
     margin: 0 auto;
     padding: var(--space-7);
+    overflow-y: auto;
   }
 
   /* The agents step: a few cards, centered in the page. */
   .body[data-align='center'] {
-    display: flex;
-    flex-direction: column;
     align-items: center;
     justify-content: center;
     text-align: center;

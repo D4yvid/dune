@@ -50,7 +50,14 @@ export function reducedMotion(): boolean {
  */
 export function axisTransition(
   node: Element,
-  params: { axis?: MotionAxis; direction?: 1 | -1; skip?: boolean; duration?: number } = {},
+  params: {
+    axis?: MotionAxis;
+    direction?: 1 | -1;
+    skip?: boolean;
+    duration?: number;
+    /** Fade all the way (0 to 1) instead of the subtle 75% to 100%, for cross-fades. */
+    fade?: boolean;
+  } = {},
 ): TransitionConfig {
   if (params.skip || backSlide.slidByBrowser()) return { duration: 0 };
 
@@ -67,7 +74,7 @@ export function axisTransition(
   const duration = params.duration ?? durations.push;
   const easing = steppedEasing(easeEmphasized, duration);
   const { width, height } = node.getBoundingClientRect();
-  const opacity = (t: number) => Number((0.75 + 0.25 * t).toFixed(3));
+  const opacity = (t: number) => Number((params.fade ? t : 0.75 + 0.25 * t).toFixed(3));
 
   if (axis === 'z') {
     return {

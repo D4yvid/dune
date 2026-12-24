@@ -162,6 +162,18 @@ describe('navigation/axisTransition', () => {
   });
 });
 
+describe('navigation/axisTransition fade', () => {
+  test('with fade, opacity runs the whole way, so in and out cross-fade', () => {
+    const el = document.createElement('div');
+    el.getBoundingClientRect = () => DOMRect.fromRect({ width: 400, height: 300 });
+    const config = axisTransition(el, { axis: 'x', fade: true });
+
+    expect(config.css?.(0, 1)).toContain('opacity: 0');
+    expect(config.css?.(0.5, 0.5)).toContain('opacity: 0.5');
+    expect(config.css?.(1, 0)).toContain('opacity: 1');
+  });
+});
+
 describe('navigation/swipe-back', () => {
   test('follows the finger in whole pixels, clamped to the panel', () => {
     expect(swipeOffset(37.6, 400)).toBe(38);

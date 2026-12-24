@@ -166,3 +166,28 @@ test('an owner who finished onboarding is sent home', async () => {
 
   expect(goto).toHaveBeenCalledWith('/', { replaceState: true });
 });
+
+test('a search field filters the tools by name or description', async () => {
+  const user = userEvent.setup();
+  await open();
+  await user.click(await screen.findByRole('button', { name: 'Continue' }));
+  await vi.waitFor(() => expect(document.querySelectorAll('.body')).toHaveLength(1));
+
+  await user.type(screen.getByRole('searchbox', { name: 'Search tools' }), 'containers');
+  expect(screen.getByRole('checkbox', { name: 'Docker' })).toBeInTheDocument();
+  expect(screen.queryByRole('checkbox', { name: 'GitHub CLI' })).toBeNull();
+
+  await user.clear(screen.getByRole('searchbox', { name: 'Search tools' }));
+  await user.type(screen.getByRole('searchbox', { name: 'Search tools' }), 'zzz');
+  expect(screen.getByText('No tools match "zzz".')).toBeInTheDocument();
+});
+
+test('the page never grows past the screen: only the step body scrolls', async () => {
+  const { readFileSync } = await import('node:fs');
+  const page = readFileSync('src/routes/onboarding/+page.svelte', 'utf8');
+  const choice = readFileSync('src/lib/onboarding/steps/ChoiceStep.svelte', 'utf8');
+
+  expect(page).toMatch(/\.page \{[^}]*height: 100dvh/);
+  expect(page).toMatch(/\.stage \{[^}]*overflow: hidden/);
+  expect(choice).toMatch(/\.list \{[^}]*overflow-y: auto/);
+});
