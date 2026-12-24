@@ -140,6 +140,77 @@ The reference implementation for many mechanisms is **moe** (https://github.com/
 - **Names**: by default each new agent gets a random Greek name (e.g. Ajax, Castor, Leander, Nikias), unique within the project; the owner can rename any agent. Pearl is the default orchestrator name.
 - **Projectless quick agents**: simple agents for small tasks (document conversion, quick questions) with no repo, no roster, no gates.
 
+### 9.1 Agent types, agents and teams as files
+
+Three concepts, all stored as versioned files so the owner, Pearl and the UI all edit the same thing.
+
+**Agent type (template)**: a reusable definition of a kind of agent, in `.dune/agent-types/<type>.md`. Markdown with frontmatter; the body is the instructions, the frontmatter the capabilities:
+
+```markdown
+---
+type: reverse-engineer
+team: reverse-engineering        # default team for agents of this type
+description: Decompiles and maps binaries and obfuscated apps.
+engine: claude-opus              # default engine profile; an agent can override it
+skills: [re-android, codegraph-re]
+tools: [codegraph, recall, search, run_task, channel]   # dune MCP tools it may use
+writes_code: false
+machines: tasks                  # highest machine access level it can ever get
+session: fresh                   # or continuous (like Pearl)
+---
+You map unknown code. Start from entry points, rename symbols in the
+codegraph as you learn them, and record findings in the logbook.
+```
+
+- Capabilities map onto the MCP role check: a type without `run_task` never gets it.
+- dune ships a global library of default types on the server (orchestrator, CEO, CTO, architect, plan reviewer, developer, designer, tester, code reviewer, improver, pentester, reverse engineer). A project type with the same name overrides the global one. "Promote to global" turns a project type into a library type.
+
+**Agent (instance)**: one roster member: a type plus a name (random Greek by default), a picture (uploaded, stored server-side), an optional engine override, and its own memory. Four developers are four agents of type `developer`, each learning separately. Changing a type updates its agents at their next task.
+
+**Team**: one folder per team, `.dune/teams/<short-name>/TEAM.md`, with frontmatter and a description of the team and its objective:
+
+```markdown
+---
+name: Design
+icon: colors-swatch          # pixelarticons name
+lead: Damon
+members:
+  - name: Damon
+    type: designer
+  - name: Kleon
+    type: designer
+---
+# Objective
+
+Own the look and feel of club-device: the design system in docs/design/,
+every screen in the design tool, and visual review of UI changes.
+...
+```
+
+- The body is injected into every member's prompt (the team's objective and ways of working) and is what Pearl reads to route work and mentions to the right team.
+- `.dune/teams.toml` is the index of the teams the project uses (order in the UI, enabled or not):
+
+```toml
+[[team]]
+path = "leadership"
+
+[[team]]
+path = "design"
+
+[[team]]
+path = "reverse-engineering"
+enabled = false
+```
+
+- dune ships default team templates (the table above) that a new project copies into `.dune/teams/`.
+
+**Creating them**: by asking Pearl ("create a design team with 2 designers who know our Svelte components": Pearl writes the files and shows them as a change to approve), through a form in project settings, or by editing the files. All three produce the same files.
+
+**Safety**:
+- Creating or changing an agent type or a team **proposed by an agent needs the owner's approval** (types define permissions; an agent must not grant itself more).
+- **A type never exceeds the project**: if the project allows only `tasks` on a machine, a type asking for `shell` gets `tasks`. Locked global rules apply to every type.
+- dune validates the files (unknown tools, unknown types, a lead who is not a member, duplicate names) and refuses invalid changes at the integration point.
+
 ## 10. Workflow (mode C)
 
 1. The owner gives a task to Pearl (direct chat, or a mention in the channel).
@@ -170,6 +241,9 @@ docs/
   design/              design system tokens, components, design files
 .dune/
   rules.md             project rules (layer 2 of §12)
+  agent-types/         project agent types (<type>.md)
+  teams/               one folder per team (<short-name>/TEAM.md)
+  teams.toml           index of the teams in use
   tasks.toml           declared heavy tasks (moe ADR 0116 style)
   skills/              project skills
   views/               agent-made views
