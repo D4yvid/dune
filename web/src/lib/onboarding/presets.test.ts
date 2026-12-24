@@ -13,27 +13,50 @@ const presets: Preset[] = [
   { id: 'web', name: 'Web', description: 'web', icon: 'globe', items: ['gh', 'docker'] },
 ];
 
-test('turning a preset on selects all its items', () => {
-  const next = togglePreset(new Set(['glab']), presets, new Set(), 'k8s');
+const sorted = (set: Set<string>) => [...set].sort();
 
-  expect([...next.selected].sort()).toEqual(['docker', 'glab', 'helm', 'kubectl']);
-  expect([...next.active]).toEqual(['k8s']);
+test('turning a preset on selects all its items', () => {
+  expect(sorted(togglePreset(new Set(['glab']), presets, 'k8s'))).toEqual([
+    'docker',
+    'glab',
+    'helm',
+    'kubectl',
+  ]);
 });
 
-test('turning a preset off keeps items another active preset still includes', () => {
-  const on = togglePreset(new Set(), presets, new Set(), 'k8s');
-  const both = togglePreset(on.selected, presets, on.active, 'web');
-  const off = togglePreset(both.selected, presets, both.active, 'k8s');
+test('turning a preset off keeps items another preset that is on still includes', () => {
+  const both = togglePreset(togglePreset(new Set(), presets, 'k8s'), presets, 'web');
 
-  expect([...off.selected].sort()).toEqual(['docker', 'gh']);
-  expect([...off.active]).toEqual(['web']);
+  expect(sorted(togglePreset(both, presets, 'k8s'))).toEqual(['docker', 'gh']);
 });
 
 test('turning a preset off keeps items picked by hand outside it', () => {
-  const on = togglePreset(new Set(['glab']), presets, new Set(), 'web');
-  const off = togglePreset(on.selected, presets, on.active, 'web');
+  const on = togglePreset(new Set(['glab']), presets, 'web');
 
-  expect([...off.selected]).toEqual(['glab']);
+  expect(sorted(togglePreset(on, presets, 'web'))).toEqual(['glab']);
+});
+
+test('a preset emptied by hand no longer protects its items', () => {
+  // Web on, then gh and docker unchecked by hand: Web shows off.
+  const web = togglePreset(new Set(), presets, 'web');
+  web.delete('gh');
+  web.delete('docker');
+  const k8s = togglePreset(web, presets, 'k8s');
+
+  expect(sorted(togglePreset(k8s, presets, 'k8s'))).toEqual([]);
+});
+
+test('a preset completed by hand protects its items like one turned on', () => {
+  // gh and docker checked by hand: Web shows on.
+  const k8s = togglePreset(new Set(['gh', 'docker']), presets, 'k8s');
+  const off = togglePreset(k8s, presets, 'k8s');
+
+  expect(sorted(off)).toEqual(['docker', 'gh']);
+  const web = presets[1];
+
+  if (!web) throw new Error('missing preset');
+
+  expect(presetState(off, web)).toBe('on');
 });
 
 test('a preset is on, off or mixed by what is selected', () => {
@@ -47,13 +70,13 @@ test('a preset is on, off or mixed by what is selected', () => {
 });
 
 test('a mixed preset turns on (selects the rest) when toggled', () => {
-  const next = togglePreset(new Set(['docker']), presets, new Set(), 'k8s');
-
-  expect([...next.selected].sort()).toEqual(['docker', 'helm', 'kubectl']);
+  expect(sorted(togglePreset(new Set(['docker']), presets, 'k8s'))).toEqual([
+    'docker',
+    'helm',
+    'kubectl',
+  ]);
 });
 
 test('an unknown preset changes nothing', () => {
-  const next = togglePreset(new Set(['gh']), presets, new Set(), 'nope');
-
-  expect([...next.selected]).toEqual(['gh']);
+  expect(sorted(togglePreset(new Set(['gh']), presets, 'nope'))).toEqual(['gh']);
 });

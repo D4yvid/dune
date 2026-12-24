@@ -41,9 +41,9 @@ test('two installs progress independently', async () => {
 
 test('saved choices and the step survive a reload', () => {
   const store = localStore(null);
-  localSetup(store).save({ ...EMPTY_ONBOARDING, step: 2, tools: ['gh'], toolPresets: ['web'] });
+  localSetup(store).save({ ...EMPTY_ONBOARDING, step: 2, tools: ['gh'] });
 
-  expect(localSetup(store).state()).toMatchObject({ step: 2, tools: ['gh'], toolPresets: ['web'] });
+  expect(localSetup(store).state()).toMatchObject({ step: 2, tools: ['gh'] });
 });
 
 test('a saved state from an older shape falls back to defaults for missing fields', () => {
@@ -51,4 +51,34 @@ test('a saved state from an older shape falls back to defaults for missing field
   store.set('onboarding', { step: 1 });
 
   expect(localSetup(store).state()).toEqual({ ...EMPTY_ONBOARDING, step: 1 });
+});
+
+test('an install that fails resolves failed and is not recorded', async () => {
+  const setup = localSetup(localStore(null), { fails: (id) => id === 'codex' });
+  const result = setup.install('codex', () => {});
+
+  await vi.runAllTimersAsync();
+
+  expect(await result).toBe('failed');
+  expect(setup.state().installed).not.toContain('codex');
+  expect(setup.state().installing).not.toContain('codex');
+});
+
+test('a running install is saved, so a reload can pick it up', async () => {
+  const store = localStore(null);
+  const setup = localSetup(store);
+  const result = setup.install('codex', () => {});
+
+  await vi.advanceTimersByTimeAsync(300);
+  expect(localSetup(store).state().installing).toEqual(['codex']);
+  await vi.runAllTimersAsync();
+  await result;
+  expect(localSetup(store).state().installing).toEqual([]);
+});
+
+test('a saved step out of range is clamped', () => {
+  const store = localStore(null);
+  store.set('onboarding', { step: 7 });
+
+  expect(localSetup(store).state().step).toBe(3);
 });

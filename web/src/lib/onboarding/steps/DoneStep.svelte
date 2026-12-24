@@ -6,11 +6,13 @@ let {
   agents,
   tools,
   languages,
+  onback,
   onfinish,
 }: {
   agents: CatalogItem[];
   tools: CatalogItem[];
   languages: CatalogItem[];
+  onback: () => void;
   onfinish: () => void;
 } = $props();
 
@@ -36,7 +38,10 @@ const groups = $derived([
       {/if}
     </section>
   {/each}
-  <div><Button variant="primary" onclick={onfinish}>Open dune</Button></div>
+  <div class="actions">
+    <Button onclick={onback}>Back</Button>
+    <Button variant="primary" onclick={onfinish}>Open dune</Button>
+  </div>
 </div>
 
 <style>
@@ -63,6 +68,11 @@ const groups = $derived([
     display: inline-flex;
     align-items: center;
     gap: var(--space-3);
+  }
+
+  .actions {
+    display: flex;
+    gap: var(--space-4);
   }
 
   .none {

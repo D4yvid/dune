@@ -12,37 +12,36 @@ export function presetState(selected: ReadonlySet<string>, preset: Preset): Pres
 }
 
 /**
- * Toggles a preset. A preset that is not fully on turns on and selects all its
- * items. A preset that is on turns off and clears only the items no other
- * active preset still includes; items picked by hand outside it stay.
+ * Toggles a preset. A preset that is not fully on selects all its items. A
+ * preset that is on clears only the items no other preset that is on (by what
+ * is selected, as the tiles show) still includes; items picked by hand
+ * outside it stay.
  */
 export function togglePreset(
   selected: ReadonlySet<string>,
   presets: readonly Preset[],
-  active: ReadonlySet<string>,
   id: string,
-): { selected: Set<string>; active: Set<string> } {
-  const nextSelected = new Set(selected);
-  const nextActive = new Set(active);
+): Set<string> {
+  const next = new Set(selected);
   const preset = presets.find((candidate) => candidate.id === id);
 
-  if (!preset) return { selected: nextSelected, active: nextActive };
+  if (!preset) return next;
 
   if (presetState(selected, preset) !== 'on') {
-    for (const item of preset.items) nextSelected.add(item);
-    nextActive.add(id);
+    for (const item of preset.items) next.add(item);
 
-    return { selected: nextSelected, active: nextActive };
+    return next;
   }
 
-  nextActive.delete(id);
   const kept = new Set(
-    presets.filter((other) => nextActive.has(other.id)).flatMap((other) => other.items),
+    presets
+      .filter((other) => other.id !== id && presetState(selected, other) === 'on')
+      .flatMap((other) => other.items),
   );
 
   for (const item of preset.items) {
-    if (!kept.has(item)) nextSelected.delete(item);
+    if (!kept.has(item)) next.delete(item);
   }
 
-  return { selected: nextSelected, active: nextActive };
+  return next;
 }

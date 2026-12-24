@@ -106,3 +106,61 @@ test('signed out, onboarding sends you to sign in', async () => {
 
   expect(goto).toHaveBeenCalledWith('/login', { replaceState: true });
 });
+
+test('a failed install offers Retry, and retrying installs it', async () => {
+  const { setup } = await import('#lib/adapters/index.ts');
+  const install = vi
+    .spyOn(setup, 'install')
+    .mockImplementationOnce(async (_id, onProgress) => {
+      onProgress(30);
+
+      return 'failed';
+    })
+    .mockImplementationOnce(async (_id, onProgress) => {
+      onProgress(100);
+
+      return 'installed';
+    });
+
+  const user = userEvent.setup();
+  await open();
+
+  await user.click(await screen.findByRole('button', { name: 'Install Codex' }));
+  await user.click(await screen.findByRole('button', { name: 'Retry installing Codex' }));
+
+  const card = screen.getByRole('heading', { name: 'Codex' }).closest('article');
+  expect(await within(card as HTMLElement).findByText('Installed')).toBeInTheDocument();
+  expect(install).toHaveBeenCalledTimes(2);
+  install.mockRestore();
+});
+
+test('an install that was running when the page reloaded picks up again', async () => {
+  vi.useFakeTimers();
+  const { setup } = await import('#lib/adapters/index.ts');
+  setup.save({ ...setup.state(), installing: ['codex'] });
+  await open();
+
+  await vi.advanceTimersByTimeAsync(300);
+  expect(screen.getByRole('progressbar', { name: 'Installing Codex' })).toBeInTheDocument();
+  await vi.runAllTimersAsync();
+  expect(setup.state().installed).toContain('codex');
+});
+
+test('the summary has a way back to change choices', async () => {
+  const user = userEvent.setup();
+  await open();
+  for (let i = 0; i < 3; i++)
+    await user.click(await screen.findByRole('button', { name: 'Continue' }));
+
+  await user.click(screen.getByRole('button', { name: 'Back' }));
+
+  expect(screen.getByRole('heading', { name: 'Which languages do you use?' })).toBeInTheDocument();
+});
+
+test('an owner who finished onboarding is sent home', async () => {
+  const { setup } = await import('#lib/adapters/index.ts');
+  setup.save({ ...setup.state(), done: true });
+  await open();
+
+  expect(goto).toHaveBeenCalledWith('/', { replaceState: true });
+});

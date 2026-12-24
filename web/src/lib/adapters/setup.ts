@@ -7,10 +7,10 @@ export type OnboardingState = {
   done: boolean;
   /** Installed engine ids. */
   installed: string[];
+  /** Engine ids still installing, so a reload can pick them up again. */
+  installing: string[];
   tools: string[];
   languages: string[];
-  toolPresets: string[];
-  languagePresets: string[];
 };
 
 export type InstallResult = 'installed' | 'failed';
@@ -26,22 +26,34 @@ export const EMPTY_ONBOARDING: OnboardingState = {
   step: 0,
   done: false,
   installed: [],
+  installing: [],
   tools: [],
   languages: [],
-  toolPresets: [],
-  languagePresets: [],
 };
+
+/** The last step (Done). */
+const LAST_STEP = 3;
 
 const KEY = 'onboarding';
 const TICK_MS = 120;
 const STEP_PCT = 8;
 
-/** Runs without a daemon: choices live in the local store; installs are simulated. */
-export function localSetup(store: LocalStore): SetupAdapter {
-  const state = (): OnboardingState => ({
-    ...EMPTY_ONBOARDING,
-    ...store.get<Partial<OnboardingState>>(KEY),
-  });
+const without = (ids: string[], id: string) => ids.filter((other) => other !== id);
+
+/**
+ * Runs without a daemon: choices live in the local store; installs are
+ * simulated. `fails` makes chosen installs fail, to exercise retry.
+ */
+export function localSetup(
+  store: LocalStore,
+  options: { fails?: (id: string) => boolean } = {},
+): SetupAdapter {
+  const state = (): OnboardingState => {
+    const saved = { ...EMPTY_ONBOARDING, ...store.get<Partial<OnboardingState>>(KEY) };
+    const step = Number.isFinite(saved.step) ? Math.round(saved.step) : 0;
+
+    return { ...saved, step: Math.max(0, Math.min(LAST_STEP, step)) };
+  };
 
   const save = (next: OnboardingState) => store.set(KEY, next);
 
@@ -49,11 +61,33 @@ export function localSetup(store: LocalStore): SetupAdapter {
     state,
     save,
     install(id, onProgress) {
+      const start = state();
+
+      if (!start.installing.includes(id)) save({ ...start, installing: [...start.installing, id] });
+
       return new Promise((resolve) => {
         let pct = 0;
 
+        const finish = (result: InstallResult) => {
+          const current = state();
+          const installed =
+            result === 'installed' && !current.installed.includes(id)
+              ? [...current.installed, id]
+              : current.installed;
+
+          save({ ...current, installed, installing: without(current.installing, id) });
+          resolve(result);
+        };
+
         const tick = () => {
           pct = Math.min(100, pct + STEP_PCT);
+
+          if (options.fails?.(id) && pct >= 40) {
+            finish('failed');
+
+            return;
+          }
+
           onProgress(pct);
 
           if (pct < 100) {
@@ -62,12 +96,7 @@ export function localSetup(store: LocalStore): SetupAdapter {
             return;
           }
 
-          const current = state();
-
-          if (!current.installed.includes(id))
-            save({ ...current, installed: [...current.installed, id] });
-
-          resolve('installed');
+          finish('installed');
         };
 
         setTimeout(tick, TICK_MS);

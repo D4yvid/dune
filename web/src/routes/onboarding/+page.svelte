@@ -44,12 +44,22 @@ onMount(() => {
   );
 
   flow = saved;
+
+  // Installs that were running when the page went away start again.
+  for (const id of saved.installing) void install(id);
 });
 
 function update(patch: Partial<OnboardingState>) {
   if (!flow) return;
 
-  flow = { ...setup.state(), ...flow, ...patch };
+  // Installs are written by the adapter; everything else is this page's.
+  flow = {
+    ...flow,
+    ...patch,
+    installed: setup.state().installed,
+    installing: setup.state().installing,
+  };
+
   setup.save(flow);
 }
 
@@ -97,22 +107,21 @@ const pick = (list: typeof tools, ids: string[]) => list.filter((item) => ids.in
           items={tools}
           presets={toolPresets}
           selected={flow.tools}
-          active={flow.toolPresets}
-          onchange={(selected, active) => update({ tools: selected, toolPresets: active })}
+          onchange={(selected) => update({ tools: selected })}
         />
       {:else if flow.step === 2}
         <ChoiceStep
           items={languages}
           presets={languagePresets}
           selected={flow.languages}
-          active={flow.languagePresets}
-          onchange={(selected, active) => update({ languages: selected, languagePresets: active })}
+          onchange={(selected) => update({ languages: selected })}
         />
       {:else}
         <DoneStep
           agents={pick(agents, flow.installed)}
           tools={pick(tools, flow.tools)}
           languages={pick(languages, flow.languages)}
+          onback={() => go(2)}
           onfinish={finish}
         />
       {/if}

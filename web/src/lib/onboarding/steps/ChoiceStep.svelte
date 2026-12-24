@@ -8,22 +8,18 @@ let {
   items,
   presets,
   selected,
-  active,
   onchange,
 }: {
   items: CatalogItem[];
   presets: Preset[];
   selected: string[];
-  active: string[];
-  onchange: (selected: string[], active: string[]) => void;
+  onchange: (selected: string[]) => void;
 } = $props();
 
 const chosen = $derived(new Set(selected));
 
 function preset(id: string) {
-  const next = togglePreset(chosen, presets, new Set(active), id);
-
-  onchange([...next.selected], [...next.active]);
+  onchange([...togglePreset(chosen, presets, id)]);
 }
 
 function toggle(id: string, on: boolean) {
@@ -32,7 +28,7 @@ function toggle(id: string, on: boolean) {
   if (on) next.add(id);
   else next.delete(id);
 
-  onchange([...next], active);
+  onchange([...next]);
 }
 </script>
 
