@@ -3,7 +3,7 @@
 1. Write everything in English: code, names, comments, docs, commit messages, file and folder names.
 2. The license is AGPL-3.0-only. Set `license = "AGPL-3.0-only"` in every crate.
 3. Use Conventional Commits for every commit: `feat:`, `fix:`, `chore:`, `docs:`, `refactor:`, `test:`, `ci:`, with an optional scope.
-4. Use GitFlow. Work on `feature/foundation`, branched from `master`. Merge into `master` only by pull request, and only with the owner's permission. Never commit to `main` or `master` directly.
+4. Use GitFlow. Work on a `feature/*` or `bugfix/*` branch, branched from `master`. Merge into `master` only by pull request, and only with the owner's permission. Never commit to `main` or `master`.
 5. Keep each source file at 300 lines or fewer. Keep the cognitive complexity of each function at 15 or lower.
 6. Do not use `unwrap()` or `expect()` outside tests. Do not use `as` casts; use `From` or `TryFrom`. Do not use `unsafe`.
 7. Put a blank line before `return`, before and after `if` blocks, and after multi-line `let` statements.

@@ -46,6 +46,12 @@ the stored one it replaces it, so changing the variable and restarting rotates
 the password. Run the `exec` commands as user `dune` (`-u dune`) so the
 database files keep their owner.
 
+Changing the password does not log out devices that already logged in: each
+keeps its token until you revoke it. To revoke a device, send the `device.list`
+command on a logged-in WebSocket to find its `device_id`, then
+`device.revoke` with that id; its open connections close and its token stops
+working. Revoke every device you no longer trust after a password change.
+
 ## Reaching it from your devices
 
 Recommended: HTTPS in front of port 7420, through Tailscale Serve or a reverse
@@ -62,7 +68,12 @@ exposure small; do not publish port 7420 on the public internet.
 
 ## Configuration
 
-Every `dune serve` flag also reads an environment variable; flags win.
+Configure the container through these environment variables only. Do not pass
+`dune serve` flags as container arguments: the entrypoint checks and prepares
+the directory in `DUNE_DATA_DIR` (outside `/work`, owned by `dune`, mode 700),
+so a `--data-dir` argument would bypass those checks. Boolean variables accept
+`1`/`0`, `true`/`false`, `yes`/`no` and `on`/`off`, in any case.
+`DUNE_ALLOWED_ORIGINS` ignores spaces around each origin and empty entries.
 
 | Variable | Meaning | Default |
 | --- | --- | --- |
@@ -95,6 +106,8 @@ records them), so nothing in `/nix` needs to persist.
 Files in `/work` belong to the host user. Set `DUNE_UID` and `DUNE_GID` to your
 ids (`id -u`, `id -g`) when they are not 1000: at start the entrypoint maps the
 `dune-agent` user to them and adds the `dune` user to that group.
+The entrypoint refuses 0 (root) and 900 (the `dune` user's ids, which would
+let agents read the database).
 
 ## Upgrading
 
