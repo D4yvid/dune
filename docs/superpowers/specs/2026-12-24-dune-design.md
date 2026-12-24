@@ -365,7 +365,8 @@ Every task run (local or remote, `run_task` and `remote_exec`) runs in a **real 
 - **Journal**: the raw byte stream is stored with timestamps (replayable from any point, like moe ADR 0081's raw PTY stream), plus an ANSI-stripped, line-indexed text copy for search. Retention follows the task log rotation (moe ADR 0116: 50 runs or 7 days per project, configurable).
 - **Frontend**: a terminal widget based on **xterm.js** shows any task live or replayed; it is a standard widget agents can put in views (§18), next to the stream widget.
 - **Agents search the task instead of piping through `less`/`grep`**: MCP tools
-  - `task_output {id, tail?, range?, grep?, regex?, context?}`: reads or searches the stripped text by lines, with context lines;
+  - `task_output {id, head?, tail?, range?, grep?, regex?, ignore_case?, context?, max_lines?}`: reads or searches the stripped text by lines: the first N lines (`head`), the last N (`tail`), a line range, or matching lines with context lines; results are capped (`max_lines`, default 200) and say how many lines were left out;
+  - `task_stat {id}`: the size of the output without reading it: line count, byte count, state (running, exit status), start/end time, duration, PTY size, and whether the output was truncated by retention;
   - `task_wait {id, pattern?, timeout}`: blocks until the task ends or a pattern appears (e.g. "Listening on"), so agents get real-time feedback without polling;
   - `task_input {id, data}`: types into the PTY, only for tasks declared `interactive` in the project's task policy (server-side, like the deploy classification).
 - **The owner can attach** to any running task's terminal from the frontend: read-only by default, take control explicitly (logged to the environment history).
