@@ -9,6 +9,8 @@ export { default as Mention } from './Mention.svelte';
 export { default as SectionHeader } from './SectionHeader.svelte';
 export { default as ServerIcon } from './ServerIcon.svelte';
 export { default as SidebarItem } from './SidebarItem.svelte';
+export { default as LoginForm } from './LoginForm.svelte';
 export { default as StatBar } from './StatBar.svelte';
+export { default as TextInput } from './TextInput.svelte';
 export { default as ToolLine } from './ToolLine.svelte';
 export type { TextSize } from './text-size.ts';

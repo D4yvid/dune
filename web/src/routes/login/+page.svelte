@@ -1,0 +1,32 @@
+<script lang="ts">
+import { goto } from '$app/navigation';
+import { auth } from '#lib/adapters/index.ts';
+import LoginForm from '#lib/components/LoginForm.svelte';
+
+async function login(password: string) {
+  const result = await auth.login(password);
+
+  if (!result.ok) return result.code;
+
+  await goto('/', { replaceState: true });
+
+  return null;
+}
+</script>
+
+<svelte:head><title>Sign in · dune</title></svelte:head>
+
+<main class="page">
+  <LoginForm onsubmit={login} />
+</main>
+
+<style>
+  .page {
+    display: grid;
+    place-items: center;
+    min-height: 100dvh;
+    padding: var(--space-7);
+    padding-top: calc(var(--space-7) + var(--pwa-safe-top, 0px));
+    background: var(--bg-rail);
+  }
+</style>

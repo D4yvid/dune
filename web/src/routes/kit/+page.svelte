@@ -4,6 +4,7 @@ import ActionsDemo from '#lib/kit/demos/ActionsDemo.svelte';
 import CardDemo from '#lib/kit/demos/CardDemo.svelte';
 import AvatarDemo from '#lib/kit/demos/AvatarDemo.svelte';
 import MentionDemo from '#lib/kit/demos/MentionDemo.svelte';
+import LoginDemo from '#lib/kit/demos/LoginDemo.svelte';
 import NavDemo from '#lib/kit/demos/NavDemo.svelte';
 import StatusDemo from '#lib/kit/demos/StatusDemo.svelte';
 import TextSizeDemo from '#lib/kit/demos/TextSizeDemo.svelte';
@@ -46,6 +47,7 @@ import TypeSpecimen from '#lib/kit/TypeSpecimen.svelte';
     <NavDemo />
     <StatusDemo />
     <TextSizeDemo />
+    <LoginDemo />
   </main>
 </div>
 

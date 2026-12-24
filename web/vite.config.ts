@@ -4,9 +4,14 @@ import basicSsl from '@vitejs/plugin-basic-ssl';
 import { defineConfig } from 'vitest/config';
 
 const useHttps = process.env.DUNE_HTTPS === '1';
+/** Proxy /v1 (HTTP and WebSocket) to a running daemon, e.g. DUNE_DAEMON_URL=http://127.0.0.1:7777. */
+const daemon = process.env.DUNE_DAEMON_URL;
 
 export default defineConfig({
-  server: { host: true },
+  server: {
+    host: true,
+    proxy: daemon ? { '/v1': { target: daemon, ws: true, changeOrigin: false } } : undefined,
+  },
   build: { cssTarget: 'esnext' },
   plugins: [
     ...(useHttps ? [basicSsl()] : []),
