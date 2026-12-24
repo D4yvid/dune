@@ -450,4 +450,4 @@ Open a pull request `feature/foundation` → `master` (body ends with the Claude
 
 - [ ] **Step 8: Deploy on the owner's devbox (only after the owner confirms)**
 
-On `work.devbox` over ssh: clone the repo, `docker compose up -d --build` with `DUNE_ARGS=--fixtures` (and `--insecure-http` unless HTTPS is set up), set the owner password, and check `/v1/health` from the owner's machine. Report the URL to the owner so the frontend track can connect.
+On the owner's devbox over ssh (host given by the owner): clone the repo, `docker compose up -d --build` with `DUNE_ARGS=--fixtures` (and `--insecure-http` unless HTTPS is set up), set the owner password, and check `/v1/health` from the owner's machine. Report the URL to the owner so the frontend track can connect.
