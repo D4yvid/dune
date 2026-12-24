@@ -1,0 +1,168 @@
+<script lang="ts">
+import { onMount } from 'svelte';
+import { goto } from '$app/navigation';
+import { auth, setup } from '#lib/adapters/index.ts';
+import type { OnboardingState } from '#lib/adapters/setup.ts';
+import Logo from '#lib/components/Logo.svelte';
+import StepFooter from '#lib/components/StepFooter.svelte';
+import { agents, languagePresets, languages, toolPresets, tools } from '#lib/onboarding/catalog.ts';
+import AgentsStep from '#lib/onboarding/steps/AgentsStep.svelte';
+import ChoiceStep from '#lib/onboarding/steps/ChoiceStep.svelte';
+import DoneStep from '#lib/onboarding/steps/DoneStep.svelte';
+import type { Install } from '#lib/onboarding/steps/install.ts';
+
+const STEPS = [
+  {
+    title: 'Which agents do you use?',
+    hint: 'Install the agents dune will run. You can add more later.',
+  },
+  { title: 'Which tools do you use?', hint: 'Agents get these tools where they run.' },
+  { title: 'Which languages do you use?', hint: 'Each brings its toolchain and language server.' },
+  { title: "You're set", hint: 'This is what dune prepares for your agents.' },
+];
+
+let flow = $state<OnboardingState | null>(null);
+let installs = $state<Record<string, Install>>({});
+
+onMount(() => {
+  if (!auth.signedIn()) {
+    void goto('/login', { replaceState: true });
+
+    return;
+  }
+
+  const saved = setup.state();
+
+  if (saved.done) {
+    void goto('/', { replaceState: true });
+
+    return;
+  }
+
+  installs = Object.fromEntries(
+    saved.installed.map((id) => [id, { status: 'installed', progress: 100 }]),
+  );
+
+  flow = saved;
+});
+
+function update(patch: Partial<OnboardingState>) {
+  if (!flow) return;
+
+  flow = { ...setup.state(), ...flow, ...patch };
+  setup.save(flow);
+}
+
+function go(step: number) {
+  update({ step: Math.max(0, Math.min(STEPS.length - 1, step)) });
+}
+
+async function install(id: string) {
+  installs[id] = { status: 'installing', progress: 0 };
+  const result = await setup.install(id, (progress) => {
+    installs[id] = { status: 'installing', progress };
+  });
+
+  installs[id] = {
+    status: result,
+    progress: result === 'installed' ? 100 : (installs[id]?.progress ?? 0),
+  };
+
+  if (flow) flow = { ...flow, installed: setup.state().installed };
+}
+
+async function finish() {
+  update({ done: true });
+  await goto('/', { replaceState: true });
+}
+
+const pick = (list: typeof tools, ids: string[]) => list.filter((item) => ids.includes(item.id));
+</script>
+
+<svelte:head><title>Set up · dune</title></svelte:head>
+
+{#if flow}
+  <div class="page">
+    <header class="head">
+      <Logo size={24} />
+      <span class="brand">Set up dune</span>
+    </header>
+    <main class="body">
+      <h1 class="title">{STEPS[flow.step]?.title}</h1>
+      <p class="hint">{STEPS[flow.step]?.hint}</p>
+      {#if flow.step === 0}
+        <AgentsStep items={agents} {installs} oninstall={install} />
+      {:else if flow.step === 1}
+        <ChoiceStep
+          items={tools}
+          presets={toolPresets}
+          selected={flow.tools}
+          active={flow.toolPresets}
+          onchange={(selected, active) => update({ tools: selected, toolPresets: active })}
+        />
+      {:else if flow.step === 2}
+        <ChoiceStep
+          items={languages}
+          presets={languagePresets}
+          selected={flow.languages}
+          active={flow.languagePresets}
+          onchange={(selected, active) => update({ languages: selected, languagePresets: active })}
+        />
+      {:else}
+        <DoneStep
+          agents={pick(agents, flow.installed)}
+          tools={pick(tools, flow.tools)}
+          languages={pick(languages, flow.languages)}
+          onfinish={finish}
+        />
+      {/if}
+    </main>
+    {#if flow.step < 3}
+      <StepFooter
+        step={flow.step}
+        total={3}
+        onback={() => go((flow?.step ?? 1) - 1)}
+        onskip={() => go((flow?.step ?? 0) + 1)}
+        oncontinue={() => go((flow?.step ?? 0) + 1)}
+      />
+    {/if}
+  </div>
+{/if}
+
+<style>
+  .page {
+    display: grid;
+    grid-template-rows: auto 1fr auto;
+    min-height: 100dvh;
+    background: var(--bg-dim);
+  }
+
+  .head {
+    display: flex;
+    align-items: center;
+    gap: var(--space-4);
+    height: var(--head-h);
+    padding: 0 var(--space-7);
+    padding-top: var(--pwa-safe-top, 0px);
+    border-bottom: 1px solid var(--bg3);
+  }
+
+  .brand {
+    color: var(--fg-bright);
+  }
+
+  .body {
+    width: min(100%, 960px);
+    margin: 0 auto;
+    padding: var(--space-7);
+  }
+
+  .hint {
+    margin: var(--space-2) 0 var(--space-7);
+    color: var(--grey);
+  }
+
+  .title {
+    color: var(--fg-bright);
+  }
+</style>

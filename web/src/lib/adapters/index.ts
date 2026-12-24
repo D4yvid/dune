@@ -1,5 +1,6 @@
 import { type AuthAdapter, deviceName, liveAuth, localAuth } from './auth.ts';
 import { browserStorage, localStore } from './local-store.ts';
+import { localSetup, type SetupAdapter } from './setup.ts';
 
 /**
  * `local` (the default for now) runs the whole UI in the browser, with data
@@ -14,3 +15,6 @@ export const auth: AuthAdapter =
   mode === 'live'
     ? liveAuth((input, init) => fetch(input, init), device, store)
     : localAuth(store, device);
+
+/** Onboarding choices and installs; local until the daemon has `engine.*` and `tool.*`. */
+export const setup: SetupAdapter = localSetup(store);

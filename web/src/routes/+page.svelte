@@ -1,7 +1,7 @@
 <script lang="ts">
 import { onMount } from 'svelte';
 import { goto } from '$app/navigation';
-import { auth } from '#lib/adapters/index.ts';
+import { auth, setup } from '#lib/adapters/index.ts';
 import Button from '#lib/components/Button.svelte';
 
 let ready = $state(false);
@@ -9,6 +9,12 @@ let ready = $state(false);
 onMount(() => {
   if (!auth.signedIn()) {
     void goto('/login', { replaceState: true });
+
+    return;
+  }
+
+  if (!setup.state().done) {
+    void goto('/onboarding', { replaceState: true });
 
     return;
   }

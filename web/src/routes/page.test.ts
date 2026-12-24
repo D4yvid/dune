@@ -18,9 +18,19 @@ test('without a session, home sends you to sign in', async () => {
   expect(screen.queryByRole('heading', { name: 'dune' })).toBeNull();
 });
 
-test('signed in, home shows dune and signs out back to the login', async () => {
+test('signed in before finishing onboarding, home sends you to it', async () => {
   const { auth } = await import('#lib/adapters/index.ts');
   await auth.login('dune-demo');
+  const { default: Page } = await import('./+page.svelte');
+  render(Page);
+
+  expect(goto).toHaveBeenCalledWith('/onboarding', { replaceState: true });
+});
+
+test('signed in, home shows dune and signs out back to the login', async () => {
+  const { auth, setup } = await import('#lib/adapters/index.ts');
+  await auth.login('dune-demo');
+  setup.save({ ...setup.state(), done: true });
   const { default: Page } = await import('./+page.svelte');
   render(Page);
 

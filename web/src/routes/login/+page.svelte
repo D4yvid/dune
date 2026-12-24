@@ -1,6 +1,6 @@
 <script lang="ts">
 import { goto } from '$app/navigation';
-import { auth } from '#lib/adapters/index.ts';
+import { auth, setup } from '#lib/adapters/index.ts';
 import LoginForm from '#lib/components/LoginForm.svelte';
 
 async function login(password: string) {
@@ -8,7 +8,7 @@ async function login(password: string) {
 
   if (!result.ok) return result.code;
 
-  await goto('/', { replaceState: true });
+  await goto(setup.state().done ? '/' : '/onboarding', { replaceState: true });
 
   return null;
 }
