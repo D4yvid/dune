@@ -26,10 +26,10 @@
 
   /* Type */
   --font-mono: "Scientifica", "Scientifica Nerd Font", monospace;
-  --text-base: 14px;
-  --text-sm: 13px;
-  --text-xs: 12px;
-  --text-2xs: 11px;
+  /* The only three font sizes in the app. */
+  --text: 16.5px;
+  --text-small: 14px;
+  --text-tiny: 11px;
   --leading: 1.45;
 
   /* Spacing */

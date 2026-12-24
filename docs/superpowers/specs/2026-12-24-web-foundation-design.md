@@ -56,13 +56,17 @@ The frontend must be as good a PWA as possible. The owner's reference is `whup` 
 
 ### Tokens and base CSS (`src/lib/styles/`)
 
-- `tokens.css`: the v9 palette (`--bg-dim`, `--bg0`, `--bg1`, `--bg3`, `--bg-purple`, `--bg-rail #141414`, `--fg`, `--fg-bright`, `--red`, `--yellow`, `--green`, `--blue`, `--purple`, `--orange #e78a4e`, `--aqua #89b482`, `--grey`, `--grey-dim`), font sizes (14 base, 13, 12, 11), line height 1.45, spacing steps used by v9, `--accent-w: 2px`, the v9 sizes (rail 64, sidebar 260, right column 290, headers 34/38).
+- `tokens.css`: the v9 palette (`--bg-dim`, `--bg0`, `--bg1`, `--bg3`, `--bg-purple`, `--bg-rail #141414`, `--fg`, `--fg-bright`, `--red`, `--yellow`, `--green`, `--blue`, `--purple`, `--orange #e78a4e`, `--aqua #89b482`, `--grey`, `--grey-dim`), exactly three font sizes (owner's call): `--text` 16.5px (default), `--text-small` 14px, `--text-tiny` 11px; v9's 14px maps to default, 13px to small, 12px and 11px to tiny, line height 1.45, spacing steps used by v9, `--accent-w: 2px`, the v9 sizes (rail 64, sidebar 260, right column 290, headers 34/38).
 - `base.css`: reset, `border-radius: 0` everywhere, body font and colors, purple focus ring (`:focus-visible` outline 2px `--purple`), scrollbars in palette.
 - `pwa-base.css` and `touch-targets.css` from whup with `--m3c-*` replaced by dune tokens.
 
+### Markdown
+
+`markdown.css` styles rendered markdown under `.markdown`: headings use the default size, bold, bright, with their level as a purple prefix (`# `, `## `, `### `). The prefix appears only in markdown, never in UI headings.
+
 ### Font
 
-Scientifica Nerd Font (Regular, Bold, Italic) from `~/projs/pixelart-nerdfont/out`, converted to WOFF2, in `static/fonts/`, with `@font-face` (`font-display: block` for the regular face, preloaded) and the license file. Pixel font: no synthetic bold, `-webkit-font-smoothing: none`, sizes at multiples that keep the pixels crisp.
+Scientifica Nerd Font (Regular, Bold, Italic) from `~/projs/pixelart-nerdfont/out`, converted to WOFF2, in `static/fonts/`, with `@font-face` (`font-display: block` for the regular face, preloaded) and the license file. Pixel font: no synthetic bold, `-webkit-font-smoothing: none`, a specimen of every face at every size on `/kit`.
 
 ### Icons
 
