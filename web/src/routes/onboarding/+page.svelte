@@ -5,7 +5,9 @@ import { auth, setup } from '#lib/adapters/index.ts';
 import type { OnboardingState } from '#lib/adapters/setup.ts';
 import Logo from '#lib/components/Logo.svelte';
 import StepFooter from '#lib/components/StepFooter.svelte';
+import { axisTransition } from '#lib/navigation/motion.ts';
 import { agents, languagePresets, languages, toolPresets, tools } from '#lib/onboarding/catalog.ts';
+import { slide } from '#lib/onboarding/slide.ts';
 import AgentsStep from '#lib/onboarding/steps/AgentsStep.svelte';
 import ChoiceStep from '#lib/onboarding/steps/ChoiceStep.svelte';
 import DoneStep from '#lib/onboarding/steps/DoneStep.svelte';
@@ -23,6 +25,8 @@ const STEPS = [
 
 let flow = $state<OnboardingState | null>(null);
 let installs = $state<Record<string, Install>>({});
+/** Which way the last step change went, for the slide. */
+let travel = $state<1 | -1>(1);
 
 onMount(() => {
   if (!auth.signedIn()) {
@@ -64,6 +68,7 @@ function update(patch: Partial<OnboardingState>) {
 }
 
 function go(step: number) {
+  travel = step < (flow?.step ?? 0) ? -1 : 1;
   update({ step: Math.max(0, Math.min(STEPS.length - 1, step)) });
 }
 
@@ -97,34 +102,43 @@ const pick = (list: typeof tools, ids: string[]) => list.filter((item) => ids.in
       <Logo size={24} />
       <span class="brand">Set up dune</span>
     </header>
-    <main class="body" data-align={flow.step === 0 ? 'center' : 'start'}>
-      <h1 class="title">{STEPS[flow.step]?.title}</h1>
-      <p class="hint">{STEPS[flow.step]?.hint}</p>
-      {#if flow.step === 0}
-        <AgentsStep items={agents} {installs} oninstall={install} />
-      {:else if flow.step === 1}
-        <ChoiceStep
-          items={tools}
-          presets={toolPresets}
-          selected={flow.tools}
-          onchange={(selected) => update({ tools: selected })}
-        />
-      {:else if flow.step === 2}
-        <ChoiceStep
-          items={languages}
-          presets={languagePresets}
-          selected={flow.languages}
-          onchange={(selected) => update({ languages: selected })}
-        />
-      {:else}
-        <DoneStep
-          agents={pick(agents, flow.installed)}
-          tools={pick(tools, flow.tools)}
-          languages={pick(languages, flow.languages)}
-          onback={() => go(2)}
-          onfinish={finish}
-        />
-      {/if}
+    <main class="stage">
+      {#key flow.step}
+        <div
+          class="body"
+          data-align={flow.step === 0 ? 'center' : 'start'}
+          in:axisTransition={slide(travel, 'in')}
+          out:axisTransition={slide(travel, 'out')}
+        >
+          <h1 class="title">{STEPS[flow.step]?.title}</h1>
+          <p class="hint">{STEPS[flow.step]?.hint}</p>
+          {#if flow.step === 0}
+            <AgentsStep items={agents} {installs} oninstall={install} />
+          {:else if flow.step === 1}
+            <ChoiceStep
+              items={tools}
+              presets={toolPresets}
+              selected={flow.tools}
+              onchange={(selected) => update({ tools: selected })}
+            />
+          {:else if flow.step === 2}
+            <ChoiceStep
+              items={languages}
+              presets={languagePresets}
+              selected={flow.languages}
+              onchange={(selected) => update({ languages: selected })}
+            />
+          {:else}
+            <DoneStep
+              agents={pick(agents, flow.installed)}
+              tools={pick(tools, flow.tools)}
+              languages={pick(languages, flow.languages)}
+              onback={() => go(2)}
+              onfinish={finish}
+            />
+          {/if}
+        </div>
+      {/key}
     </main>
     {#if flow.step < 3}
       <StepFooter
@@ -158,6 +172,16 @@ const pick = (list: typeof tools, ids: string[]) => list.filter((item) => ids.in
 
   .brand {
     color: var(--fg-bright);
+  }
+
+  /* Steps slide in and out over each other here. */
+  .stage {
+    display: grid;
+    overflow: hidden;
+  }
+
+  .stage > .body {
+    grid-area: 1 / 1;
   }
 
   .body {

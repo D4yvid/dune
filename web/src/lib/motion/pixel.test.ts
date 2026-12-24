@@ -65,7 +65,7 @@ test('pixelAnimate plays the sampled frames over the whole duration', () => {
 
 test('pixelAnimate does nothing where the Web Animations API is missing', () => {
   const element = document.createElement('div');
-  Reflect.deleteProperty(element, 'animate');
+  Object.defineProperty(element, 'animate', { value: undefined });
 
   expect(pixelAnimate(element, () => ({}), 100)).toBeNull();
 });

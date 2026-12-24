@@ -43,9 +43,11 @@ test('the agents step centers its content; the list steps do not', async () => {
   const user = userEvent.setup();
   await open();
 
-  expect(await screen.findByRole('main')).toHaveAttribute('data-align', 'center');
+  expect(await screen.findByText(/Install the agents/)).toBeTruthy();
+  expect(document.querySelector('.body')).toHaveAttribute('data-align', 'center');
   await user.click(screen.getByRole('button', { name: 'Continue' }));
-  expect(screen.getByRole('main')).toHaveAttribute('data-align', 'start');
+  await vi.waitFor(() => expect(document.querySelectorAll('.body')).toHaveLength(1));
+  expect(document.querySelector('.body')).toHaveAttribute('data-align', 'start');
 });
 
 test('agents are a grid of cards that install with progress', async () => {
