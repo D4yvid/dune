@@ -362,7 +362,11 @@ The reference repo's committed files contain no agent-blocking hooks; the owner 
 - **Deploys and migrations always need owner confirmation.**
 - The iOS simulator only runs on macOS: the owner's Mac is a registered machine and streams back (§18).
 
-- **Scoped tools through Nix**: when an agent needs a tool, it gets it through Nix (`nix shell nixpkgs#<pkg>` / `nix-shell -p <pkg>`, or the project's own `flake.nix`/`shell.nix` dev shell) scoped to that command or session, never installed into the system. Nix is required on the devbox and on node machines. Tasks (`run_task`) run inside the project's dev shell when the project has one. The guard refuses system-wide installs (`apt`, `dnf`, `pacman`, `brew install`, `npm -g`, `pip install --user`/global, `cargo install`) with a message pointing to Nix, so the owner's system never collects stray packages.
+- **Scoped tools, Nix optional**: agents never install tools system-wide. The guard refuses system-wide installs (`apt`, `dnf`, `pacman`, `brew install`, `npm -g`, global `pip`, `cargo install` without a root) on every machine and explains the scoped alternative.
+  - **Machines with Nix** (detected per machine and shown in `machine.info`): agents get tools through Nix scoped to the command or session (`nix shell nixpkgs#<pkg>`, `nix-shell -p <pkg>`, or the project's `flake.nix`/`shell.nix` dev shell), and tasks run inside the project's dev shell when it has one. Recommended, and the owner's own setup.
+  - **Machines without Nix**: tools go into a per-project tool directory managed by dune (`~/.cache/dune/tools/<project>/` on that machine, added to the PATH of that project's sessions and tasks): language-local installs (`npm` without `-g`, `cargo install --root`, Python virtualenvs/`uv`, `go install` with `GOBIN`) and prebuilt static binaries. Removing the directory removes everything.
+  - Anything that needs root or a system package (a kernel module, a system library) is never done by an agent: it becomes a request to the owner in the inbox.
+  - Nix is not required anywhere; a project can declare that it needs Nix, and then only machines with Nix are offered for it.
 
 ### 13.1 Task terminals
 
