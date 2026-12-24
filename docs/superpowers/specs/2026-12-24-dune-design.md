@@ -116,6 +116,7 @@ The reference implementation for many mechanisms is **moe** (https://github.com/
 - **Capabilities**: dune reads each agent's ACP `promptCapabilities` (image, audio, embedded context) at initialize and adapts inputs (§17).
 - **Steering**: dune's `_dune/steer` ACP extension delivers a message into a running turn (moe ADR 0012: Claude via a stream-json user message with `priority: "next"`, Codex via `turn/steer`). Agents that cannot steer get the message queued until their turn ends, and the UI says so.
 - **Engine profiles**: an engine + account + model, so different agents can run on different harnesses/subscriptions (e.g. Pearl on Claude, Mark on Codex, Saul on Kimi). Quota/usage limits pause work instead of failing it (moe ADR 0034).
+- **Engine installation from the UI**: on machines with Nix (always the case in the Docker image), dune installs, updates and removes agent harnesses itself through Nix profiles of the agent user (e.g. `nix profile add nixpkgs#claude-code`), from an Engines page in the frontend (API: `engine.available`, `engine.install`, `engine.update`, `engine.remove`). Without Nix the owner installs harnesses by hand and dune only detects them.
 - **Lean agents**: agents get only dune's MCP plus the project (moe ADR 0037), not the owner's global MCPs, unless the project enables more.
 
 ## 9. The roster and its teams
@@ -528,7 +529,7 @@ The backlog of the project: every unit of work is a work item, so a big feature 
 
 - **For other people, the default way to install dune is a container**: an official Docker image built with Nix (so Nix and scoped tools work inside it out of the box), run with `docker compose up` (a `compose.yaml` in the repo) or a single `docker run`. Volumes keep the data directory (database, journals, attachments), the projects, the engine account logins, and dune's ssh key across upgrades. Inside the image the daemon runs as the dune user and agents as the separate agent user (Part II §7), so isolation works the same as on bare metal. The container itself is the built-in `devbox` machine.
 - **Native install** stays supported (the owner's own setup): the `dune` binary on Linux, with or without Nix.
-- The image is built in CI for x86-64 and aarch64. Packaging comes after milestone 1's agents and machines plans, as its own plan.
+- The image is built in CI for x86-64 and aarch64. It is part of the first plan, so the owner runs dune on his devbox with Docker from the start and every later plan is tested there.
 
 ## 26. Milestones
 

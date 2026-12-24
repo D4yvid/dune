@@ -2,7 +2,7 @@
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
-**Goal:** A Rust workspace with the full quality gate, the versioned wire protocol with generated TypeScript types, the SQLite store, and a `dune serve` daemon with authentication, an event hub with resume, and a fixtures mode the frontend track can build against.
+**Goal:** A Rust workspace with the full quality gate, the versioned wire protocol with generated TypeScript types, the SQLite store, a `dune serve` daemon with authentication, an event hub with resume and a fixtures mode the frontend track can build against, packaged as a Nix-based Docker image the owner runs on his devbox.
 
 **Architecture:** Three crates: `dune-proto` (serde types for the wire and the domain shapes the v9 screens need, plus TS generation), `dune-store` (SQLite: one writer thread, read-only readers, migrations gated by `user_version`), `dune-daemon` (the `dune` binary: CLI, HTTP + WebSocket server on axum, auth, event hub, fixtures). This is plan 1 of 3 for milestone 1; plan 2 adds agents (ACP, holders, adapters, sessions, process registry) and plan 3 adds machines (`dune node`, PTY tasks, machine API, environment history, guard).
 
@@ -314,6 +314,7 @@ git add -A && git commit -m "feat(daemon): add event hub with sequence resume"
   - WebSocket `GET /v1/ws`: requires a valid device token from cookie `dune_device` or header `Authorization: Bearer <token>` (else 401 before upgrade); if an `Origin` header is present it must be in `allowed_origins` (else 403). First client frame must be `Hello`; protocol outside `[PROTOCOL_MIN, PROTOCOL_MAX]` → `error` envelope `unsupported_protocol` then close (code 1008). Otherwise `Welcome`, then the backlog (`Replay` envelopes or one `Resync` event), then live envelopes.
   - Commands handled: `ping` → `pong`; `device.list` → `DeviceList`; `device.revoke` → `ok`, and every open connection authenticated with that device closes (code 1008) immediately; unknown → `error unknown_command` with the command id. Outside fixtures mode, `project.list`, `team.list`, `thread.list`, `thread.messages`, `inbox.list`, `work_item.list`, `machine.list` → `error not_available` (the real behavior comes in later milestones).
   - Replies and errors go only to the requesting connection, with `seq = 0`; they are not published through the hub. Only broadcast events carry hub sequence numbers and are resumable.
+  - Cookies: `Secure` by default; `dune serve --insecure-http` drops the `Secure` attribute for plain-HTTP testing on a private network (browsers ignore `Secure` cookies over plain HTTP except on localhost) and logs a warning.
   - Limits: max text frame 1 MiB (larger closes with 1009); invalid JSON → `error bad_request` and the connection stays open.
   - Rate limit: `pub struct LoginLimiter` — 5 failures per IP per 60 s window → 429 until the window ends; a success does not reset other IPs.
 
@@ -399,11 +400,54 @@ Expected: FAIL.
 Run: `scripts/verify.sh`
 Expected: PASS.
 
-- [ ] **Step 6: Commit and push**
+- [ ] **Step 6: Commit**
 
 ```bash
 git add -A && git commit -m "feat(daemon): add fixtures mode serving the v9 scenario"
+```
+
+---
+
+### Task 8: Docker image and compose, deployed on the owner's devbox
+
+**Files:**
+- Create: `docker/Dockerfile`, `docker/entrypoint.sh`, `compose.yaml`, `.dockerignore`, `scripts/smoke-docker.sh`, `docs/install/docker.md`
+- Modify: `.github/workflows/ci.yml`
+
+**Interfaces:**
+- Consumes: the `dune` binary (Tasks 1–7).
+- Produces: image `ghcr.io/<owner>/dune` (tag per commit and `latest` on `master`), `compose.yaml` service `dune`.
+
+- [ ] **Step 1: Dockerfile** (multi-stage): stage 1 builds `dune` with the stable Rust image (`cargo build --release -p dune-daemon`); stage 2 is based on the official `nixos/nix` image, enables flakes and `nix-command`, creates users `dune` and `dune-agent` (no login shell for `dune-agent`, no ssh keys), copies the binary to `/usr/local/bin/dune`, sets `DUNE_DATA_DIR=/var/lib/dune`. `docker/entrypoint.sh` starts the Nix daemon (multi-user, so the agent user can have its own Nix profile for engine installs later), then execs `dune serve --listen 0.0.0.0:7420 --data-dir /var/lib/dune "$@"` as user `dune`. Healthcheck: `GET /v1/health` (add this route in this task: returns `200 {"status":"ok","version":"<crate version>"}`, no auth; test `health_needs_no_auth_and_reports_version` in `tests/auth.rs`).
+
+- [ ] **Step 2: compose.yaml**: service `dune` with the image (or `build: { context: ., dockerfile: docker/Dockerfile }`), `ports: ["7420:7420"]`, `restart: unless-stopped`, named volumes `dune-data:/var/lib/dune`, `dune-projects:/srv/projects`, `dune-agent-home:/home/dune-agent`, `dune-nix:/nix` (keeps installed engines across upgrades), optional `environment: DUNE_ARGS` passed to `dune serve` (e.g. `--insecure-http --fixtures`).
+
+- [ ] **Step 3: Smoke test script** `scripts/smoke-docker.sh`: `docker compose up -d --build`, wait for health, `docker compose exec -T dune dune owner set-password --stdin <<< 'smoke-test-pw'` (add `--stdin` to `owner set-password` in this task, with test `set_password_from_stdin` in `crates/dune-daemon/tests/cli.rs`), log in with curl, assert 200 and a `dune_device` cookie, `docker compose down`. Expected output ends with `smoke ok`.
+
+Run: `scripts/smoke-docker.sh`
+Expected: `smoke ok`.
+
+- [ ] **Step 4: CI**: a `docker` job building the image for `linux/amd64` and `linux/arm64` (buildx) on every pull request, and pushing to GHCR on pushes to `master`.
+
+- [ ] **Step 5: Install docs** `docs/install/docker.md`: requirements (Docker with compose), `docker compose up -d`, setting the owner password, reaching it from devices (recommended: HTTPS through Tailscale Serve or a reverse proxy; `--insecure-http` only for testing on a private network), volumes and what each keeps, upgrading (`docker compose pull && docker compose up -d`).
+
+- [ ] **Step 6: Run the gate, commit**
+
+Run: `scripts/verify.sh`
+Expected: PASS.
+
+```bash
+git add -A && git commit -m "build: add nix-based docker image and compose setup"
+```
+
+- [ ] **Step 7: Push and open the pull request**
+
+```bash
 git push -u origin feature/foundation
 ```
 
-Then open a pull request `feature/foundation` → `master` (body ends with the Claude Code attribution line) and wait for the owner's permission before merging.
+Open a pull request `feature/foundation` → `master` (body ends with the Claude Code attribution line). Wait for the owner's permission before merging.
+
+- [ ] **Step 8: Deploy on the owner's devbox (only after the owner confirms)**
+
+On `work.devbox` over ssh: clone the repo, `docker compose up -d --build` with `DUNE_ARGS=--fixtures` (and `--insecure-http` unless HTTPS is set up), set the owner password, and check `/v1/health` from the owner's machine. Report the URL to the owner so the frontend track can connect.
