@@ -18,17 +18,11 @@ function item(kind: CatalogKind, id: string, name: string, description: string):
   return { id, name, description, logo: `/brands/${folder}/${id}.svg`, kind };
 }
 
+/** Only these for now; more agents (Gemini CLI, Kimi, …) come later. */
 export const agents: CatalogItem[] = [
   item('engine', 'claude-code', 'Claude Code', "Anthropic's coding agent"),
   item('engine', 'codex', 'Codex', "OpenAI's coding agent"),
-  item('engine', 'gemini-cli', 'Gemini CLI', "Google's coding agent for the terminal"),
   item('engine', 'antigravity', 'Antigravity', "Google's agent-first development platform"),
-  item('engine', 'kimi', 'Kimi CLI', "Moonshot AI's coding agent"),
-  item('engine', 'cursor', 'Cursor CLI', "Cursor's agent for the terminal"),
-  item('engine', 'copilot', 'GitHub Copilot CLI', "GitHub's coding agent for the terminal"),
-  item('engine', 'opencode', 'OpenCode', 'Open source coding agent'),
-  item('engine', 'amp', 'Amp', "Sourcegraph's coding agent"),
-  item('engine', 'qwen-code', 'Qwen Code', "Alibaba's coding agent"),
 ];
 
 export const tools: CatalogItem[] = [

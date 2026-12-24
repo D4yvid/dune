@@ -42,9 +42,8 @@ describe.each(lists)('%s catalog', (_name, items, presets) => {
 });
 
 test('the agents, tools and languages from the spec are there', () => {
-  expect(agents.map((item) => item.id)).toEqual(
-    expect.arrayContaining(['claude-code', 'codex', 'gemini-cli', 'antigravity', 'kimi']),
-  );
+  // For now only these three; the other agents come later.
+  expect(agents.map((item) => item.id)).toEqual(['claude-code', 'codex', 'antigravity']);
 
   expect(tools.map((item) => item.id)).toEqual(
     expect.arrayContaining([

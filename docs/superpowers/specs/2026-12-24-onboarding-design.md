@@ -29,7 +29,7 @@ The first time the owner signs in, dune shows a linear onboarding before the mai
 
 ## Catalog (first version)
 
-- Agents: Claude Code, Codex, Gemini CLI, Antigravity, Kimi, Cursor, GitHub Copilot, OpenCode, Amp, Qwen Code.
+- Agents: Claude Code, Codex, Antigravity (owner: the others, such as Gemini CLI and Kimi, come later).
 - Tools: GitHub CLI, GitLab CLI, Docker, kubectl, Helm, AWS CLI, Google Cloud CLI, Cloudflare (wrangler), Terraform.
 - Tool presets: Web (GitHub CLI, Docker), Kubernetes (kubectl, Helm, Docker), AWS (AWS CLI, Terraform), Google Cloud (gcloud, Terraform), Cloudflare (wrangler), Infra (Terraform, AWS CLI, gcloud).
 - Languages: Rust, C/C++, Go, Zig, Python, TypeScript/JavaScript, Java, Kotlin, C#, Swift, Dart, PHP, Ruby, Elixir.

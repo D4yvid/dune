@@ -7,18 +7,18 @@ import StepFooter from '../../components/StepFooter.svelte';
 import { agents, tools } from '../../onboarding/catalog.ts';
 import KitSection from '../KitSection.svelte';
 
-const [claude, codex, gemini, kimi] = agents;
+const [claude, codex, antigravity] = agents;
 const [gh, glab, docker] = tools;
 let checked = $state(true);
 </script>
 
 <KitSection title="AgentCard">
   <div class="grid">
-    {#if claude && codex && gemini && kimi}
+    {#if claude && codex && antigravity}
       <AgentCard {...claude} status="idle" progress={0} oninstall={() => {}} />
       <AgentCard {...codex} status="installing" progress={42} oninstall={() => {}} />
-      <AgentCard {...gemini} status="installed" progress={100} oninstall={() => {}} />
-      <AgentCard {...kimi} status="failed" progress={30} oninstall={() => {}} />
+      <AgentCard {...antigravity} status="installed" progress={100} oninstall={() => {}} />
+      <AgentCard {...claude} status="failed" progress={30} oninstall={() => {}} />
     {/if}
   </div>
 </KitSection>
