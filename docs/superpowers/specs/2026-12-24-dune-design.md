@@ -357,6 +357,19 @@ The reference repo's committed files contain no agent-blocking hooks; the owner 
 - **Deploys and migrations always need owner confirmation.**
 - The iOS simulator only runs on macOS: the owner's Mac is a registered machine and streams back (§18).
 
+### 13.1 Task terminals
+
+Every task run (local or remote, `run_task` and `remote_exec`) runs in a **real terminal (PTY)**, so programs behave as they do for a person (colors, progress bars, prompts) and anyone can watch the exact output live.
+
+- **Local runs** get a PTY from the task runner; **remote runs** get one through `ssh -tt`. The PTY has a fixed size chosen at start (default 160×48); viewers render it at that size (scroll/zoom) instead of resizing it under the program.
+- **Journal**: the raw byte stream is stored with timestamps (replayable from any point, like moe ADR 0081's raw PTY stream), plus an ANSI-stripped, line-indexed text copy for search. Retention follows the task log rotation (moe ADR 0116: 50 runs or 7 days per project, configurable).
+- **Frontend**: a terminal widget based on **xterm.js** shows any task live or replayed; it is a standard widget agents can put in views (§18), next to the stream widget.
+- **Agents search the task instead of piping through `less`/`grep`**: MCP tools
+  - `task_output {id, tail?, range?, grep?, regex?, context?}`: reads or searches the stripped text by lines, with context lines;
+  - `task_wait {id, pattern?, timeout}`: blocks until the task ends or a pattern appears (e.g. "Listening on"), so agents get real-time feedback without polling;
+  - `task_input {id, data}`: types into the PTY, only for tasks declared `interactive` in the project's task policy (server-side, like the deploy classification).
+- **The owner can attach** to any running task's terminal from the frontend: read-only by default, take control explicitly (logged to the environment history).
+
 ## 14. Quality
 
 - **Full TDD**: every function, every interaction between functions, invalid parameters, invalid returns.
@@ -581,7 +594,7 @@ Events: session lifecycle, ACP updates folded into transcript items (message chu
 
 Resource usage (API only): `usage.subscribe {scope: total | project | agent | session | process, interval}` / `usage.unsubscribe` stream `usage.sample` events (CPU, memory, disk I/O per process plus the aggregate for the scope); `process.list {live | history}` returns the registry with trees; `usage.history {scope, range}` returns the per-minute summaries.
 
-Streams (binary frames): task log tail, terminal (later), file upload chunks.
+Streams (binary frames): task terminals (raw PTY bytes, live and replay from an offset), file upload chunks.
 
 ## 6. Authentication
 
