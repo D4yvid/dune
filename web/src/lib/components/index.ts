@@ -5,3 +5,7 @@ export { default as Icon } from './Icon.svelte';
 export { default as Logo } from './Logo.svelte';
 export { default as Avatar } from './Avatar.svelte';
 export { default as StatusSquare } from './StatusSquare.svelte';
+export { default as Mention } from './Mention.svelte';
+export { default as SectionHeader } from './SectionHeader.svelte';
+export { default as ServerIcon } from './ServerIcon.svelte';
+export { default as SidebarItem } from './SidebarItem.svelte';

@@ -1,0 +1,42 @@
+import { render, screen } from '@testing-library/svelte';
+import userEvent from '@testing-library/user-event';
+import { expect, test, vi } from 'vitest';
+import SidebarItem from './SidebarItem.svelte';
+import { text } from './test-snippets';
+
+test('is a link with an href, marked current when active', () => {
+  render(SidebarItem, { href: '/c/agents', icon: 'hash', active: true, children: text('agents') });
+
+  const link = screen.getByRole('link', { name: 'agents' });
+  expect(link).toHaveAttribute('href', '/c/agents');
+  expect(link).toHaveAttribute('aria-current', 'page');
+});
+
+test('is a button with a click handler, not current by default', async () => {
+  const onclick = vi.fn();
+  render(SidebarItem, { onclick, children: text('Inbox') });
+  const button = screen.getByRole('button', { name: 'Inbox' });
+  await userEvent.click(button);
+
+  expect(onclick).toHaveBeenCalledOnce();
+  expect(button).not.toHaveAttribute('aria-current');
+});
+
+test('a sub item shows the thread branch', () => {
+  render(SidebarItem, { sub: true, onclick: () => {}, children: text('WA login flow') });
+
+  expect(screen.getByRole('button')).toHaveTextContent('└');
+});
+
+test('renders a badge', () => {
+  render(SidebarItem, { onclick: () => {}, badge: text('3'), children: text('Inbox') });
+
+  expect(screen.getByRole('button')).toHaveTextContent('3');
+});
+
+test('long labels truncate with an ellipsis and keep the full text as a title', () => {
+  const label = 'a very long thread title that will not fit the sidebar';
+  render(SidebarItem, { onclick: () => {}, title: label, children: text(label) });
+
+  expect(screen.getByRole('button')).toHaveAttribute('title', label);
+});

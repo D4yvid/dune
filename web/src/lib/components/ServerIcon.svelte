@@ -1,0 +1,123 @@
+<script lang="ts">
+import type { IconName } from '../icons/paths.ts';
+import Avatar from './Avatar.svelte';
+import Icon from './Icon.svelte';
+
+type Variant = 'project' | 'home' | 'agents' | 'add';
+
+let {
+  label,
+  variant = 'project',
+  active = false,
+  pending = 0,
+  working = false,
+  src = null,
+  onclick,
+}: {
+  label: string;
+  variant?: Variant;
+  active?: boolean;
+  pending?: number;
+  working?: boolean;
+  src?: string | null;
+  onclick?: () => void;
+} = $props();
+
+const ICONS: Record<Exclude<Variant, 'project'>, IconName> = {
+  home: 'home',
+  agents: 'robot',
+  add: 'plus',
+};
+
+const pip = $derived(pending > 99 ? '99+' : String(pending));
+</script>
+
+<button
+  type="button"
+  class="srv"
+  data-variant={variant}
+  aria-label={label}
+  title={label}
+  aria-current={active ? 'page' : undefined}
+  {onclick}
+>
+  {#if variant === 'project'}
+    <Avatar name={label} {src} size={44} />
+  {:else}
+    <Icon name={ICONS[variant]} size={24} />
+  {/if}
+  {#if pending > 0}<span class="pip">{pip}</span>{/if}
+  {#if working}<span class="dot" aria-hidden="true"></span>{/if}
+</button>
+
+<style>
+  .srv {
+    position: relative;
+    display: flex;
+    flex: none;
+    align-items: center;
+    justify-content: center;
+    width: 44px;
+    height: 44px;
+    padding: 0;
+    border: 0;
+    background: var(--bg0);
+    color: var(--fg);
+    cursor: pointer;
+  }
+
+  .srv:hover {
+    background: var(--bg-purple);
+    color: var(--fg-bright);
+  }
+
+  .srv[aria-current='page'] {
+    background: var(--bg-purple);
+    color: var(--fg-bright);
+    outline: 2px solid var(--purple);
+    outline-offset: -2px;
+  }
+
+  .srv[aria-current='page']::before {
+    content: '';
+    position: absolute;
+    left: -10px;
+    top: 8px;
+    width: 4px;
+    height: 28px;
+    background: var(--fg-bright);
+  }
+
+  .srv[data-variant='add'] {
+    border: 1px dashed var(--bg3);
+    background: var(--bg-dim);
+    color: var(--green);
+  }
+
+  .pip {
+    position: absolute;
+    right: -4px;
+    bottom: -4px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    min-width: 16px;
+    height: 16px;
+    padding: 0 3px;
+    border: 2px solid var(--bg-rail);
+    background: var(--red);
+    color: var(--bg-dim);
+    font-size: var(--text-tiny);
+    line-height: 1;
+  }
+
+  .dot {
+    position: absolute;
+    top: -3px;
+    right: -3px;
+    width: 10px;
+    height: 10px;
+    border: 2px solid var(--bg-rail);
+    background: var(--yellow);
+  }
+</style>

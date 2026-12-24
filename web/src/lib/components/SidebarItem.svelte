@@ -1,0 +1,92 @@
+<script lang="ts">
+import type { Snippet } from 'svelte';
+import type { IconName } from '../icons/paths.ts';
+import Icon from './Icon.svelte';
+
+let {
+  icon,
+  active = false,
+  sub = false,
+  dim = false,
+  href,
+  onclick,
+  title,
+  badge,
+  children,
+}: {
+  icon?: IconName;
+  active?: boolean;
+  sub?: boolean;
+  dim?: boolean;
+  href?: string;
+  onclick?: () => void;
+  title?: string;
+  badge?: Snippet;
+  children: Snippet;
+} = $props();
+
+const current = $derived(active ? 'page' : undefined);
+</script>
+
+{#snippet body()}
+  {#if sub}<span class="branch" aria-hidden="true">└</span>{/if}
+  {#if icon}<Icon name={icon} />{/if}
+  <span class="label">{@render children()}</span>
+  {#if badge}<span class="badge">{@render badge()}</span>{/if}
+{/snippet}
+
+{#if href}
+  <a class={["item", { sub, dim }]} {href} {title} aria-current={current}>{@render body()}</a>
+{:else}
+  <button type="button" class={["item", { sub, dim }]} {onclick} {title} aria-current={current}>
+    {@render body()}
+  </button>
+{/if}
+
+<style>
+  .item {
+    display: flex;
+    align-items: center;
+    gap: var(--space-3);
+    width: 100%;
+    padding: 3px var(--space-6);
+    border: 0;
+    background: none;
+    color: var(--grey);
+    font: inherit;
+    text-align: left;
+    text-decoration: none;
+    cursor: pointer;
+  }
+
+  .item:hover {
+    background: var(--bg1);
+    color: var(--fg);
+  }
+
+  .item[aria-current='page'] {
+    background: var(--bg-purple);
+    color: var(--fg-bright);
+  }
+
+  .sub {
+    padding-left: 26px;
+  }
+
+  .dim {
+    color: var(--grey-dim);
+  }
+
+  .label {
+    min-width: 0;
+    flex: 1;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .badge {
+    margin-left: auto;
+    flex: none;
+  }
+</style>
