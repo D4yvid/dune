@@ -1,0 +1,1 @@
+{"v":1,"seq":9,"ts":1735000000004,"type":"message.posted","data":{"id":"msg1","thread_id":"th1","author":"atlas","at":1735000000004,"parts":[{"kind":"text","text":"Please look at this, "},{"kind":"mention","agent":"hector"},{"kind":"approval","title":"Plan v2","summary":"Split the store","doc":"docs/plan.md"}],"seen_by":["hector"]}}

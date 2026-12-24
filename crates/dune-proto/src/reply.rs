@@ -1,10 +1,18 @@
 use serde::{Deserialize, Serialize};
+use ts_rs::TS;
 
+use crate::model::channel::{Message, Thread};
 use crate::model::device::Device;
+use crate::model::inbox::InboxItem;
+use crate::model::machine::Machine;
+use crate::model::project::Project;
+use crate::model::team::{Agent, Team};
+use crate::model::work_item::WorkItem;
 
 /// The successful answer to a command, tagged by `kind`.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
 #[serde(tag = "kind")]
+#[ts(export)]
 pub enum Reply {
     #[serde(rename = "device.list")]
     DeviceList { devices: Vec<Device> },
@@ -12,12 +20,34 @@ pub enum Reply {
     Ok,
     #[serde(rename = "pong")]
     Pong,
+    #[serde(rename = "project.list")]
+    ProjectList { projects: Vec<Project> },
+    #[serde(rename = "team.list")]
+    TeamList {
+        teams: Vec<Team>,
+        agents: Vec<Agent>,
+    },
+    #[serde(rename = "thread.list")]
+    ThreadList { threads: Vec<Thread> },
+    #[serde(rename = "thread.messages")]
+    ThreadMessages {
+        messages: Vec<Message>,
+        has_more: bool,
+    },
+    #[serde(rename = "inbox.list")]
+    InboxList { items: Vec<InboxItem> },
+    #[serde(rename = "work_item.list")]
+    WorkItemList { items: Vec<WorkItem> },
+    #[serde(rename = "machine.list")]
+    MachineList { machines: Vec<Machine> },
     #[serde(other)]
+    #[ts(skip)]
     Unknown,
 }
 
 /// Payload of a `result` event.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
+#[ts(export)]
 pub struct ResultData {
     pub id: String,
     pub reply: Reply,

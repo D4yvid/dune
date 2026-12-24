@@ -1,5 +1,6 @@
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
+use ts_rs::TS;
 
 use crate::command::CommandFrame;
 use crate::envelope::Envelope;
@@ -17,8 +18,9 @@ pub enum WireError {
 }
 
 /// A text frame sent by a client.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[serde(tag = "type")]
+#[ts(export)]
 pub enum ClientFrame {
     #[serde(rename = "hello")]
     Hello(Hello),

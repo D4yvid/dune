@@ -1,7 +1,9 @@
 use serde::{Deserialize, Serialize};
+use ts_rs::TS;
 
 /// First client frame: protocol version and optional resume point.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[ts(export)]
 pub struct Hello {
     pub protocol: u32,
     pub client: String,
@@ -9,8 +11,9 @@ pub struct Hello {
 }
 
 /// Server answer to `hello`, serialized as `{"type":"welcome",...}`.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[serde(from = "WelcomeWire", into = "WelcomeWire")]
+#[ts(export, as = "WelcomeWire")]
 pub struct Welcome {
     pub protocol_min: u32,
     pub protocol_max: u32,
@@ -19,7 +22,7 @@ pub struct Welcome {
     pub fixtures: bool,
 }
 
-#[derive(Serialize, Deserialize)]
+#[derive(Serialize, Deserialize, TS)]
 #[serde(tag = "type", rename = "welcome")]
 enum WelcomeWire {
     #[serde(rename = "welcome")]

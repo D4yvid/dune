@@ -56,3 +56,33 @@ fn error_unknown_command() {
 fn resync() {
     assert_envelope_roundtrip("resync.json");
 }
+
+#[test]
+fn command_team_list() {
+    assert_client_roundtrip("command-team-list.json");
+}
+
+#[test]
+fn result_team_list() {
+    assert_envelope_roundtrip("result-team-list.json");
+}
+
+#[test]
+fn event_message_posted() {
+    assert_envelope_roundtrip("event-message-posted.json");
+}
+
+#[test]
+fn event_work_item_updated() {
+    assert_envelope_roundtrip("event-work-item-updated.json");
+}
+
+#[test]
+fn event_machine_updated() {
+    assert_envelope_roundtrip("event-machine-updated.json");
+}
+
+#[test]
+fn result_inbox_list() {
+    assert_envelope_roundtrip("result-inbox-list.json");
+}

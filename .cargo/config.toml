@@ -1,2 +1,8 @@
 [term]
 color = "auto"
+
+[env]
+# Generated TypeScript bindings land in web/src/lib/proto (relative to the repo root).
+TS_RS_EXPORT_DIR = { value = "web/src/lib/proto", relative = true }
+# Millisecond timestamps and sequence numbers fit in a JS number (2^53), so u64 maps to `number`, not `bigint`.
+TS_RS_LARGE_INT = "number"

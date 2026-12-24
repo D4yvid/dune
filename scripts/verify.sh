@@ -29,6 +29,14 @@ bunx jscpd "${jscpd_paths[@]}"
 echo "==> tests"
 cargo nextest run --workspace --no-tests=pass
 
+echo "==> generated bindings are committed"
+# Tests regenerate web/src/lib/proto; any difference from the index means stale bindings.
+git diff --exit-code -- web/src/lib/proto
+if [ -n "$(git ls-files --others --exclude-standard -- web/src/lib/proto)" ]; then
+  echo "untracked generated bindings: git add web/src/lib/proto" >&2
+  exit 1
+fi
+
 if [ -f web/package.json ]; then
   echo "==> web"
   (cd web && bun install --frozen-lockfile && bun run typecheck)
