@@ -3,7 +3,7 @@ import type { Snippet } from 'svelte';
 import type { TextSize } from './text-size.ts';
 
 let {
-  size = 'default',
+  size = 'small',
   children,
   trailing,
 }: { size?: TextSize; children: Snippet; trailing?: Snippet } = $props();
@@ -24,7 +24,8 @@ let {
     gap: var(--space-3);
     padding: var(--space-4) var(--space-6) var(--space-2);
     letter-spacing: 0.05em;
-    color: var(--grey);
+    font-weight: 700;
+    color: var(--fg);
   }
 
   .label {

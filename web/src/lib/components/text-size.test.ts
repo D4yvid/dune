@@ -13,7 +13,11 @@ import ToolLine from './ToolLine.svelte';
 
 type Mount = (size?: TextSize) => { container: HTMLElement };
 
-const DEFAULTS: Record<string, TextSize> = { SidebarItem: 'small', ToolLine: 'small' };
+const DEFAULTS: Record<string, TextSize> = {
+  SectionHeader: 'small',
+  SidebarItem: 'small',
+  ToolLine: 'small',
+};
 
 const cases: [string, Mount][] = [
   ['Badge', (size) => render(Badge, { size, children: text('3') })],
