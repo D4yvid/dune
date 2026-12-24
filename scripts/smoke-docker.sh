@@ -1,0 +1,76 @@
+#!/usr/bin/env bash
+# Builds and starts the compose stack, sets the owner password, logs in and
+# checks the Nix configuration. Uses the Docker daemon in DOCKER_HOST (or the
+# local one) and a dedicated compose project so no other deployment is touched.
+set -euo pipefail
+
+cd "$(git rev-parse --show-toplevel)"
+
+compose() { docker compose -p dune-smoke "$@"; }
+
+# /work is a bind mount of a folder on the Docker host (for a remote
+# DOCKER_HOST that is the remote machine, not this one). A throwaway container
+# creates and removes it, so the script needs no access to that filesystem.
+work_name="dune-smoke-work-$$"
+export DUNE_WORK_DIR="/tmp/$work_name"
+on_host() { docker run --rm -v /tmp:/host alpine sh -c "$@"; }
+
+cleanup() {
+  compose down -v >/dev/null 2>&1 || true
+  on_host "rm -rf /host/$work_name" >/dev/null 2>&1 || true
+}
+trap cleanup EXIT
+
+on_host "mkdir -p /host/$work_name && chown 1000:1000 /host/$work_name"
+
+# Run inside the container: with a remote DOCKER_HOST the published port is
+# not on localhost.
+in_dune() { compose exec -T "$@"; }
+
+compose up -d --build
+
+echo "==> waiting for health"
+healthy=false
+for _ in $(seq 1 60); do
+  if in_dune dune curl -fsS http://127.0.0.1:7420/v1/health >/dev/null 2>&1; then
+    healthy=true
+    break
+  fi
+  sleep 2
+done
+if [ "$healthy" != true ]; then
+  compose logs dune >&2
+  echo "smoke failed: no health" >&2
+  exit 1
+fi
+in_dune dune curl -fsS http://127.0.0.1:7420/v1/health
+echo
+
+echo "==> owner password"
+in_dune -u dune dune dune owner set-password --stdin <<< 'smoke-test-pw'
+
+echo "==> login"
+headers=$(in_dune dune curl -sS -o /dev/null -D - -w 'status=%{http_code}\n' \
+  -H 'content-type: application/json' \
+  -d '{"password":"smoke-test-pw","device_name":"smoke"}' \
+  http://127.0.0.1:7420/v1/auth/login)
+echo "$headers"
+grep -q 'status=200' <<< "$headers" || { echo "smoke failed: login not 200" >&2; exit 1; }
+grep -qi '^set-cookie: dune_device=' <<< "$headers" || { echo "smoke failed: no dune_device cookie" >&2; exit 1; }
+
+echo "==> allowUnfree"
+unfree=$(in_dune dune nix eval --impure --expr '(import <nixpkgs> {}).config.allowUnfree')
+echo "$unfree"
+[ "$unfree" = true ] || { echo "smoke failed: allowUnfree is $unfree" >&2; exit 1; }
+
+echo "==> agent user can reach the nix daemon"
+in_dune -u dune-agent dune nix-env --query --installed >/dev/null
+
+echo "==> /work is writable by dune-agent and owned by the host user"
+in_dune -u dune-agent dune sh -c 'touch /work/probe && echo agent wrote /work/probe'
+owner=$(on_host "stat -c %u:%g /host/$work_name/probe")
+echo "owner on the host: $owner"
+[ "$owner" = 1000:1000 ] || { echo "smoke failed: /work/probe owner is $owner" >&2; exit 1; }
+in_dune -u dune dune test -r /work/probe
+
+echo "smoke ok"

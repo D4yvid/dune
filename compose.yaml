@@ -1,0 +1,40 @@
+services:
+  dune:
+    build:
+      context: .
+      dockerfile: docker/Dockerfile
+    image: ghcr.io/d4yvid/dune:latest
+    init: true
+    ports:
+      - "7420:7420"
+    restart: unless-stopped
+    environment:
+      # The host user that owns the files in /work (agents run as this id).
+      DUNE_UID: ${DUNE_UID:-1000}
+      DUNE_GID: ${DUNE_GID:-1000}
+      # Owner password. Recommended: a Docker secret via the _FILE variable;
+      # a plain value shows up in `docker inspect`. Alternative:
+      # `docker compose exec -u dune dune dune owner set-password --stdin`.
+      # DUNE_SERVER_PASSWORD_FILE: /run/secrets/dune_password
+      # DUNE_SERVER_PASSWORD: change-me
+      # Other settings (flags win over these):
+      # DUNE_INSECURE_HTTP: "true"
+      # DUNE_ALLOWED_ORIGINS: https://dune.example.ts.net
+      # DUNE_FIXTURES: "true"
+    # secrets:
+    #   - dune_password
+    volumes:
+      # The only host folder dune and its agents can see.
+      - ${DUNE_WORK_DIR:-${HOME}/work}:/work
+      - dune-data:/var/lib/dune
+      - dune-agent-home:/home/dune-agent
+      - dune-nix:/nix
+
+# secrets:
+#   dune_password:
+#     file: ./dune-password.txt
+
+volumes:
+  dune-data:
+  dune-agent-home:
+  dune-nix:
