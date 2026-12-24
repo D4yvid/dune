@@ -6,7 +6,16 @@ test('kit page has a heading and the foundation sections', () => {
   render(Page);
 
   expect(screen.getByRole('heading', { level: 1, name: /kit/ })).toBeInTheDocument();
-  for (const title of ['Logo', 'Type', 'Icon', 'Button', 'Badge', 'Card']) {
+  for (const title of [
+    'Logo',
+    'Type',
+    'Icon',
+    'Button',
+    'Badge',
+    'Card',
+    'StatusSquare',
+    'Avatar',
+  ]) {
     expect(screen.getByRole('region', { name: title })).toBeInTheDocument();
   }
 });
