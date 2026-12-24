@@ -12,8 +12,17 @@ use crate::hub::now_ms;
 /// The password from `DUNE_SERVER_PASSWORD` / `DUNE_SERVER_PASSWORD_FILE`;
 /// the file wins when both are set.
 pub fn from_env() -> anyhow::Result<Option<String>> {
+    let plain = match std::env::var_os("DUNE_SERVER_PASSWORD") {
+        Some(value) => Some(
+            value
+                .into_string()
+                .map_err(|_| anyhow::anyhow!("DUNE_SERVER_PASSWORD is not valid Unicode"))?,
+        ),
+        None => None,
+    };
+
     resolve(
-        std::env::var("DUNE_SERVER_PASSWORD").ok(),
+        plain,
         std::env::var_os("DUNE_SERVER_PASSWORD_FILE").map(PathBuf::from),
     )
 }

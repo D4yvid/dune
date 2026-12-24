@@ -66,7 +66,8 @@ Every `dune serve` flag also reads an environment variable; flags win.
 
 | Variable | Meaning | Default |
 | --- | --- | --- |
-| `DUNE_LISTEN` | Listen address (the image passes `0.0.0.0:7420`) | `127.0.0.1:7420` |
+| `DUNE_LISTEN` | Listen address (the healthcheck follows its port; also change the published port in `compose.yaml`) | `0.0.0.0:7420` in the image |
+| `DUNE_IMAGE` | Compose only: image name to build or pull | `ghcr.io/d4yvid/dune:latest` |
 | `DUNE_DATA_DIR` | Data directory | `/var/lib/dune` |
 | `DUNE_FIXTURES` | Serve fake data for frontend development | `false` |
 | `DUNE_ALLOWED_ORIGINS` | Comma-separated origins allowed to open the WebSocket | none |
@@ -80,12 +81,16 @@ Every `dune serve` flag also reads an environment variable; flags win.
 
 ## Volumes and the work folder
 
+Create the work folder first (`mkdir -p ~/work`): compose does not create it.
+`/nix` is part of the image and has no volume, so each upgrade brings a fresh
+Nix store. Engines installed later are reinstalled at start (a later plan
+records them), so nothing in `/nix` needs to persist.
+
 | Mount | Keeps |
 | --- | --- |
 | `${DUNE_WORK_DIR:-~/work}` at `/work` | Your projects: a host bind mount, never changed by the image |
-| `dune-data` at `/var/lib/dune` | The database: owner, devices, history |
+| `dune-data` at `/var/lib/dune` | The database: owner, devices, history (mode 700, readable only by `dune`, not by agents) |
 | `dune-agent-home` at `/home/dune-agent` | The agent user's home: its Nix profile state and tool config |
-| `dune-nix` at `/nix` | The Nix store: installed engines survive upgrades |
 
 Files in `/work` belong to the host user. Set `DUNE_UID` and `DUNE_GID` to your
 ids (`id -u`, `id -g`) when they are not 1000: at start the entrypoint maps the

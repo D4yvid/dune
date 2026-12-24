@@ -18,6 +18,7 @@ ENV PATH=/usr/local/bin:/nix/var/nix/profiles/default/bin:/root/.nix-profile/bin
     NIX_REMOTE=daemon \
     NIXPKGS_ALLOW_UNFREE=1 \
     NIXPKGS_CONFIG=/etc/nixpkgs/config.nix \
+    DUNE_LISTEN=0.0.0.0:7420 \
     DUNE_DATA_DIR=/var/lib/dune \
     DUNE_PROJECTS_ROOT=/work
 
@@ -53,6 +54,7 @@ RUN for f in passwd group shadow; do \
       /nix/var/nix/profiles/per-user /nix/var/nix/gcroots/per-user \
  && chmod 1777 /nix/var/nix/profiles/per-user /nix/var/nix/gcroots/per-user \
  && chown 900:900 /var/lib/dune \
+ && chmod 700 /var/lib/dune \
  && chown 1000:1000 /home/dune-agent /work
 
 COPY --from=build /src/target/release/dune /usr/local/bin/dune
@@ -61,6 +63,7 @@ RUN chmod 755 /usr/local/bin/dune-entrypoint
 
 EXPOSE 7420
 HEALTHCHECK --interval=15s --timeout=3s --start-period=20s --retries=3 \
-  CMD curl -fsS http://127.0.0.1:7420/v1/health || exit 1
+  # The port follows DUNE_LISTEN.
+  CMD curl -fsS "http://127.0.0.1:${DUNE_LISTEN##*:}/v1/health" || exit 1
 
 ENTRYPOINT ["/usr/local/bin/dune-entrypoint"]

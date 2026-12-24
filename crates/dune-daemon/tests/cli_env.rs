@@ -4,6 +4,7 @@
 
 use std::process::{Child, Command, Stdio};
 use std::time::Duration;
+use tokio_tungstenite::tungstenite::client::IntoClientRequest;
 
 struct Dune {
     child: Child,
@@ -25,7 +26,7 @@ fn free_port() -> u16 {
         .port()
 }
 
-async fn spawn(args: &[&str], env: &[(&str, &str)]) -> Dune {
+async fn spawn(args: &[&str], env: &[(&str, &str)], log: Option<&std::path::Path>) -> Dune {
     let port = free_port();
     let mut command = Command::new(env!("CARGO_BIN_EXE_dune"));
 
@@ -33,8 +34,12 @@ async fn spawn(args: &[&str], env: &[(&str, &str)]) -> Dune {
         .arg("serve")
         .args(args)
         .env_remove("DUNE_LISTEN")
-        .stdout(Stdio::null())
-        .stderr(Stdio::null());
+        .stderr(Stdio::null())
+        // tracing writes its log to stdout.
+        .stdout(match log {
+            Some(path) => Stdio::from(std::fs::File::create(path).unwrap()),
+            None => Stdio::null(),
+        });
     for (key, value) in env {
         command.env(key, value.replace("{port}", &port.to_string()));
     }
@@ -68,6 +73,7 @@ async fn login(port: u16, password: &str) -> reqwest::Response {
 async fn serve_reads_every_setting_from_the_environment() {
     let dir = tempfile::tempdir().unwrap();
     let data_dir = dir.path().to_str().unwrap();
+    let log = dir.path().join("stderr.log");
     let dune = spawn(
         &[],
         &[
@@ -82,6 +88,7 @@ async fn serve_reads_every_setting_from_the_environment() {
             ),
             ("DUNE_SERVER_PASSWORD", "env password"),
         ],
+        Some(&log),
     )
     .await;
     let response = login(dune.port, "env password").await;
@@ -96,6 +103,50 @@ async fn serve_reads_every_setting_from_the_environment() {
         "insecure mode ignored: {cookie}"
     );
     assert!(dir.path().join("dune.db").exists());
+    assert!(
+        std::fs::read_to_string(&log)
+            .unwrap()
+            .contains("--fixtures"),
+        "DUNE_FIXTURES ignored"
+    );
+
+    let token = cookie
+        .split(';')
+        .next()
+        .and_then(|pair| pair.strip_prefix("dune_device="))
+        .unwrap()
+        .to_owned();
+
+    for (origin, allowed) in [("https://b.example", true), ("https://evil.example", false)] {
+        let mut request = format!("ws://127.0.0.1:{}/v1/ws", dune.port)
+            .into_client_request()
+            .unwrap();
+
+        request
+            .headers_mut()
+            .insert("authorization", format!("Bearer {token}").parse().unwrap());
+        request
+            .headers_mut()
+            .insert("origin", origin.parse().unwrap());
+
+        let connected = tokio_tungstenite::connect_async(request).await.is_ok();
+
+        assert_eq!(connected, allowed, "origin {origin}");
+    }
+}
+
+#[test]
+fn an_invalid_tick_variable_stops_the_start() {
+    let dir = tempfile::tempdir().unwrap();
+    let status = Command::new(env!("CARGO_BIN_EXE_dune"))
+        .args(["serve", "--listen", "127.0.0.1:0", "--data-dir"])
+        .arg(dir.path())
+        .env("DUNE_FIXTURES_TICK_MS", "not-a-number")
+        .stderr(Stdio::null())
+        .status()
+        .unwrap();
+
+    assert!(!status.success());
 }
 
 #[tokio::test]
@@ -112,6 +163,7 @@ async fn password_file_wins_over_the_plain_variable() {
             ("DUNE_SERVER_PASSWORD", "plain password"),
             ("DUNE_SERVER_PASSWORD_FILE", secret.to_str().unwrap()),
         ],
+        None,
     )
     .await;
 

@@ -6,6 +6,9 @@ set -euo pipefail
 
 cd "$(git rev-parse --show-toplevel)"
 
+# A smoke-only image name: never retags a real deployment on a shared daemon.
+export DUNE_IMAGE=dune-smoke:local
+
 compose() { docker compose -p dune-smoke "$@"; }
 
 # /work is a bind mount of a folder on the Docker host (for a remote
@@ -17,6 +20,7 @@ on_host() { docker run --rm -v /tmp:/host alpine sh -c "$@"; }
 
 cleanup() {
   compose down -v >/dev/null 2>&1 || true
+  docker image rm dune-smoke:local >/dev/null 2>&1 || true
   on_host "rm -rf /host/$work_name" >/dev/null 2>&1 || true
 }
 trap cleanup EXIT
@@ -72,5 +76,16 @@ owner=$(on_host "stat -c %u:%g /host/$work_name/probe")
 echo "owner on the host: $owner"
 [ "$owner" = 1000:1000 ] || { echo "smoke failed: /work/probe owner is $owner" >&2; exit 1; }
 in_dune -u dune dune test -r /work/probe
+
+echo "==> the agent user cannot read the database"
+if in_dune -u dune-agent dune cat /var/lib/dune/dune.db >/dev/null 2>&1; then
+  echo "smoke failed: dune-agent can read dune.db" >&2
+  exit 1
+fi
+listing=$(in_dune -u dune-agent dune ls /var/lib/dune 2>&1 || true)
+grep -q 'Permission denied' <<< "$listing" \
+  || { echo "smoke failed: expected permission denied, got: $listing" >&2; exit 1; }
+echo "permission denied, as expected"
+in_dune dune stat -c 'data dir mode %a, db mode %a' /var/lib/dune /var/lib/dune/dune.db | tr '\n' ' '; echo
 
 echo "smoke ok"

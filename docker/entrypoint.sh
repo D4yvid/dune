@@ -24,17 +24,33 @@ case "$agent_uid$agent_gid" in
   *[!0-9]*) echo "DUNE_UID and DUNE_GID must be numbers" >&2; exit 1 ;;
 esac
 
+if [ "$agent_uid" -eq 0 ] || [ "$agent_gid" -eq 0 ]; then
+  echo "DUNE_UID and DUNE_GID must not be 0: agents never run as root" >&2
+  exit 1
+fi
+
+# Never chown host files: the data dir must not live in the /work bind mount.
+data_dir="$(realpath -m "$DUNE_DATA_DIR")"
+
+case "$data_dir/" in
+  /work/*) echo "DUNE_DATA_DIR must not be inside /work" >&2; exit 1 ;;
+esac
+
 groupmod -o -g "$agent_gid" dune-agent
 usermod -o -u "$agent_uid" -g "$agent_gid" dune-agent
 usermod -a -G dune-agent dune
 
 # Named volumes may be created root-owned or come from an older image. /work
 # is the host's folder and is never chowned.
-chown dune:dune "$DUNE_DATA_DIR"
+# The data dir holds the owner and device hashes: only `dune` may enter it.
+chown dune:dune "$data_dir"
+chmod 700 "$data_dir"
 chown "$agent_uid:$agent_gid" /home/dune-agent
 
 # All settings come from DUNE_* variables (see docs/install/docker.md);
-# arguments to the container are passed to `dune serve`.
+# arguments to the container are passed to `dune serve`. The umask keeps every
+# file dune creates (including the database) private to its user.
+umask 077
 exec setpriv --reuid dune --regid dune --init-groups \
   env HOME="$DUNE_DATA_DIR" \
-  dune serve --listen 0.0.0.0:7420 "$@"
+  dune serve "$@"

@@ -3,7 +3,7 @@ services:
     build:
       context: .
       dockerfile: docker/Dockerfile
-    image: ghcr.io/d4yvid/dune:latest
+    image: ${DUNE_IMAGE:-ghcr.io/d4yvid/dune:latest}
     init: true
     ports:
       - "7420:7420"
@@ -25,10 +25,13 @@ services:
     #   - dune_password
     volumes:
       # The only host folder dune and its agents can see.
-      - ${DUNE_WORK_DIR:-${HOME}/work}:/work
+      - type: bind
+        source: ${DUNE_WORK_DIR:-${HOME}/work}
+        target: /work
+        bind:
+          create_host_path: false
       - dune-data:/var/lib/dune
       - dune-agent-home:/home/dune-agent
-      - dune-nix:/nix
 
 # secrets:
 #   dune_password:
@@ -37,4 +40,3 @@ services:
 volumes:
   dune-data:
   dune-agent-home:
-  dune-nix:
