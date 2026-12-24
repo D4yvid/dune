@@ -86,3 +86,8 @@ fn event_machine_updated() {
 fn result_inbox_list() {
     assert_envelope_roundtrip("result-inbox-list.json");
 }
+
+#[test]
+fn hello_resume() {
+    assert_client_roundtrip("hello-resume.json");
+}

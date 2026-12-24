@@ -1,6 +1,8 @@
 use dune_daemon::hub::{Backlog, Hub};
 use dune_proto::Event;
 
+const RUN: &str = "run-a";
+
 fn event(n: u64) -> Event {
     Event::MessageSeen {
         message_id: n.to_string(),
@@ -9,7 +11,7 @@ fn event(n: u64) -> Event {
 }
 
 fn hub_with(capacity: usize, count: u64) -> Hub {
-    let hub = Hub::new(capacity);
+    let hub = Hub::new(capacity, RUN.into());
     for n in 0..count {
         hub.publish(event(n));
     }
@@ -25,7 +27,7 @@ fn seqs(backlog: Backlog) -> Vec<u64> {
 
 #[test]
 fn seq_starts_at_one_and_increments() {
-    let hub = Hub::new(8);
+    let hub = Hub::new(8, RUN.into());
     let got: Vec<u64> = (0..3).map(|n| hub.publish(event(n)).seq).collect();
 
     assert_eq!(got, vec![1, 2, 3]);
@@ -82,11 +84,42 @@ fn resume_ahead_of_head_resyncs() {
 
 #[tokio::test]
 async fn live_receives_after_subscribe() {
-    let hub = Hub::new(8);
+    let hub = Hub::new(8, RUN.into());
     let mut sub = hub.subscribe(None);
     let published = hub.publish(event(1));
 
     let received = sub.live.recv().await.unwrap();
 
     assert_eq!(received.seq, published.seq);
+}
+
+#[test]
+fn resume_from_the_same_run_replays() {
+    let hub = hub_with(8, 5);
+
+    assert_eq!(hub.run_id(), RUN);
+    assert_eq!(seqs(hub.resume(Some(2), Some(RUN)).backlog), vec![3, 4, 5]);
+}
+
+#[test]
+fn resume_from_another_or_no_run_resyncs() {
+    let hub = hub_with(8, 5);
+
+    for run in [Some("run-b"), None] {
+        assert_eq!(
+            hub.resume(Some(2), run).backlog,
+            Backlog::Resync { head_seq: 5 },
+            "run {run:?}"
+        );
+    }
+}
+
+#[test]
+fn no_resume_point_ignores_the_run() {
+    let hub = hub_with(8, 5);
+
+    assert_eq!(
+        hub.resume(None, Some("run-b")).backlog,
+        Backlog::Replay(vec![])
+    );
 }

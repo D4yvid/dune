@@ -44,6 +44,21 @@ async fn hello_gets_welcome_with_protocol_range() {
 }
 
 #[tokio::test]
+async fn run_id_is_random_per_daemon_start_and_shared_by_its_sessions() {
+    let server = start(false).await;
+    let token = server.login("laptop").await;
+    let first = server.ws(&token).await.hello(None).await.run_id;
+    let second = server.ws(&token).await.hello(None).await.run_id;
+    let restarted = start(false).await;
+    let token = restarted.login("laptop").await;
+    let other = restarted.ws(&token).await.hello(None).await.run_id;
+
+    assert!(first.len() >= 16, "run_id too short: {first}");
+    assert_eq!(first, second);
+    assert_ne!(first, other);
+}
+
+#[tokio::test]
 async fn unsupported_protocol_gets_error_and_close() {
     let server = start(false).await;
     let token = server.login("laptop").await;
@@ -116,6 +131,19 @@ async fn invalid_json_gets_bad_request_and_stays_open() {
         expect_reply(client.next_envelope().await.event, "p2"),
         Reply::Pong
     );
+}
+
+#[tokio::test]
+async fn command_with_bad_fields_gets_bad_request_with_its_id() {
+    let (_server, mut client) = connected().await;
+
+    client
+        .send_text(r#"{"type":"command","id":"b1","command":{"kind":"team.list"}}"#.into())
+        .await;
+    let (id, code) = expect_error(client.next_envelope().await.event);
+
+    assert_eq!(id.as_deref(), Some("b1"));
+    assert_eq!(code, ErrorCode::BadRequest);
 }
 
 #[tokio::test]

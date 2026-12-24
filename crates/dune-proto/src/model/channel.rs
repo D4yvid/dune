@@ -9,6 +9,10 @@ pub enum ThreadKind {
     Feature,
     WorkItem,
     Direct,
+    /// A value this build does not know; render it generically.
+    #[serde(other)]
+    #[ts(skip)]
+    Unknown,
 }
 
 /// A conversation inside a project.
@@ -31,6 +35,10 @@ pub enum ToolStatus {
     Running,
     Done,
     Failed,
+    /// A value this build does not know; render it generically.
+    #[serde(other)]
+    #[ts(skip)]
+    Unknown,
 }
 
 /// One piece of message content, tagged by `kind`.
@@ -57,6 +65,10 @@ pub enum MessagePart {
         summary: String,
         doc: Option<String>,
     },
+    /// A value this build does not know; render it generically.
+    #[serde(other)]
+    #[ts(skip)]
+    Unknown,
 }
 
 /// A message in a thread; `at` is unix milliseconds.

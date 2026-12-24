@@ -11,6 +11,10 @@ pub enum InboxKind {
     Merge,
     Question,
     Permission,
+    /// A value this build does not know; render it generically.
+    #[serde(other)]
+    #[ts(skip)]
+    Unknown,
 }
 
 /// Something that needs the owner; the decision happens in the thread.

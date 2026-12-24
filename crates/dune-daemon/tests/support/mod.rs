@@ -168,17 +168,33 @@ impl WsClient {
     }
 
     pub async fn send_hello(&mut self, protocol: u32, resume_from: Option<u64>) {
+        self.send_hello_resuming(protocol, resume_from, None).await;
+    }
+
+    async fn send_hello_resuming(
+        &mut self,
+        protocol: u32,
+        resume_from: Option<u64>,
+        resume_run: Option<&str>,
+    ) {
         let hello = Hello {
             protocol,
             client: "test".into(),
             resume_from,
+            resume_run: resume_run.map(str::to_owned),
         };
 
         self.send_frame(&ClientFrame::Hello(hello)).await;
     }
 
     pub async fn hello(&mut self, resume_from: Option<u64>) -> Welcome {
-        self.send_hello(dune_proto::PROTOCOL_MAX, resume_from).await;
+        self.resume(resume_from, None).await
+    }
+
+    /// Sends `hello` resuming after `resume_from` of the run `resume_run`.
+    pub async fn resume(&mut self, resume_from: Option<u64>, resume_run: Option<&str>) -> Welcome {
+        self.send_hello_resuming(dune_proto::PROTOCOL_MAX, resume_from, resume_run)
+            .await;
 
         serde_json::from_str(&self.next_text().await).unwrap()
     }

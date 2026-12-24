@@ -11,10 +11,25 @@ use crate::handshake::Hello;
 pub enum WireError {
     #[error("invalid JSON: {0}")]
     InvalidJson(String),
+    /// A `command` frame whose fields do not match its kind; carries the
+    /// frame's `id` when it had a string one, so the error can echo it.
+    #[error("bad command: {message}")]
+    BadCommand { id: Option<String>, message: String },
     #[error("unknown frame type: {0}")]
     UnknownFrameType(String),
     #[error("bad stream header")]
     BadStreamHeader,
+}
+
+impl WireError {
+    /// The `id` of the command frame that failed to decode, if known.
+    #[must_use]
+    pub fn command_id(&self) -> Option<&str> {
+        match self {
+            WireError::BadCommand { id, .. } => id.as_deref(),
+            _ => None,
+        }
+    }
 }
 
 /// A text frame sent by a client.
@@ -35,13 +50,25 @@ pub fn decode_client(text: &str) -> Result<ClientFrame, WireError> {
     let kind = value
         .get("type")
         .and_then(serde_json::Value::as_str)
-        .unwrap_or_default();
+        .unwrap_or_default()
+        .to_owned();
 
     if kind != "hello" && kind != "command" {
-        return Err(WireError::UnknownFrameType(kind.to_owned()));
+        return Err(WireError::UnknownFrameType(kind));
     }
 
-    serde_json::from_value(value).map_err(|e| WireError::InvalidJson(e.to_string()))
+    let id = (kind == "command")
+        .then(|| value.get("id").and_then(serde_json::Value::as_str))
+        .flatten()
+        .map(str::to_owned);
+
+    serde_json::from_value(value).map_err(|e| match kind.as_str() {
+        "command" => WireError::BadCommand {
+            id,
+            message: e.to_string(),
+        },
+        _ => WireError::InvalidJson(e.to_string()),
+    })
 }
 
 /// Encodes an envelope as a JSON text frame.

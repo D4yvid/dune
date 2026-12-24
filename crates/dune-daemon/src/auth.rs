@@ -46,6 +46,11 @@ pub fn generate_token() -> Result<String, AuthError> {
     random_base64::<32>()
 }
 
+/// A new daemon run id: 16 random bytes, base64url without padding.
+pub fn generate_run_id() -> Result<String, AuthError> {
+    random_base64::<16>()
+}
+
 /// A new device id: 16 random bytes, base64url without padding.
 pub fn generate_device_id() -> Result<String, AuthError> {
     random_base64::<16>()

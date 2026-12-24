@@ -2,12 +2,17 @@ use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 
 /// First client frame: protocol version and optional resume point.
+///
+/// `resume_from` only replays when `resume_run` names the daemon run that
+/// produced that sequence number (the `run_id` of an earlier `welcome`);
+/// otherwise the server answers with `resync`.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[ts(export)]
 pub struct Hello {
     pub protocol: u32,
     pub client: String,
     pub resume_from: Option<u64>,
+    pub resume_run: Option<String>,
 }
 
 /// Server answer to `hello`, serialized as `{"type":"welcome",...}`.
@@ -20,6 +25,8 @@ pub struct Welcome {
     pub head_seq: u64,
     pub server_version: String,
     pub fixtures: bool,
+    /// Random id of this daemon run; sequence numbers restart with each run.
+    pub run_id: String,
 }
 
 #[derive(Serialize, Deserialize, TS)]
@@ -32,6 +39,7 @@ enum WelcomeWire {
         head_seq: u64,
         server_version: String,
         fixtures: bool,
+        run_id: String,
     },
 }
 
@@ -43,6 +51,7 @@ impl From<WelcomeWire> for Welcome {
             head_seq,
             server_version,
             fixtures,
+            run_id,
         } = wire;
 
         Self {
@@ -51,6 +60,7 @@ impl From<WelcomeWire> for Welcome {
             head_seq,
             server_version,
             fixtures,
+            run_id,
         }
     }
 }
@@ -63,6 +73,7 @@ impl From<Welcome> for WelcomeWire {
             head_seq: w.head_seq,
             server_version: w.server_version,
             fixtures: w.fixtures,
+            run_id: w.run_id,
         }
     }
 }

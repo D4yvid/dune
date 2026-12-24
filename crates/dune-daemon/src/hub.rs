@@ -44,6 +44,7 @@ struct State {
 #[derive(Debug)]
 struct Inner {
     capacity: usize,
+    run_id: String,
     state: Mutex<State>,
     tx: broadcast::Sender<Envelope>,
 }
@@ -56,8 +57,9 @@ pub struct Hub {
 
 impl Hub {
     /// Creates a hub keeping the last `capacity` envelopes (at least 1).
+    /// `run_id` names this daemon run; sequence numbers restart with it.
     #[must_use]
-    pub fn new(capacity: usize) -> Hub {
+    pub fn new(capacity: usize, run_id: String) -> Hub {
         let capacity = capacity.max(1);
         let (tx, _) = broadcast::channel(capacity);
         let state = State {
@@ -68,6 +70,7 @@ impl Hub {
         Hub {
             inner: Arc::new(Inner {
                 capacity,
+                run_id,
                 state: Mutex::new(state),
                 tx,
             }),
@@ -102,8 +105,31 @@ impl Hub {
         self.lock().next_seq - 1
     }
 
+    /// Id of the daemon run this hub's sequence numbers belong to.
+    #[must_use]
+    pub fn run_id(&self) -> &str {
+        &self.inner.run_id
+    }
+
+    /// Like [`Hub::subscribe`], but a resume point is only honoured when
+    /// `resume_run` is this hub's run; any other (or none) resyncs, since its
+    /// sequence numbers came from another run.
+    #[must_use]
+    pub fn resume(&self, resume_from: Option<u64>, resume_run: Option<&str>) -> Subscription {
+        if resume_from.is_none() || resume_run == Some(self.run_id()) {
+            return self.subscribe(resume_from);
+        }
+
+        let mut subscription = self.subscribe(None);
+
+        subscription.backlog = Backlog::Resync {
+            head_seq: subscription.head_seq,
+        };
+        subscription
+    }
+
     /// Subscribes to live events and computes the backlog after
-    /// `resume_from`.
+    /// `resume_from`, which must come from this run.
     #[must_use]
     pub fn subscribe(&self, resume_from: Option<u64>) -> Subscription {
         let state = self.lock();

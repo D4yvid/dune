@@ -10,13 +10,19 @@ use dune_proto::{Command, Event, Reply};
 use support::{WsClient, start};
 
 async fn connected() -> (support::TestServer, WsClient) {
+    let (server, ws, _) = connected_with_run().await;
+
+    (server, ws)
+}
+
+/// Like `connected`, also returning the `run_id` from the welcome.
+async fn connected_with_run() -> (support::TestServer, WsClient, String) {
     let server = start(true).await;
     let token = server.login("fixtures").await;
     let mut ws = server.ws(&token).await;
+    let run_id = ws.hello(None).await.run_id;
 
-    ws.hello(None).await;
-
-    (server, ws)
+    (server, ws, run_id)
 }
 
 fn list_threads(project: &str) -> Command {
@@ -221,8 +227,8 @@ async fn script_emits_live_machine_and_agent_updates() {
 }
 
 #[tokio::test]
-async fn resume_replays_script_events() {
-    let (server, mut ws) = connected().await;
+async fn resume_with_the_same_run_replays_script_events() {
+    let (server, mut ws, run_id) = connected_with_run().await;
     let token = server.login("second").await;
     let first = ws.next_envelope().await;
     let second = ws.next_envelope().await;
@@ -231,8 +237,30 @@ async fn resume_replays_script_events() {
     assert_eq!(second.seq, first.seq + 1);
 
     let mut other = server.ws(&token).await;
+    let welcome = other.resume(Some(second.seq), Some(&run_id)).await;
 
-    other.hello(Some(second.seq)).await;
-
+    assert_eq!(welcome.run_id, run_id);
     assert_eq!(other.next_envelope().await.seq, third.seq);
+}
+
+/// A `seq` from another daemon run means nothing here: resync instead.
+#[tokio::test]
+async fn resume_with_another_or_no_run_resyncs() {
+    let (server, mut ws) = connected().await;
+    let token = server.login("second").await;
+    let seen = ws.next_envelope().await;
+
+    for resume_run in [Some("an-earlier-run"), None] {
+        let mut other = server.ws(&token).await;
+
+        other.resume(Some(seen.seq), resume_run).await;
+        let envelope = other.next_envelope().await;
+
+        assert_eq!(envelope.seq, 0, "resume_run {resume_run:?}");
+        assert!(
+            matches!(envelope.event, Event::Resync { head_seq } if head_seq >= seen.seq),
+            "expected resync for {resume_run:?}, got {:?}",
+            envelope.event
+        );
+    }
 }

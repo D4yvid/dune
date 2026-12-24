@@ -7,6 +7,10 @@ use ts_rs::TS;
 pub enum MachineKind {
     Node,
     Ssh,
+    /// A value this build does not know; render it generically.
+    #[serde(other)]
+    #[ts(skip)]
+    Unknown,
 }
 
 /// Resource usage, each value a percentage.

@@ -201,7 +201,11 @@ impl Session {
             Ok(ClientFrame::Hello(_)) => {
                 error_event(None, ErrorCode::BadRequest, "hello was already sent")
             }
-            Err(err) => error_event(None, ErrorCode::BadRequest, &err.to_string()),
+            Err(err) => error_event(
+                err.command_id().map(str::to_owned),
+                ErrorCode::BadRequest,
+                &err.to_string(),
+            ),
         };
 
         self.send(&direct(event)).await
@@ -225,13 +229,15 @@ impl Session {
                 .await;
         }
 
-        let subscription = self.state.hub.subscribe(hello.resume_from);
+        let hub = &self.state.hub;
+        let subscription = hub.resume(hello.resume_from, hello.resume_run.as_deref());
         let welcome = Welcome {
             protocol_min: PROTOCOL_MIN,
             protocol_max: PROTOCOL_MAX,
             head_seq: subscription.head_seq,
             server_version: env!("CARGO_PKG_VERSION").to_owned(),
             fixtures: self.state.fixtures.is_some(),
+            run_id: hub.run_id().to_owned(),
         };
 
         self.live = Some(subscription.live);
@@ -266,9 +272,12 @@ impl Session {
             Ok(envelope) => self.send(&envelope).await,
             Err(RecvError::Lagged(_)) => {
                 // Too far behind: skip to the tail and let the client reload.
-                let head_seq = self.state.hub.head_seq();
+                // The new receiver and its head come from one locked read, so
+                // no event falls between them.
+                let fresh = self.state.hub.subscribe(None);
+                let head_seq = fresh.head_seq;
 
-                self.live = self.live.as_ref().map(broadcast::Receiver::resubscribe);
+                self.live = Some(fresh.live);
                 self.last_seq = head_seq;
                 self.send(&direct(Event::Resync { head_seq })).await
             }

@@ -111,7 +111,7 @@ fn machines() -> Vec<Machine> {
         online: true,
         version: match kind {
             MachineKind::Node => Some(text("0.1.0")),
-            MachineKind::Ssh => None,
+            MachineKind::Ssh | MachineKind::Unknown => None,
         },
         usage: usage.map(|(cpu_pct, mem_pct, disk_pct)| MachineUsage {
             cpu_pct,

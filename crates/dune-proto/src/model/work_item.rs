@@ -10,6 +10,10 @@ pub enum WorkItemKind {
     Bug,
     Finding,
     Chore,
+    /// A value this build does not know; render it generically.
+    #[serde(other)]
+    #[ts(skip)]
+    Unknown,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
@@ -22,6 +26,10 @@ pub enum WorkItemState {
     Review,
     Done,
     Blocked,
+    /// A value this build does not know; render it generically.
+    #[serde(other)]
+    #[ts(skip)]
+    Unknown,
 }
 
 /// A unit of tracked work.

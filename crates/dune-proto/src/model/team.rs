@@ -22,6 +22,10 @@ pub enum AgentStatus {
     Working,
     WaitingOwner,
     Error,
+    /// A value this build does not know; render it generically.
+    #[serde(other)]
+    #[ts(skip)]
+    Unknown,
 }
 
 /// An agent that belongs to a team.

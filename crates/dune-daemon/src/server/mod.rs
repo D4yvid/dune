@@ -17,6 +17,7 @@ use dune_store::{Store, owner};
 use tokio::net::TcpListener;
 use tokio::task::JoinHandle;
 
+use crate::auth;
 use crate::config::{ServerConfig, database_path};
 use crate::fixtures::{Fixtures, spawn_script};
 use crate::hub::{DEFAULT_RING, Hub};
@@ -116,7 +117,7 @@ fn open_state(config: &ServerConfig) -> anyhow::Result<SharedState> {
 
     Ok(Arc::new(AppState {
         store,
-        hub: Hub::new(DEFAULT_RING),
+        hub: Hub::new(DEFAULT_RING, auth::generate_run_id()?),
         limiter: LoginLimiter::default(),
         connections: Connections::default(),
         fixtures: config.fixtures.then(Fixtures::v9),
