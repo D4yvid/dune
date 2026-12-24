@@ -518,6 +518,7 @@ The backlog of the project: every unit of work is a work item, so a big feature 
 
 - dune can create new projects, which start with the §11.1 structure, a default team, rules and tasks.
 - Existing repos can be imported.
+- **`/init`: project environment setup.** Every new or imported project runs `/init` once (the owner can run it again any time from the project channel). It starts a built-in agent type, the *init agent*, a short-lived single agent with no team. It reads what the project uses (manifests and lockfiles such as `Cargo.toml`, `package.json`, `go.mod`, `pyproject.toml`; toolchain files such as `rust-toolchain.toml`, `.tool-versions`, `.nvmrc`; `flake.nix`/`shell.nix`; Dockerfiles; CI workflows; the README's build steps), works out the languages, toolchains and tools the project needs, and writes the project's Nix package set (`.dune/packages.nix`) with only what the global set (core packages, onboarding choices) does not already provide. It then proves the environment inside the agent sandbox by running the project's build and test commands, and records those commands as the project's verify task. It posts a summary in the project channel: what it found, what it added, what it could not resolve. The package set change goes through the normal workflow like any other change (a branch and the owner's merge).
 
 ## 25.0 Agent sandbox
 
