@@ -528,6 +528,10 @@ The backlog of the project: every unit of work is a work item, so a big feature 
 
 Frontend track runs in parallel from milestone 1, against the API.
 
+## 26.1 Future work (not scheduled)
+
+- **Distributed reverse engineering**: integrate RE tools (radare2 first; others such as Ghidra headless later) directly into dune, and split one analysis across several node machines at once. Example: analyze a large binary with radare2 on 8 machines, each taking a share of the functions/sections, with results merged into the project's codegraph and rename map (§16). Builds on node machines (§13), task terminals (§13.1) and the codegraph. Needs its own design when it is scheduled.
+
 ## 27. Left to the builder
 
 Internal module boundaries beyond those named here, SQL schema details, crate names, choice of HTTP/WebSocket libraries, test frameworks per language, the exact semantic-search embedding approach, the exact mutation/fuzzing tools per language, and the wording of agent prompts.
