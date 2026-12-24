@@ -7,7 +7,6 @@ pkgs.mkShell {
     pkgs.claude-code
     pkgs.gh
     pkgs.git
-    pkgs.openssh
 
     # Rust (rustup reads rust-toolchain.toml)
     pkgs.rustup
@@ -20,7 +19,7 @@ pkgs.mkShell {
     pkgs.bun
     pkgs.nodejs
 
-    # Docker client (point DOCKER_HOST at the devbox, e.g. ssh://work.devbox)
+    # Docker client (set DOCKER_HOST=ssh://<devbox> to use a remote daemon)
     pkgs.docker-client
     pkgs.docker-compose
 
