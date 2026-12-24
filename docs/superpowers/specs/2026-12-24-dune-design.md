@@ -252,7 +252,7 @@ docs/
 
 ### 11.2 Linking
 
-Documents link to each other: brainstorm → spec → plan → tasks → commits/changes → ADRs → logbook. Docs point to **code symbols** (e.g. `Foo::print_stuff`), not line numbers. From any point an agent or the owner can follow back to the origin.
+Documents link to each other: brainstorm → spec → plan → tasks → commits/changes → ADRs → logbook. Docs point to **code symbols** (e.g. `Foo::print_stuff`), not line numbers, using dune directives (§11.9). From any point an agent or the owner can follow back to the origin.
 
 ### 11.3 Logbook (Bitácora)
 
@@ -285,6 +285,24 @@ Because docs link to symbols, dune knows exactly which docs a code change affect
 ### 11.8 ADRs
 
 Agents (mainly Pearl and the CTO) write an ADR before structural changes; workers read ADRs so they do not redo or break a decision. ADRs are amended or superseded, never deleted. Numbers are reserved centrally to avoid collisions across parallel branches (moe ADR 0071).
+
+### 11.9 dune directives (custom markdown references)
+
+Docs, logbook entries, work items, channel messages and published documents reference things with a custom inline syntax, so the frontend can render them as rich elements with actions and agents can resolve them precisely:
+
+```
+{!@code-reference(symbol: "Foo::print_struct", file_name: "foo.rs")!}
+```
+
+- **Grammar**: `{!@<directive>(<key>: <value>, ...)!}`. Keys are `snake_case`; values are double-quoted strings (with `\"` and `\\` escapes), numbers or booleans. Directives are recognized only in prose, never inside code spans or code blocks. `\{!` escapes a literal `{!`. An unknown directive or a malformed one is rendered as plain text and reported by the linter.
+- **Directives (first set)**:
+  - `code-reference(symbol, file_name?, kind?)`: a code symbol. `symbol` is the identity; `file_name` is only a hint (a basename or path glob) that narrows the search (`rg print_struct --glob foo.rs`, or a codegraph lookup scoped to that file), never a location to trust.
+  - `work-item(id)`, `adr(number)`, `logbook(slug)`, `spec(slug)`, `plan(slug)`, `doc(path)`, `state-machine(name, transition?)`, `commit(sha)`, `agent(name)`, `team(name)`, `machine(name)`, `view(name)`.
+- **Resolution**: dune resolves `code-reference` through the codegraph (exact symbol first, the `file_name` hint to narrow, text search as fallback) and returns the current file and line, marked exact or probable. Agents get an MCP tool `resolve_ref` that takes a directive and returns the target, so they never guess paths.
+- **Frontend rendering**: each directive becomes a chip with its icon. `code-reference` shows a hover preview of the source, and actions: open in the code view, who calls it, open in the codegraph, copy. Others open the work item, ADR, agent profile, machine, and so on. Mentions in the channel (§20) are the `agent`/`team` directives.
+- **Integrity**: the linter checks at merge that every directive in the repo resolves. A `code-reference` whose symbol no longer exists blocks the merge, and these references are what drives doc staleness (§11.7): when a referenced symbol changes, the docs that reference it are marked stale.
+- **One parser, two implementations**: a Rust parser in `dune-core` (server, linter, agents' tools) and a TypeScript parser in the frontend, both checked against the same set of fixtures so they never disagree.
+- **Trade-off**: plain markdown viewers (GitHub, editors) show the raw `{!@...!}` text. It stays readable because the symbol name is inside it.
 
 ## 12. Rules
 
