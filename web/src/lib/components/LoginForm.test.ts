@@ -64,6 +64,43 @@ test('the password field gets focus first', () => {
   expect(screen.getByLabelText('Password')).toHaveFocus();
 });
 
+test('the error sits on the left of the "Forgot password" row', async () => {
+  const { user } = setup('unauthorized');
+
+  await user.type(screen.getByLabelText('Password'), 'pw{Enter}');
+  const alert = await screen.findByRole('alert');
+  const forgot = screen.getByRole('button', { name: 'Forgot password' });
+
+  expect(alert.parentElement).toBe(forgot.parentElement);
+  expect(alert.compareDocumentPosition(forgot) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+});
+
+test('every failed attempt shakes the field again', async () => {
+  const animate = vi.fn();
+  HTMLElement.prototype.animate = animate;
+  const { user } = setup('unauthorized');
+  const field = screen.getByLabelText('Password');
+
+  await user.type(field, 'pw{Enter}');
+  await user.type(field, '{Enter}');
+
+  await vi.waitFor(() => expect(animate).toHaveBeenCalledTimes(2));
+  expect(animate.mock.contexts[0]).toBe(field);
+  Reflect.deleteProperty(HTMLElement.prototype, 'animate');
+});
+
+test('a success does not shake', async () => {
+  const animate = vi.fn();
+  HTMLElement.prototype.animate = animate;
+  const { onsubmit, user } = setup(null);
+
+  await user.type(screen.getByLabelText('Password'), 'pw{Enter}');
+
+  await vi.waitFor(() => expect(onsubmit).toHaveBeenCalled());
+  expect(animate).not.toHaveBeenCalled();
+  Reflect.deleteProperty(HTMLElement.prototype, 'animate');
+});
+
 test('the reset help stays hidden until asked for', () => {
   setup();
 
@@ -73,7 +110,12 @@ test('the reset help stays hidden until asked for', () => {
 test('"Forgot password" reveals how to reset it with docker compose', async () => {
   const { user } = setup();
 
-  await user.click(screen.getByText('Forgot password'));
+  const forgot = screen.getByRole('button', { name: 'Forgot password' });
+
+  expect(forgot).toHaveAttribute('aria-expanded', 'false');
+  await user.click(forgot);
+
+  expect(forgot).toHaveAttribute('aria-expanded', 'true');
 
   expect(screen.getByText('DUNE_SERVER_PASSWORD')).toBeVisible();
   expect(screen.getByText(/owner set-password --stdin/)).toBeVisible();

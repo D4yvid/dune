@@ -2,6 +2,7 @@
 import type { LoginFailure } from '../adapters/auth.ts';
 import Button from './Button.svelte';
 import Logo from './Logo.svelte';
+import { shake } from './shake.ts';
 import TextInput from './TextInput.svelte';
 
 let {
@@ -26,6 +27,8 @@ const id = $props.id();
 let password = $state('');
 let failure = $state<LoginFailure | null>(null);
 let pending = $state(false);
+let helpOpen = $state(false);
+let field: HTMLElement | undefined;
 
 async function submit(event: SubmitEvent) {
   event.preventDefault();
@@ -35,9 +38,12 @@ async function submit(event: SubmitEvent) {
   pending = true;
   failure = await onsubmit(password);
   pending = false;
+
+  if (failure && field) shake(field);
 }
 
-function focus(node: HTMLElement) {
+function grab(node: HTMLElement) {
+  field = node;
   node.focus();
 }
 </script>
@@ -57,23 +63,29 @@ function focus(node: HTMLElement) {
       bind:value={password}
       invalid={failure !== null}
       describedby={failure ? `${id}-error` : undefined}
-      {@attach focus}
+      {@attach grab}
     />
-    <details class="forgot">
-      <summary>Forgot password</summary>
-      <div class="help">
-        <p>
-          The password lives on the server. In <code>compose.yaml</code>, set
-          <code>DUNE_SERVER_PASSWORD</code> (or <code>DUNE_SERVER_PASSWORD_FILE</code> for a Docker
-          secret), then run <code>docker compose up -d</code>.
-        </p>
-        <p>Or set it from a terminal on the server:</p>
-        <pre><code>docker compose exec -u dune dune dune owner set-password --stdin</code></pre>
-      </div>
-    </details>
-    {#if failure}
-      <p class="error" id="{id}-error" role="alert">{MESSAGES[failure]}</p>
-    {/if}
+    <div class="meta">
+      {#if failure}
+        <p class="error" id="{id}-error" role="alert">{MESSAGES[failure]}</p>
+      {/if}
+      <button
+        type="button"
+        class="forgot"
+        aria-expanded={helpOpen}
+        aria-controls="{id}-help"
+        onclick={() => (helpOpen = !helpOpen)}>Forgot password</button
+      >
+    </div>
+    <div class="help" id="{id}-help" hidden={!helpOpen}>
+      <p>
+        The password lives on the server. In <code>compose.yaml</code>, set
+        <code>DUNE_SERVER_PASSWORD</code> (or <code>DUNE_SERVER_PASSWORD_FILE</code> for a Docker
+        secret), then run <code>docker compose up -d</code>.
+      </p>
+      <p>Or set it from a terminal on the server:</p>
+      <pre><code>docker compose exec -u dune dune dune owner set-password --stdin</code></pre>
+    </div>
     <Button variant="primary" type="submit" disabled={pending}>Sign in</Button>
   </form>
 </div>
@@ -105,32 +117,37 @@ function focus(node: HTMLElement) {
     background: var(--bg-dim);
   }
 
-  .forgot {
+  .meta {
+    display: flex;
+    align-items: baseline;
+    gap: var(--space-4);
     margin-top: calc(-1 * var(--space-2));
     font-size: var(--text-small);
-    color: var(--grey);
   }
 
-  .forgot summary {
-    width: max-content;
+  .forgot {
+    flex: none;
     margin-left: auto;
-    list-style: none;
+    padding: 0;
+    border: 0;
+    background: none;
+    color: var(--grey);
+    font-family: inherit;
+    font-size: inherit;
     cursor: pointer;
   }
 
-  .forgot summary::-webkit-details-marker {
-    display: none;
-  }
-
-  .forgot summary:hover {
+  .forgot:hover,
+  .forgot[aria-expanded='true'] {
     color: var(--fg);
   }
 
-  .help {
+  .help:not([hidden]) {
     display: grid;
     gap: var(--space-3);
-    margin-top: var(--space-3);
     padding: var(--space-4);
+    font-size: var(--text-small);
+    color: var(--grey);
     border-left: var(--accent-w) solid var(--purple);
     background: var(--bg0);
   }
@@ -148,6 +165,7 @@ function focus(node: HTMLElement) {
   }
 
   .error {
+    min-width: 0;
     color: var(--red);
   }
 
