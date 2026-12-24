@@ -20,6 +20,8 @@ pub struct ServerConfig {
     pub insecure_http: bool,
     /// Time between live events in fixtures mode.
     pub fixtures_tick: Duration,
+    /// Owner password from the environment; applied at start when it differs.
+    pub owner_password: Option<String>,
 }
 
 /// The platform data directory for dune, if the home directory is known.

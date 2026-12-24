@@ -16,7 +16,7 @@ anyhow = "1.0.105"
 argon2 = "0.6.0"
 axum = { version = "0.8.9", features = ["ws"] }
 base64 = "0.23.1"
-clap = { version = "4.6.10", features = ["derive"] }
+clap = { version = "4.6.10", features = ["derive", "env"] }
 directories = "6.0.0"
 dune-proto = { version = "0.1.0", path = "../dune-proto" }
 dune-store = { version = "0.1.0", path = "../dune-store" }

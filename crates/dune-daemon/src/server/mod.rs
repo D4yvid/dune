@@ -20,6 +20,7 @@ use tokio::task::JoinHandle;
 use crate::config::{ServerConfig, database_path};
 use crate::fixtures::{Fixtures, spawn_script};
 use crate::hub::{DEFAULT_RING, Hub};
+use crate::owner_env;
 use crate::rate_limit::LoginLimiter;
 use connections::Connections;
 
@@ -61,6 +62,11 @@ async fn bind_with_shutdown(
     shutdown: impl Future<Output = ()> + Send + 'static,
 ) -> anyhow::Result<(SocketAddr, impl Future<Output = anyhow::Result<()>>)> {
     let state = open_state(&config)?;
+
+    if let Some(password) = &config.owner_password {
+        owner_env::apply(&state.store, password).await?;
+    }
+
     let listener = TcpListener::bind(config.listen)
         .await
         .with_context(|| format!("cannot listen on {}", config.listen))?;
@@ -100,7 +106,7 @@ fn open_state(config: &ServerConfig) -> anyhow::Result<SharedState> {
 
     drop(reader);
 
-    if !has_owner {
+    if !has_owner && config.owner_password.is_none() {
         tracing::warn!(
             "no owner password is set; logins fail until `dune owner set-password` runs"
         );
@@ -134,6 +140,7 @@ fn warn_about_modes(config: &ServerConfig) {
 
 fn router(state: SharedState) -> Router {
     Router::new()
+        .route("/v1/health", get(http::health))
         .route("/v1/auth/login", post(http::login))
         .route("/v1/ws", get(ws::upgrade))
         .with_state(state)

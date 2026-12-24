@@ -11,6 +11,7 @@ use dune_store::{Store, StoreError, owner};
 use crate::auth;
 use crate::config::{DEFAULT_LISTEN, ServerConfig, database_path, default_data_dir};
 use crate::hub::now_ms;
+use crate::owner_env;
 use crate::server;
 
 #[derive(Debug, Parser)]
@@ -34,32 +35,44 @@ pub enum CliCommand {
 #[derive(Debug, Args)]
 pub struct ServeArgs {
     /// Address to listen on.
-    #[arg(long, default_value = DEFAULT_LISTEN)]
+    #[arg(long, env = "DUNE_LISTEN", default_value = DEFAULT_LISTEN)]
     pub listen: SocketAddr,
-    /// Data directory (defaults to the platform data directory).
-    #[arg(long)]
+    /// Data directory (defaults to `$DUNE_DATA_DIR`, then the platform data directory).
+    #[arg(long, env = "DUNE_DATA_DIR")]
     pub data_dir: Option<PathBuf>,
     /// Serve fake data for frontend development.
-    #[arg(long)]
+    #[arg(long, env = "DUNE_FIXTURES")]
     pub fixtures: bool,
     /// Origin allowed to open the WebSocket; repeat for several.
-    #[arg(long = "allowed-origin")]
+    #[arg(
+        long = "allowed-origin",
+        env = "DUNE_ALLOWED_ORIGINS",
+        value_delimiter = ','
+    )]
     pub allowed_origins: Vec<String>,
     /// Send the device cookie without `Secure` (plain-HTTP testing only).
-    #[arg(long)]
+    #[arg(long, env = "DUNE_INSECURE_HTTP")]
     pub insecure_http: bool,
     /// Milliseconds between live events in fixtures mode.
-    #[arg(long, default_value_t = 2000, hide = true)]
+    #[arg(
+        long,
+        env = "DUNE_FIXTURES_TICK_MS",
+        default_value_t = 2000,
+        hide = true
+    )]
     pub fixtures_tick_ms: u64,
 }
 
 #[derive(Debug, Subcommand)]
 pub enum OwnerCommand {
-    /// Set the owner password (read twice from the terminal).
+    /// Set the owner password (read twice from the terminal, or once with --stdin).
     SetPassword {
-        /// Data directory (defaults to the platform data directory).
-        #[arg(long)]
+        /// Data directory (defaults to `$DUNE_DATA_DIR`, then the platform data directory).
+        #[arg(long, env = "DUNE_DATA_DIR")]
         data_dir: Option<PathBuf>,
+        /// Read the password as one line from stdin, without confirmation.
+        #[arg(long)]
+        stdin: bool,
     },
 }
 
@@ -74,13 +87,14 @@ pub async fn execute(cli: Cli) -> anyhow::Result<()> {
                 allowed_origins: args.allowed_origins,
                 insecure_http: args.insecure_http,
                 fixtures_tick: Duration::from_millis(args.fixtures_tick_ms),
+                owner_password: owner_env::from_env()?,
             };
 
             server::run(config, shutdown_signal()).await
         }
         CliCommand::Owner {
-            command: OwnerCommand::SetPassword { data_dir },
-        } => set_password(resolve_data_dir(data_dir)?).await,
+            command: OwnerCommand::SetPassword { data_dir, stdin },
+        } => set_password(resolve_data_dir(data_dir)?, stdin).await,
     }
 }
 
@@ -90,15 +104,33 @@ fn resolve_data_dir(given: Option<PathBuf>) -> anyhow::Result<PathBuf> {
         .context("cannot find a data directory; pass --data-dir")
 }
 
-async fn set_password(data_dir: PathBuf) -> anyhow::Result<()> {
+fn read_password_from_stdin() -> anyhow::Result<String> {
+    let mut line = String::new();
+
+    std::io::stdin().read_line(&mut line)?;
+
+    Ok(line.trim_end_matches(['\r', '\n']).to_owned())
+}
+
+fn read_password_interactively() -> anyhow::Result<String> {
     let password = rpassword::prompt_password("New owner password: ")?;
+
+    if !password.is_empty() && rpassword::prompt_password("Repeat the password: ")? != password {
+        anyhow::bail!("the passwords do not match");
+    }
+
+    Ok(password)
+}
+
+async fn set_password(data_dir: PathBuf, stdin: bool) -> anyhow::Result<()> {
+    let password = if stdin {
+        read_password_from_stdin()?
+    } else {
+        read_password_interactively()?
+    };
 
     if password.is_empty() {
         anyhow::bail!("the password must not be empty");
-    }
-
-    if rpassword::prompt_password("Repeat the password: ")? != password {
-        anyhow::bail!("the passwords do not match");
     }
 
     let hash = auth::hash_password(&password)?;

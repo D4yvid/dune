@@ -32,6 +32,11 @@ pub(crate) fn error_response(status: StatusCode, code: ErrorCode) -> Response {
     (status, Json(serde_json::json!({ "code": code }))).into_response()
 }
 
+/// `GET /v1/health`: no auth, no rate limit.
+pub(crate) async fn health() -> Json<serde_json::Value> {
+    Json(serde_json::json!({ "status": "ok", "version": env!("CARGO_PKG_VERSION") }))
+}
+
 pub(crate) async fn login(
     State(state): State<SharedState>,
     ConnectInfo(peer): ConnectInfo<SocketAddr>,

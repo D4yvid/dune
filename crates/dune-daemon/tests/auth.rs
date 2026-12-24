@@ -168,3 +168,17 @@ async fn serve_starts_without_owner_and_accepts_a_password_set_later() {
         200
     );
 }
+
+#[tokio::test]
+async fn health_needs_no_auth_and_reports_version() {
+    let server = start(false).await;
+    let response = reqwest::get(format!("http://{}/v1/health", server.addr))
+        .await
+        .unwrap();
+
+    assert_eq!(response.status(), 200);
+    let body: serde_json::Value = response.json().await.unwrap();
+
+    assert_eq!(body["status"], "ok");
+    assert_eq!(body["version"], env!("CARGO_PKG_VERSION"));
+}

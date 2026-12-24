@@ -60,6 +60,7 @@ async fn start_with_owner(fixtures: bool, with_owner: bool) -> TestServer {
         allowed_origins: vec![ALLOWED_ORIGIN.to_owned()],
         insecure_http: false,
         fixtures_tick: Duration::from_millis(50),
+        owner_password: None,
     };
     let (addr, serve) = server::bind(config).await.unwrap();
 
