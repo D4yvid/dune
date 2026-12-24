@@ -138,11 +138,11 @@ The reference implementation for many mechanisms is **moe** (https://github.com/
 ## 10. Workflow (mode C)
 
 1. The owner gives a task to Pearl (direct chat, or a mention in the channel).
-2. Pearl opens a **thread** for the task in the project's `#agents` channel and calls the relevant agents.
+2. Pearl opens a **thread** for the feature in the project's `#agents` channel and calls the relevant agents.
 3. **Discussion before anything**: the CEO explains the value in plain words, the CTO flags risks and cost, specialists investigate. Bounded rounds (each speaks, one reply round; moe ADR 0029's council pattern), then Pearl writes the spec/plan.
 4. The plan reviewer reviews; the improver attaches notes.
 5. **Owner approval #1 (plan)**, inside the thread/document.
-6. Developers work in parallel, each in its own git worktree; TDD throughout (§14); the tester covers everything; tasks run on the project's machines (§13).
+6. Pearl breaks the approved plan into **work items** with dependencies (§22.1). Developers pick up ready items in parallel, each in its own git worktree; TDD throughout (§14); the tester covers everything; tasks run on the project's machines (§13).
 7. Gates: tests, mutation score, fuzzing, doc staleness, logbook/state-machine rules, language rule; code review; **pentest** (§15); improver.
 8. **Owner approval #2 (merge)**, inside the thread.
 9. Merge through dune (the only path to the main branch, §11.3); logbook entry sealed.
@@ -257,7 +257,7 @@ The reference repo's committed files contain no agent-blocking hooks; the owner 
 - Pentesters (default 4) test every feature before the merge approval: the diff plus everything codegraph's `impact` reports as affected.
 - Methods: static analysis, dependency audit, fuzzing (shared with §14), attacks against a running instance in an isolated environment.
 - **Targets are restricted to the project's registered machines/environments**; never anything else, production only with owner approval.
-- Each finding is a tracked item with severity; high or critical blocks the merge.
+- Each finding is a work item of kind `finding` (§22.1) with a severity; an open high or critical finding blocks the merge.
 
 ## 16. Codegraph
 
@@ -346,6 +346,18 @@ The frontend is built separately from the backend; the owner iterates on compone
 - **Seen receipts are automatic**: dune marks "seen by X" when the message actually enters X's context. Agents reply only when they have something to say (an LLM "ack" would cost a turn per message per agent).
 - **Loop guard**: bounded hand-offs, no repeated asks (moe ADR 0083 `LoopGuard`).
 
+### 22.1 Work items
+
+The backlog of the project: every unit of work is a work item, so a big feature becomes many small items that agents implement in parallel, and the owner sees the backlog move.
+
+- **Sources**: each task of an approved plan; pentest findings; code review notes, improver notes and gate failures that are not fixed on the spot; anything the owner or an agent adds. Pearl triages new items (priority, dependencies, duplicates).
+- **Fields**: title, description, kind (`feature`, `task`, `bug`, `finding`, `chore`), state (`backlog` → `ready` → `in_progress` → `review` → `done`, plus `blocked`), priority, severity (findings), creator, assignee agent, dependencies on other items, parent feature thread, and links to plan, branch/worktree, commits and logbook entry.
+- **Parallelism from the dependency graph**: an item is `ready` when its dependencies are done; an idle developer claims a ready item. A claim is a lease renewed while the agent is active, with fencing epochs, so a crashed agent does not hold an item forever (moe ADR 0006).
+- **Each work item has its own thread.** Participants: the creator; agents the creator or any participant adds to discuss; agents who are mentioned in the thread (a mention adds them as participants). The owner can read and post in any thread. Messages in an item thread are delivered only to its participants (with the delivery levels of §22), so focused discussions do not interrupt the whole team. The feature thread keeps the big discussion; item threads hold the focused ones and link back to it.
+- **Approvals do not change**: the owner approves the plan (which shows the work item breakdown) and the merge, not individual items.
+- **Storage**: server-side in SQLite (they change state constantly), linked to the plan file in the repo. Done items stay as history and are searchable through recall.
+- **Frontend**: a "Work Items" view per project (list, filters by state, kind, assignee; live as items move) and counts on feature threads.
+
 ## 23. Memory, recall and search
 
 - **Pearl** runs in a continuous session and compacts like Claude does: when idle or past a context threshold. The compactor gets a must-keep list (the owner's original instructions, open tasks, decisions, pinned facts). Anything lost comes back through recall.
@@ -375,7 +387,7 @@ The frontend is built separately from the backend; the owner iterates on compone
 ## 26. Milestones
 
 1. **Core**: daemon, holders, ACP client and adapters, store, API, auth, projects, sessions, machines and `run_task`, environment history, the dune MCP skeleton. (Part II.)
-2. **Team and channel**: teams, roles, Pearl, channel/threads, delivery levels, seen receipts, loop guard, approvals, inbox, workflow mode C, steering.
+2. **Team and channel**: teams, roles, Pearl, channel/threads, work items with their threads, leases and dependencies, delivery levels, seen receipts, loop guard, approvals, inbox, workflow mode C, steering.
 3. **Project memory**: docs layout, logbook guard at integration, state machines, dependency sheets, staleness, rules layers, recall/search, pinned facts, agent memory, skills.
 4. **Quality gates**: TDD/property/fuzz/mutation gates, impact-based selection, codegraph (all tiers, RE support), pentest team and findings.
 5. **Document ingest.**
@@ -482,7 +494,7 @@ Calls made by the design author (marked *[call]*), open to the owner's correctio
    - `shell` access means the MCP tool `remote_exec {machine, command}` is available for that machine (logged to the environment history); `tasks` access offers only `run_task`.
    - **Deploys run remotely through `run_task`** (kind `deploy`), always with owner confirmation. This intentionally differs from moe ADR 0124, which forbids remote deploys.
 4. **Remote machines** *[call]*: plain ssh + git, no dune binary installed remotely (moe ADR 0124). Stats (CPU, memory, disk) by one-shot ssh commands (`/proc` on Linux, `vm_stat`/`sysctl` on macOS), sampled only while a client watches. dune uses its **own ssh key**; the owner adds its public key to each machine. The owner's ssh agent is never used.
-5. **Frontend track needs** *[call]*: `dune-proto` defines from M1 the types the v9 screens need (team members, channel messages and threads, mentions, inbox items, agent-per-machine attribution), even though their behavior arrives in M2. `dune serve --fixtures` runs a fixture mode that serves scripted data and live events matching the v9 scenario, so the frontend can be built against the real protocol before M2. `task_runs` gains `session` and `agent` columns.
+5. **Frontend track needs** *[call]*: `dune-proto` defines from M1 the types the v9 screens need (team members, channel messages and threads, mentions, inbox items, work items and their threads, agent-per-machine attribution), even though their behavior arrives in M2. `dune serve --fixtures` runs a fixture mode that serves scripted data and live events matching the v9 scenario, so the frontend can be built against the real protocol before M2. `task_runs` gains `session` and `agent` columns.
 6. **Engine accounts** *[call]*: the owner logs in once per account on the server (in a terminal); an engine profile points at that account's config directory (`CLAUDE_CONFIG_DIR`, `CODEX_HOME`, or the agent's equivalent). dune runs no login flows in M1. Quota/usage-limit detection pauses the session and resumes after the reset (moe ADR 0034) and is in M1 for Claude and Codex.
 7. **Native ACP target** *[call]*: Antigravity is the native-agent target for the done criteria. For agents without steering, "steer" passes when the message is queued and delivered at the end of the turn and the UI shows it as queued. For agents without `session/load`, resume starts a new session with a summary of recent history in its first prompt (moe ADR 0122).
 8. **Working directories** *[call]*: `session.start` takes a mode, `project-root` or `worktree` (dune creates a git worktree and branch per session); `sessions` gains `workdir` and `branch`. `project.import` accepts a server path or a git clone URL. Quick agents run in a scratch directory per session under dune's data directory.
