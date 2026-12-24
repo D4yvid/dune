@@ -1,9 +1,11 @@
-import { describe, expect, test } from 'vitest';
-import { easeEmphasized } from './motion';
+import { describe, expect, test, vi } from 'vitest';
+import { poseTransform } from '../motion/pixel';
+import { axisTransition, easeEmphasized } from './motion';
 import { decideAxis, rubberBand, Velocity } from './physics';
 import { backSlides, hasNativeBack } from './platform';
-import { computePredictiveBack } from './predictive-back';
+import { computePredictiveBack, settlePredictiveBack } from './predictive-back';
 import { mirrorStack } from './stack-history';
+import { swipeOffset } from './swipe-back';
 
 describe('navigation/physics', () => {
   test('decideAxis waits below slop and locks dominant axis', () => {
@@ -76,41 +78,95 @@ describe('navigation/stack-history', () => {
 });
 
 describe('navigation/predictive-back', () => {
-  test('keeps destination hidden through 40%, blurs outgoing from 30%->100%, and sharpens incoming 3px->0', () => {
+  const pixelFrame = /^translate3d\(-?\d+px, -?\d+px, 0\)( scale\([\d.]+\))?$/;
+
+  test('moves both screens in whole pixels, with no blur or rounding', () => {
+    for (const dx of [0, 37, 141, 263, 400]) {
+      const frame = computePredictiveBack(dx, 400, 133, 800);
+
+      expect(poseTransform(frame.top)).toMatch(pixelFrame);
+      expect(poseTransform(frame.below)).toMatch(pixelFrame);
+      expect(frame).not.toHaveProperty('topBlur');
+      expect(frame).not.toHaveProperty('topRadius');
+    }
+  });
+
+  test('keeps the destination hidden through 40%, then hands off', () => {
     const start = computePredictiveBack(0, 400, 400, 800);
     expect(start.raw).toBe(0);
-    expect(start.topOpacity).toBe(1);
-    expect(start.belowOpacity).toBe(0);
-    expect(start.topBlur).toBe(0);
-    expect(start.belowBlur).toBe(3);
+    expect(start.top.opacity).toBe(1);
+    expect(start.below.opacity).toBe(0);
     expect(start.topY).toBe(0);
 
     const phase1Up = computePredictiveBack(140, 400, 100, 800);
-    expect(phase1Up.raw).toBeCloseTo(0.35, 3);
-    expect(phase1Up.topOpacity).toBeLessThan(1);
-    expect(phase1Up.topRadius).toBeGreaterThan(10);
-    expect(phase1Up.belowOpacity).toBe(0);
-    expect(phase1Up.topBlur).toBeGreaterThan(0);
-    expect(phase1Up.belowBlur).toBe(3);
+    expect(phase1Up.top.opacity).toBeLessThan(1);
+    expect(phase1Up.below.opacity).toBe(0);
     expect(phase1Up.topY).toBeLessThan(0);
 
     const phase2Down = computePredictiveBack(280, 400, 700, 800);
-    expect(phase2Down.raw).toBeCloseTo(0.7, 3);
-    expect(phase2Down.belowOpacity).toBeGreaterThan(0);
-    expect(phase2Down.topBlur).toBeGreaterThan(phase1Up.topBlur);
-    expect(phase2Down.belowBlur).toBeLessThan(3);
-    expect(phase2Down.belowBlur).toBeGreaterThan(0);
-    expect(phase2Down.belowRadius).toBeGreaterThan(0);
-    expect(phase2Down.belowRadius).toBeLessThan(28);
+    expect(phase2Down.below.opacity).toBeGreaterThan(0);
     expect(phase2Down.topY).toBeGreaterThan(0);
 
     const end = computePredictiveBack(400, 400, 400, 800);
     expect(end.raw).toBe(1);
-    expect(end.belowOpacity).toBeCloseTo(1, 3);
-    expect(end.topOpacity).toBe(0);
-    expect(end.topBlur).toBeCloseTo(2, 3);
-    expect(end.belowBlur).toBeCloseTo(0, 3);
-    expect(end.belowRadius).toBeCloseTo(0, 3);
+    expect(end.below.opacity).toBeCloseTo(1, 3);
+    expect(end.top.opacity).toBe(0);
+  });
+
+  test('settles in held whole-pixel frames', async () => {
+    const top = document.createElement('div');
+    const animate = vi.fn((_frames: Keyframe[], _options?: KeyframeAnimationOptions) => ({
+      finished: Promise.resolve(),
+      cancel: () => {},
+    }));
+
+    Object.defineProperty(top, 'animate', { value: animate });
+
+    await settlePredictiveBack(top, null, computePredictiveBack(141, 400, 133, 800), true);
+
+    const frames = animate.mock.calls[0]?.[0] ?? [];
+    expect(frames.length).toBeGreaterThan(1);
+    for (const frame of frames) {
+      expect(frame.transform).toMatch(pixelFrame);
+      expect(frame.easing).toBe('step-end');
+    }
+  });
+});
+
+describe('navigation/axisTransition', () => {
+  function node(width: number, height: number) {
+    const el = document.createElement('div');
+    el.getBoundingClientRect = () => DOMRect.fromRect({ width, height });
+
+    return el;
+  }
+
+  test('slides in whole pixels of the panel size, without blur', () => {
+    const config = axisTransition(node(401, 300), { axis: 'x' });
+    const css = config.css?.(0.5, 0.5) ?? '';
+
+    expect(css).toContain('translate3d(201px, 0px, 0)');
+    expect(css).not.toContain('blur');
+    expect(axisTransition(node(401, 301), { axis: 'y' }).css?.(0.5, 0.5)).toContain(
+      'translate3d(0px, 151px, 0)',
+    );
+  });
+
+  test('holds each 1/30 s frame instead of easing through it', () => {
+    const config = axisTransition(node(400, 300), { axis: 'x', duration: 300 });
+
+    expect(config.easing?.(0.05)).toBe(0);
+    // 300ms is 9 frames: 0.12 and 0.2 fall in the same frame, 0.25 in the next.
+    expect(config.easing?.(0.12)).toBe(config.easing?.(0.2));
+    expect(config.easing?.(0.25)).toBeGreaterThan(config.easing?.(0.2) ?? 1);
+  });
+});
+
+describe('navigation/swipe-back', () => {
+  test('follows the finger in whole pixels, clamped to the panel', () => {
+    expect(swipeOffset(37.6, 400)).toBe(38);
+    expect(swipeOffset(-12, 400)).toBe(0);
+    expect(swipeOffset(900, 400)).toBe(400);
   });
 });
 

@@ -1,5 +1,7 @@
 import type { Attachment } from 'svelte/attachments';
+import { pixelAnimate, px } from '../motion/pixel.js';
 import { drag } from './drag.js';
+import { easeEmphasized } from './motion.js';
 import { backSlide, hasNativeBack } from './platform.js';
 
 export type SwipeBackOptions = {
@@ -11,6 +13,27 @@ export type SwipeBackOptions = {
   disabled?: () => boolean;
 };
 
+/** How far the panel follows the finger: whole pixels, within the panel. */
+export function swipeOffset(dx: number, width: number): number {
+  return px(Math.max(0, Math.min(dx, width)));
+}
+
+/** Plays the panel from `fromX` to `toX` in held whole-pixel frames. */
+function slide(el: HTMLElement, fromX: number, toX: number, toOpacity: number, ms: number) {
+  const fromOpacity = Number(el.style.opacity || 1);
+
+  return pixelAnimate(
+    el,
+    (p) => {
+      const t = easeEmphasized(p);
+
+      return { x: fromX + (toX - fromX) * t, opacity: fromOpacity + (toOpacity - fromOpacity) * t };
+    },
+    ms,
+    { fill: 'forwards' },
+  );
+}
+
 /**
  * Attaches an interactive 1:1 left-edge swipe-back gesture to a detail view
  * container, matching iOS standalone PWA navigation physics.
@@ -21,24 +44,10 @@ export function swipeBack(options: SwipeBackOptions): Attachment<HTMLElement> {
 
   return (el) => {
     let width = 1;
+    let offset = 0;
 
-    const resetStyles = (animate: boolean) => {
-      if (animate) {
-        el.style.transition =
-          'transform 220ms cubic-bezier(0.22, 1, 0.36, 1), opacity 220ms ease-out';
-
-        el.style.transform = 'translate3d(0, 0, 0)';
-        el.style.opacity = '1';
-        window.setTimeout(() => {
-          el.style.transition = '';
-          el.style.transform = '';
-          el.style.opacity = '';
-        }, 230);
-
-        return;
-      }
-
-      el.style.transition = '';
+    const clear = () => {
+      for (const animation of el.getAnimations?.() ?? []) animation.cancel();
       el.style.transform = '';
       el.style.opacity = '';
     };
@@ -54,31 +63,33 @@ export function swipeBack(options: SwipeBackOptions): Attachment<HTMLElement> {
       accepts: (dir) => dir === 1,
       start: () => {
         width = Math.max(1, el.clientWidth);
-        el.style.transition = 'none';
+        clear();
       },
       move: ({ dx }) => {
-        const clamped = Math.max(0, Math.min(dx, width));
-        const progress = clamped / width;
-        el.style.transform = `translate3d(${clamped}px, 0, 0)`;
+        offset = swipeOffset(dx, width);
+        const progress = offset / width;
+        el.style.transform = `translate3d(${offset}px, 0, 0)`;
         el.style.opacity = `${(1 - 0.25 * progress).toFixed(3)}`;
       },
       end: ({ dx, velocity, cancelled }) => {
         const shouldPop = !cancelled && (dx > width * 0.35 || velocity > 0.45);
 
         if (!shouldPop) {
-          resetStyles(true);
+          void slide(el, offset, 0, 1, 220)?.finished.then(clear, clear);
 
           return;
         }
 
-        el.style.transition = 'transform 180ms cubic-bezier(0.22, 1, 0.36, 1), opacity 180ms ease';
-        el.style.transform = `translate3d(${width}px, 0, 0)`;
-        el.style.opacity = '0.2';
         backSlide.ownBack();
-        window.setTimeout(() => {
-          resetStyles(false);
+        const done = () => {
+          clear();
           options.onBack();
-        }, 160);
+        };
+
+        const animation = slide(el, offset, width, 0.2, 180);
+
+        if (animation) void animation.finished.then(done, done);
+        else done();
       },
     });
 

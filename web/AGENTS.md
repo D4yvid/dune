@@ -25,7 +25,7 @@
 1. Do not set `position: fixed` on `html` or `body`. Lock root scroll only under `html[data-pwa-root]`.
 2. Do not attach global non-passive `touchmove` listeners or global `selectstart` listeners.
 3. Do not write CSS custom properties on `document.documentElement` without an equality guard. Batch `visualViewport` updates in `requestAnimationFrame`.
-4. Animate in pixels: sample every animation at 30fps, snap positions to whole pixels and hold each frame (`src/lib/motion/pixel.ts`: `pixelAnimate`, `pixelKeyframes`, `steppedEasing`, `poseCss`). Never tween through fractional positions, never blur. Animate only `transform` and `opacity`. Use `axisTransition`, `durations`, `easings` and `springs` from `src/lib/navigation/motion.ts`. Respect `reducedMotion()`.
+4. Animate in pixels: sample every animation at 30fps, snap positions to whole pixels and hold each frame (`src/lib/motion/pixel.ts`: `pixelAnimate`, `pixelKeyframes`, `steppedEasing`, `poseCss`). Never tween through fractional positions, never blur. Animate only `transform` and `opacity`. Use `axisTransition`, `durations` and `easeEmphasized` from `src/lib/navigation/motion.ts`. Respect `reducedMotion()`.
 5. Apply `will-change` only to active transitions and gesture layers.
 6. Keep touch targets at least 44 × 44 px on coarse pointers (`touch-targets.css`) and input font sizes at least 16 px.
 7. Before you add or change an HTML, CSS, DOM, form or PWA feature, search for the Baseline browser API first: `npx -y modern-web-guidance@latest search "<query>"`. Prefer native `<dialog>`, `popover` and CSS over JavaScript polyfills.

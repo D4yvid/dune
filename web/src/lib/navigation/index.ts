@@ -1,16 +1,10 @@
 export { type DragOptions, type DragState, drag, dragging } from './drag.js';
 export {
   axisTransition,
-  belowParallaxKeyframes,
   durations,
-  easings,
   type MotionAxis,
-  morphTransition,
   pushTransition,
   reducedMotion,
-  type SpringSpec,
-  springCss,
-  springs,
 } from './motion.js';
 export { decideAxis, rubberBand, Velocity } from './physics.js';
 export { backSlide, backSlides, hasNativeBack, isIos, type PlatformEnv } from './platform.js';

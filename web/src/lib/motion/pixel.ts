@@ -26,7 +26,8 @@ export function steppedEasing(easing: (t: number) => number, durationMs: number)
   return (t: number): number => (t >= 1 ? 1 : easing(Math.floor(t * frames) / frames));
 }
 
-function transform(pose: Pose): string {
+/** The pose as a CSS transform, positions snapped to whole pixels. */
+export function poseTransform(pose: Pose): string {
   const scale = pose.scale === undefined ? '' : ` scale(${pose.scale})`;
 
   return `translate3d(${px(pose.x ?? 0)}px, ${px(pose.y ?? 0)}px, 0)${scale}`;
@@ -36,12 +37,12 @@ function transform(pose: Pose): string {
 export function poseCss(pose: Pose): string {
   const opacity = pose.opacity === undefined ? '' : `; opacity: ${pose.opacity}`;
 
-  return `transform: ${transform(pose)}${opacity}`;
+  return `transform: ${poseTransform(pose)}${opacity}`;
 }
 
 /** The pose as one held Web Animations keyframe. */
 function poseKeyframe(pose: Pose): Keyframe {
-  const frame: Keyframe = { transform: transform(pose), easing: 'step-end' };
+  const frame: Keyframe = { transform: poseTransform(pose), easing: 'step-end' };
 
   if (pose.opacity !== undefined) frame.opacity = pose.opacity;
 
@@ -65,4 +66,17 @@ export function pixelAnimate(
   if (typeof element.animate !== 'function') return null;
 
   return element.animate(pixelKeyframes(sample, durationMs), { duration: durationMs, ...options });
+}
+
+/** Blends two poses; `t` is eased progress from 0 to 1. */
+export function mixPose(from: Pose, to: Pose, t: number): Pose {
+  const mix = (a: number | undefined, b: number | undefined, rest: number) =>
+    (a ?? rest) + ((b ?? rest) - (a ?? rest)) * t;
+
+  return {
+    x: mix(from.x, to.x, 0),
+    y: mix(from.y, to.y, 0),
+    scale: mix(from.scale, to.scale, 1),
+    opacity: mix(from.opacity, to.opacity, 1),
+  };
 }
