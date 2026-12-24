@@ -105,6 +105,7 @@ function grab(node: HTMLElement) {
   }
 
   .name {
+    font-size: var(--text-display);
     font-style: italic;
     color: var(--fg-bright);
   }

@@ -34,7 +34,7 @@ const pip = $derived(pending > 99 ? '99+' : String(pending));
 
 <button
   type="button"
-  class="srv"
+  class={["srv", "ring-on-top", { "pixel-ring": active }]}
   data-variant={variant}
   aria-label={label}
   title={label}
@@ -74,8 +74,6 @@ const pip = $derived(pending > 99 ? '99+' : String(pending));
   .srv[aria-current='page'] {
     background: var(--bg-purple);
     color: var(--fg-bright);
-    outline: 2px solid var(--purple);
-    outline-offset: -2px;
   }
 
   .srv[aria-current='page']::before {

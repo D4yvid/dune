@@ -2,5 +2,9 @@
 
 /**
  * First client frame: protocol version and optional resume point.
+ *
+ * `resume_from` only replays when `resume_run` names the daemon run that
+ * produced that sequence number (the `run_id` of an earlier `welcome`);
+ * otherwise the server answers with `resync`.
  */
-export type Hello = { protocol: number, client: string, resume_from: number | null, };
+export type Hello = { protocol: number, client: string, resume_from: number | null, resume_run: string | null, };

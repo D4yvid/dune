@@ -3,4 +3,4 @@
 /**
  * Server answer to `hello`, serialized as `{"type":"welcome",...}`.
  */
-export type Welcome = { "type": "welcome", protocol_min: number, protocol_max: number, head_seq: number, server_version: string, fixtures: boolean, };
+export type Welcome = { "type": "welcome", protocol_min: number, protocol_max: number, head_seq: number, server_version: string, fixtures: boolean, run_id: string, };

@@ -29,11 +29,12 @@ describe('tokens.css', () => {
     expect(css).toMatch(new RegExp(`${name}:\\s*${hex};`));
   });
 
-  test('declares exactly three font sizes', () => {
+  test('declares the three text sizes and the login display size', () => {
     expect(css).toContain('--text: 16.5px;');
     expect(css).toContain('--text-small: 14px;');
     expect(css).toContain('--text-tiny: 11px;');
-    expect(css.match(/--text[a-z-]*:\s*[0-9.]+px/g)).toHaveLength(3);
+    expect(css.match(/--text[a-z-]*:\s*[0-9.]+px/g)).toHaveLength(4);
+    expect(css).toContain('--text-display: 33px;');
   });
 
   test('declares the v9 layout sizes', () => {

@@ -30,6 +30,8 @@
   --text: 16.5px;
   --text-small: 14px;
   --text-tiny: 11px;
+  /* Only the name on the login screen: 3× the font's 11px design size. */
+  --text-display: 33px;
   --leading: 1.45;
 
   /* Spacing */

@@ -70,6 +70,12 @@ const id = $props.id();
   }
 
   .input[aria-invalid='true'] {
+    --ring-color: var(--red);
     border-color: var(--red);
+  }
+
+  /* The focus frame takes the border's place, so the field shows one ring. */
+  .input:focus-visible {
+    border-color: transparent;
   }
 </style>
