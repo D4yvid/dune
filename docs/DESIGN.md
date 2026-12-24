@@ -529,7 +529,7 @@ The backlog of the project: every unit of work is a work item, so a big feature 
 
 ## 25.3 Core packages
 
-A small set of **core packages** is always present wherever dune runs agents: in the Docker image, on node machines (installed with `dune node`, through Nix when available, else into dune's tool dir), and checked at start on native installs. Agents and the harness can rely on them without asking. The first set: **ripgrep**, git, curl, jq, coreutils/findutils, and tree-sitter grammars for the codegraph's tier 2. The set is versioned with dune; adding one is a design change.
+A small set of **core packages** is always present wherever dune runs agents. They are installed by default through Nix on the machine that runs the dune server and on every node machine: dune installs them into the agent user's Nix profile when it sets up the machine (`dune node` install, native server setup) and checks them at every start, reinstalling what is missing. The Docker image ships with them. On a machine without Nix, dune puts static builds in its tool dir instead. Agents and the harness can rely on them without asking. The first set: **ripgrep**, git, curl, jq, coreutils/findutils, and tree-sitter grammars for the codegraph's tier 2. The set is versioned with dune; adding one is a design change.
 
 The harness builds its own tools on them and gives agents those tools (through the dune MCP server) instead of raw shell use where it can: `search` (ripgrep with structured results: file, line, match, context; respects `.gitignore` and the project's ignore rules), `find_files`, `read_range`, and the task tools of §13.1. Agents can still call `rg` in a shell; the tools are preferred because their output is bounded, structured and cheap in context.
 
