@@ -350,6 +350,10 @@ The reference repo's committed files contain no agent-blocking hooks; the owner 
 ## 13. Machines
 
 - **Registry**: machines are registered by the owner only (name, SSH address, kind), through a screen no agent tool can write (moe ADR 0124/0125). `~/.ssh/config` is never used as the list (it names production servers).
+- **Two kinds of machines** (decided by the owner):
+  - **Node machines** run real tasks. They have the `dune node` binary, which the daemon installs and upgrades over ssh, checking its hash (moe's `devbox add` flow). `dune node` hosts the remote PTYs (so a run survives a dropped ssh connection), runs `run_task` (code sent as a parentless commit over git+ssh, moe ADR 0124), keeps its own process registry, and answers the machine API live: version, OS, arch, toolchains, uptime, CPU, memory, disk, load, GPU if any. Examples: the devbox, the build-box, the Mac (needs an aarch64 macOS build of `dune node`).
+  - **SSH targets** have nothing installed. dune runs plain ssh commands on them (`remote_exec`, deploy commands) in a PTY through `ssh -tt`; their info and stats come from one-shot ssh commands (`/proc` on Linux, `vm_stat`/`sysctl` on macOS), coarser, sampled only while watched, and they have no dune version. Example: production.
+- **Machine API** (same interface for both kinds; fields an SSH target cannot provide are absent): `machine.info` (kind, version, OS, arch, toolchains, uptime, reachability), `machine.usage` (live CPU, memory, disk, load, GPU; subscribe/unsubscribe like §3.1 of Part II), `machine.processes` (node machines only).
 - **Per-project allow list**: each project lists the machines its agents may use (e.g. `club-device` may use `build-box`; a project with no machines uses only the devbox).
 - **Access levels per machine per project**: `tasks` (only declared tasks), `shell` (free shell), `ask` (owner approves each use). Production starts at `ask`.
 - **Agents run on the devbox**; other machines are execution targets.
@@ -361,7 +365,7 @@ The reference repo's committed files contain no agent-blocking hooks; the owner 
 
 Every task run (local or remote, `run_task` and `remote_exec`) runs in a **real terminal (PTY)**, so programs behave as they do for a person (colors, progress bars, prompts) and anyone can watch the exact output live.
 
-- **Local runs** get a PTY from the task runner; **remote runs** get one through `ssh -tt`. The PTY has a fixed size chosen at start (default 160×48); viewers render it at that size (scroll/zoom) instead of resizing it under the program.
+- **Local runs** get a PTY from the task runner; runs on **node machines** get one from `dune node`; commands on **SSH targets** get one through `ssh -tt`. The PTY has a fixed size chosen at start (default 160×48); viewers render it at that size (scroll/zoom) instead of resizing it under the program.
 - **Journal**: the raw byte stream is stored with timestamps (replayable from any point, like moe ADR 0081's raw PTY stream), plus an ANSI-stripped, line-indexed text copy for search. Retention follows the task log rotation (moe ADR 0116: 50 runs or 7 days per project, configurable).
 - **Frontend**: a terminal widget based on **xterm.js** shows any task live or replayed; it is a standard widget agents can put in views (§18), next to the stream widget.
 - **Agents search the task instead of piping through `less`/`grep`**: MCP tools
@@ -575,7 +579,7 @@ Copied moe code keeps attribution in file headers and a NOTICE entry, is transla
 ## 4. Data model (first cut)
 
 - `projects` (id, name, path on server, created_at, settings JSON)
-- `machines` (id, name, ssh target, kind, created_at) — writable only through the owner-authenticated API, never through the MCP.
+- `machines` (id, name, ssh target, kind: `node` | `ssh`, node version, created_at) — writable only through the owner-authenticated API, never through the MCP.
 - `project_machines` (project, machine, access: tasks | shell | ask, is_default)
 - `engine_profiles` (id, engine: claude | codex | acp-command, command, account/env reference, model)
 - `sessions` (id, project nullable for quick agents, engine_profile, acp_session_id, holder socket, last_applied_seq, state, created_at)
@@ -620,7 +624,7 @@ Calls made by the design author (marked *[call]*), open to the owner's correctio
    - In M1 confirmations appear as permission items in the session transcript and in the API as events.
    - `shell` access means the MCP tool `remote_exec {machine, command}` is available for that machine (logged to the environment history); `tasks` access offers only `run_task`.
    - **Deploys run remotely through `run_task`** (kind `deploy`), always with owner confirmation. This intentionally differs from moe ADR 0124, which forbids remote deploys.
-4. **Remote machines** *[call]*: plain ssh + git, no dune binary installed remotely (moe ADR 0124). Stats (CPU, memory, disk) by one-shot ssh commands (`/proc` on Linux, `vm_stat`/`sysctl` on macOS), sampled only while a client watches. dune uses its **own ssh key**; the owner adds its public key to each machine. The owner's ssh agent is never used.
+4. **Remote machines**: two kinds, node machines (with `dune node`) and SSH targets (plain ssh), as decided by the owner (Part I §13). M1 includes `dune node` for Linux (x86-64 and aarch64) and macOS (aarch64), its install/upgrade flow, and the machine API. The node protocol is versioned like the holder protocol (§7.9). dune uses its **own ssh key**; the owner adds its public key to each machine. The owner's ssh agent is never used.
 5. **Frontend track needs** *[call]*: `dune-proto` defines from M1 the types the v9 screens need (team members, channel messages and threads, mentions, inbox items, work items and their threads, agent-per-machine attribution), even though their behavior arrives in M2. `dune serve --fixtures` runs a fixture mode that serves scripted data and live events matching the v9 scenario, so the frontend can be built against the real protocol before M2. `task_runs` gains `session` and `agent` columns.
 6. **Engine accounts** *[call]*: the owner logs in once per account on the server (in a terminal); an engine profile points at that account's config directory (`CLAUDE_CONFIG_DIR`, `CODEX_HOME`, or the agent's equivalent). dune runs no login flows in M1. Quota/usage-limit detection pauses the session and resumes after the reset (moe ADR 0034) and is in M1 for Claude and Codex.
 7. **Native ACP target** *[call]*: Antigravity is the native-agent target for the done criteria. For agents without steering, "steer" passes when the message is queued and delivered at the end of the turn and the UI shows it as queued. For agents without `session/load`, resume starts a new session with a summary of recent history in its first prompt (moe ADR 0122).
