@@ -294,7 +294,18 @@ Docs, logbook entries, work items, channel messages and published documents refe
 {!@code-reference(symbol: "Foo::print_struct", file_name: "foo.rs")!}
 ```
 
-- **Grammar**: `{!@<directive>(<key>: <value>, ...)!}`. Keys are `snake_case`; values are double-quoted strings (with `\"` and `\\` escapes), numbers or booleans. Directives are recognized only in prose, never inside code spans or code blocks. `\{!` escapes a literal `{!`. An unknown directive or a malformed one is rendered as plain text and reported by the linter.
+- **Grammar**: `{!@<directive>(<key>: <value>, ...)!}`. Keys are `snake_case`; values are double-quoted strings (with `\"` and `\\` escapes), numbers or booleans. In markdown, directives are recognized only in prose, never inside code spans or fenced code blocks (so docs can show the syntax). `\{!` escapes a literal `{!`. An unknown directive or a malformed one is rendered as plain text and reported by the linter.
+- **Directives in code comments**: directives are also recognized inside source code comments, in any language the codegraph parses (found through tree-sitter comment nodes, never in string literals). Example:
+
+  ```rust
+  // SAFETY: the pointer comes from a C function and must be dereferenced here.
+  // {!@adr(number: 12)!}
+  unsafe {
+      // ...
+  }
+  ```
+
+  Comment directives are validated, kept up to date by `rename_symbol`/`refs_update`, and drive staleness exactly like the ones in docs, and the frontend's code view renders them as chips. They also make some rules mechanical: in dune's own repo, every `unsafe` block must carry a `SAFETY:` comment with an `adr` directive that resolves to an accepted ADR allowing it (§12.1).
 - **Directives (first set)**:
   - `code-reference(symbol, file_name?, kind?)`: a code symbol. `symbol` is the identity; `file_name` is only a hint (a basename or path glob) that narrows the search (`rg print_struct --glob foo.rs`, or a codegraph lookup scoped to that file), never a location to trust.
   - `work-item(id)`, `adr(number)`, `logbook(slug)`, `spec(slug)`, `plan(slug)`, `doc(path)`, `state-machine(name, transition?)`, `commit(sha)`, `agent(name)`, `team(name)`, `machine(name)`, `view(name)`.
@@ -332,7 +343,7 @@ The owner's reference for code quality is his repository `D4yvid/imobiliaria-sw`
 | CodeGraph first, LSP first | Matches §16: agents query the codegraph before grepping. |
 | `skills-lock.json`: skills pinned by source, commit and content hash | dune's skill install (§24) records the same: source, commit, path, hash. |
 
-**dune's own repo (Rust + SvelteKit)** applies this baseline: `web/` copies the reference repo's Biome/ESLint/knip/jscpd configuration; the Rust crates use a strict `rustfmt.toml`, Clippy with `cognitive_complexity` ≤ 15 and denials for `unwrap`/`expect` outside tests and unchecked `as` casts (the Rust equivalent of type escape hatches), `unsafe` forbidden unless an ADR allows it, a file-length check (≤ 300 lines), jscpd for duplication, `cargo machete` for unused dependencies, and crate dependency rules (e.g. `dune-core` and `dune-proto` have no I/O dependencies).
+**dune's own repo (Rust + SvelteKit)** applies this baseline: `web/` copies the reference repo's Biome/ESLint/knip/jscpd configuration; the Rust crates use a strict `rustfmt.toml`, Clippy with `cognitive_complexity` ≤ 15 and denials for `unwrap`/`expect` outside tests and unchecked `as` casts (the Rust equivalent of type escape hatches), `unsafe` forbidden unless an ADR allows it (checked mechanically: a `SAFETY:` comment with an `adr` directive, §11.9), a file-length check (≤ 300 lines), jscpd for duplication, `cargo machete` for unused dependencies, and crate dependency rules (e.g. `dune-core` and `dune-proto` have no I/O dependencies).
 
 The reference repo's committed files contain no agent-blocking hooks; the owner mentioned hooks that stop agents from doing certain things, which are probably in an uncommitted local config. dune's equivalent is the guard (Part II §7.3) plus the rule checks above.
 
