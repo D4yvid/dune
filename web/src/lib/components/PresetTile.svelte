@@ -1,25 +1,38 @@
 <script lang="ts">
+import type { IconName } from '../icons/paths.ts';
 import type { PresetState } from '../onboarding/presets.ts';
+import Icon from './Icon.svelte';
 
 let {
   name,
-  count,
+  description,
+  icon,
   state,
   onclick,
-}: { name: string; count: number; state: PresetState; onclick: () => void } = $props();
+}: {
+  name: string;
+  description: string;
+  icon: IconName;
+  state: PresetState;
+  onclick: () => void;
+} = $props();
 
 const pressed = $derived(state === 'mixed' ? 'mixed' : state === 'on');
 </script>
 
 <button type="button" class="tile" data-state={state} aria-pressed={pressed} {onclick}>
-  <span class="name">{name}</span>
-  <span class="count">{count} items</span>
+  <span class="glyph"><Icon name={icon} size={24} /></span>
+  <span class="text">
+    <span class="name">{name}</span>
+    <span class="desc">{description}</span>
+  </span>
 </button>
 
 <style>
   .tile {
-    display: grid;
-    gap: var(--space-1);
+    display: flex;
+    align-items: center;
+    gap: var(--space-5);
     padding: var(--space-4) var(--space-5);
     border: 1px solid var(--bg3);
     border-left: var(--accent-w) solid var(--bg3);
@@ -45,8 +58,27 @@ const pressed = $derived(state === 'mixed' ? 'mixed' : state === 'on');
     border-left-color: var(--purple);
   }
 
-  .count {
+  .glyph {
+    display: flex;
+    flex: none;
+    color: var(--grey);
+  }
+
+  .tile[data-state='on'] .glyph,
+  .tile[data-state='mixed'] .glyph {
+    color: var(--purple);
+  }
+
+  .text {
+    display: grid;
+    min-width: 0;
+  }
+
+  .desc {
+    overflow: hidden;
     color: var(--grey);
     font-size: var(--text-small);
+    text-overflow: ellipsis;
+    white-space: nowrap;
   }
 </style>

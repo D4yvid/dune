@@ -38,7 +38,7 @@ function toggle(id: string, on: boolean) {
 
 <section class="presets" aria-label="Presets">
   {#each presets as p (p.id)}
-    <PresetTile name={p.name} count={p.items.length} state={presetState(chosen, p)} onclick={() => preset(p.id)} />
+    <PresetTile name={p.name} description={p.description} icon={p.icon} state={presetState(chosen, p)} onclick={() => preset(p.id)} />
   {/each}
 </section>
 
@@ -55,11 +55,18 @@ function toggle(id: string, on: boolean) {
 </div>
 
 <style>
+  /* Six presets in a 3×2 grid; one column on narrow screens. */
   .presets {
     display: grid;
-    grid-template-columns: repeat(auto-fill, minmax(160px, 1fr));
+    grid-template-columns: repeat(3, minmax(0, 1fr));
     gap: var(--space-4);
     margin-bottom: var(--space-7);
+  }
+
+  @media (max-width: 640px) {
+    .presets {
+      grid-template-columns: 1fr;
+    }
   }
 
   .list {

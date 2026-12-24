@@ -25,9 +25,9 @@ let checked = $state(true);
 
 <KitSection title="PresetTile">
   <div class="grid">
-    <PresetTile name="Kubernetes" count={3} state="on" onclick={() => {}} />
-    <PresetTile name="Web" count={2} state="mixed" onclick={() => {}} />
-    <PresetTile name="AWS" count={2} state="off" onclick={() => {}} />
+    <PresetTile name="Kubernetes" description="Clusters, charts and containers" icon="ship" state="on" onclick={() => {}} />
+    <PresetTile name="Web" description="Repos and containers" icon="globe" state="mixed" onclick={() => {}} />
+    <PresetTile name="AWS" description="Amazon Web Services and IaC" icon="cloud" state="off" onclick={() => {}} />
   </div>
 </KitSection>
 

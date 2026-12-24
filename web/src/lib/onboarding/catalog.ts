@@ -10,7 +10,15 @@ export type CatalogItem = {
   kind: CatalogKind;
 };
 
-export type Preset = { id: string; name: string; items: string[] };
+import type { IconName } from '../icons/paths.ts';
+
+export type Preset = {
+  id: string;
+  name: string;
+  description: string;
+  icon: IconName;
+  items: string[];
+};
 
 function item(kind: CatalogKind, id: string, name: string, description: string): CatalogItem {
   const folder = kind === 'engine' ? 'agents' : `${kind}s`;
@@ -38,12 +46,48 @@ export const tools: CatalogItem[] = [
 ];
 
 export const toolPresets: Preset[] = [
-  { id: 'web', name: 'Web', items: ['gh', 'docker'] },
-  { id: 'kubernetes', name: 'Kubernetes', items: ['kubectl', 'helm', 'docker'] },
-  { id: 'aws', name: 'AWS', items: ['aws', 'terraform'] },
-  { id: 'gcp', name: 'Google Cloud', items: ['gcloud', 'terraform'] },
-  { id: 'cloudflare', name: 'Cloudflare', items: ['wrangler'] },
-  { id: 'infra', name: 'Infra', items: ['terraform', 'aws', 'gcloud'] },
+  {
+    id: 'web',
+    name: 'Web',
+    description: 'Repos and containers',
+    icon: 'globe',
+    items: ['gh', 'docker'],
+  },
+  {
+    id: 'kubernetes',
+    name: 'Kubernetes',
+    description: 'Clusters, charts and containers',
+    icon: 'ship',
+    items: ['kubectl', 'helm', 'docker'],
+  },
+  {
+    id: 'aws',
+    name: 'AWS',
+    description: 'Amazon Web Services and IaC',
+    icon: 'cloud',
+    items: ['aws', 'terraform'],
+  },
+  {
+    id: 'gcp',
+    name: 'Google Cloud',
+    description: 'Google Cloud and IaC',
+    icon: 'cloud-sun',
+    items: ['gcloud', 'terraform'],
+  },
+  {
+    id: 'cloudflare',
+    name: 'Cloudflare',
+    description: 'Workers, Pages and R2',
+    icon: 'zap',
+    items: ['wrangler'],
+  },
+  {
+    id: 'infra',
+    name: 'Infra',
+    description: 'Terraform and the cloud CLIs',
+    icon: 'server',
+    items: ['terraform', 'aws', 'gcloud'],
+  },
 ];
 
 export const languages: CatalogItem[] = [
@@ -64,9 +108,46 @@ export const languages: CatalogItem[] = [
 ];
 
 export const languagePresets: Preset[] = [
-  { id: 'web', name: 'Web', items: ['typescript', 'php'] },
-  { id: 'systems', name: 'Systems', items: ['rust', 'c-cpp', 'zig', 'go'] },
-  { id: 'mobile', name: 'Mobile', items: ['swift', 'kotlin', 'dart'] },
-  { id: 'jvm', name: 'JVM', items: ['java', 'kotlin'] },
-  { id: 'data', name: 'Data', items: ['python'] },
+  {
+    id: 'web',
+    name: 'Web',
+    description: 'Front end and web back end',
+    icon: 'globe',
+    items: ['typescript', 'php'],
+  },
+  {
+    id: 'systems',
+    name: 'Systems',
+    description: 'Native code close to the metal',
+    icon: 'cpu',
+    items: ['rust', 'c-cpp', 'zig', 'go'],
+  },
+  {
+    id: 'mobile',
+    name: 'Mobile',
+    description: 'iOS, Android and Flutter',
+    icon: 'smartphone',
+    items: ['swift', 'kotlin', 'dart'],
+  },
+  {
+    id: 'jvm',
+    name: 'JVM',
+    description: 'Java and Kotlin on the JVM',
+    icon: 'coffee',
+    items: ['java', 'kotlin'],
+  },
+  {
+    id: 'data',
+    name: 'Data',
+    description: 'Scripts, notebooks and ML',
+    icon: 'analytics',
+    items: ['python'],
+  },
+  {
+    id: 'backend',
+    name: 'Backend',
+    description: 'Services and APIs',
+    icon: 'server',
+    items: ['go', 'elixir', 'ruby'],
+  },
 ];

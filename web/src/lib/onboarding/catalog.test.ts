@@ -1,4 +1,5 @@
 import { existsSync } from 'node:fs';
+import { iconPaths } from '../icons/paths';
 import { describe, expect, test } from 'vitest';
 import {
   agents,
@@ -71,4 +72,17 @@ test('the agents, tools and languages from the spec are there', () => {
       'php',
     ]),
   );
+});
+
+test.each([
+  ['tool', toolPresets],
+  ['language', languagePresets],
+])('there are six %s presets, each with an icon and a short description', (_kind, presets) => {
+  expect(presets).toHaveLength(6);
+
+  for (const preset of presets) {
+    expect(preset.icon in iconPaths, `${preset.id}: ${preset.icon}`).toBe(true);
+    expect(preset.description.length).toBeGreaterThan(0);
+    expect(preset.description.length).toBeLessThanOrEqual(40);
+  }
 });
