@@ -30,7 +30,10 @@ let {
 <style>
   .grid {
     display: grid;
-    grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
+    grid-template-columns: repeat(auto-fit, minmax(220px, 260px));
+    justify-content: center;
     gap: var(--space-5);
+    width: 100%;
+    text-align: left;
   }
 </style>

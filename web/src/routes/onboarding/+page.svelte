@@ -87,7 +87,7 @@ const pick = (list: typeof tools, ids: string[]) => list.filter((item) => ids.in
       <Logo size={24} />
       <span class="brand">Set up dune</span>
     </header>
-    <main class="body">
+    <main class="body" data-align={flow.step === 0 ? 'center' : 'start'}>
       <h1 class="title">{STEPS[flow.step]?.title}</h1>
       <p class="hint">{STEPS[flow.step]?.hint}</p>
       {#if flow.step === 0}
@@ -155,6 +155,15 @@ const pick = (list: typeof tools, ids: string[]) => list.filter((item) => ids.in
     width: min(100%, 960px);
     margin: 0 auto;
     padding: var(--space-7);
+  }
+
+  /* The agents step: a few cards, centered in the page. */
+  .body[data-align='center'] {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    text-align: center;
   }
 
   .hint {
