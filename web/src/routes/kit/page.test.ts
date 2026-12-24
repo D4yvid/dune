@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs';
 import { render, screen } from '@testing-library/svelte';
 import { expect, test } from 'vitest';
 import Page from './+page.svelte';
@@ -29,4 +30,11 @@ test('type specimen shows every face at every size, italic included', () => {
       expect(type.querySelector(`[data-size="${size}"][data-face="${face}"]`)).not.toBeNull();
     }
   }
+});
+
+test('the sticky header stacks above positioned content scrolling under it', () => {
+  const source = readFileSync('src/routes/kit/+page.svelte', 'utf8');
+  const header = source.match(/position: sticky;[^}]*\}/)?.[0] ?? '';
+
+  expect(header).toMatch(/z-index: [1-9]/);
 });

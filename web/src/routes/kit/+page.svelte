@@ -58,6 +58,7 @@ import TypeSpecimen from '#lib/kit/TypeSpecimen.svelte';
 
   .head {
     position: sticky;
+    z-index: 1;
     top: 0;
     display: flex;
     align-items: center;
