@@ -3,17 +3,21 @@ import { toolDisplay } from './tool-display';
 
 test.each([
   ['run_task', 'Run Task', 'terminal'],
-  ['codegraph.rename', 'Codegraph Rename', 'circuit-board'],
+  ['codegraph.rename', 'Rename', 'circuit-board'],
   ['read_file', 'Read File', 'file-text'],
   ['edit_file', 'Edit File', 'pencil'],
-  ['web.fetch', 'Web Fetch', 'globe'],
-  ['git.commit', 'Git Commit', 'git-branch'],
+  ['web.fetch', 'Fetch', 'globe'],
+  ['git.commit', 'Commit', 'git-branch'],
   ['search', 'Search', 'search'],
   ['frobnicate_widgets', 'Frobnicate Widgets', 'tools'],
 ])('%s shows as %s with the %s icon', (name, label, icon) => {
   expect(toolDisplay(name)).toEqual({ label, icon });
 });
 
-test('collapses repeated separators and keeps acronyms readable', () => {
-  expect(toolDisplay('mcp__run__task').label).toBe('Mcp Run Task');
+test('drops MCP-style namespaces, keeping only the action', () => {
+  expect(toolDisplay('mcp__codegraph__find_references').label).toBe('Find References');
+});
+
+test('a bare namespace with a trailing separator still has a name', () => {
+  expect(toolDisplay('codegraph.').label).toBe('Codegraph');
 });

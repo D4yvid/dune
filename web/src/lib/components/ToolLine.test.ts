@@ -25,5 +25,5 @@ test('reads as an icon, a readable name and its parameters in parentheses', () =
 test('an empty summary still shows the parentheses', () => {
   render(ToolLine, { name: 'git.status', summary: '', status: 'done' });
 
-  expect(screen.getByRole('status')).toHaveTextContent('Git Status()');
+  expect(screen.getByRole('status')).toHaveTextContent('Status()');
 });
