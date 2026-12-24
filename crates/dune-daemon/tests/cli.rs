@@ -1,9 +1,14 @@
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
 use std::io::Write;
+use std::os::unix::fs::PermissionsExt;
+use std::path::Path;
 use std::process::{Command, Stdio};
+use std::time::Duration;
 
 use dune_daemon::auth::verify_password;
+use dune_daemon::config::ServerConfig;
+use dune_daemon::server;
 use dune_store::{Store, owner};
 
 fn set_password(data_dir: &std::path::Path, input: &str) -> std::process::Output {
@@ -45,4 +50,39 @@ fn set_password_from_stdin_rejects_an_empty_line() {
     let output = set_password(dir.path(), "\n");
 
     assert!(!output.status.success());
+}
+
+fn mode(path: &Path) -> u32 {
+    std::fs::metadata(path).unwrap().permissions().mode() & 0o777
+}
+
+#[test]
+fn set_password_creates_a_private_data_dir() {
+    let dir = tempfile::tempdir().unwrap();
+    let data_dir = dir.path().join("new").join("dune");
+    let output = set_password(&data_dir, "smoke-test-pw\n");
+
+    assert!(output.status.success(), "{output:?}");
+    assert_eq!(mode(&data_dir), 0o700);
+    assert_eq!(mode(&data_dir.join("dune.db")) & 0o077, 0);
+}
+
+#[tokio::test]
+async fn serve_creates_a_private_data_dir() {
+    let dir = tempfile::tempdir().unwrap();
+    let data_dir = dir.path().join("new").join("dune");
+    let config = ServerConfig {
+        listen: "127.0.0.1:0".parse().unwrap(),
+        data_dir: data_dir.clone(),
+        fixtures: false,
+        allowed_origins: Vec::new(),
+        insecure_http: false,
+        fixtures_tick: Duration::from_millis(50),
+        owner_password: None,
+    };
+
+    drop(server::bind(config).await.unwrap());
+
+    assert_eq!(mode(&data_dir), 0o700);
+    assert_eq!(mode(&data_dir.join("dune.db")) & 0o077, 0);
 }

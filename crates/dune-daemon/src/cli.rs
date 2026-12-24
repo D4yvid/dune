@@ -5,11 +5,14 @@ use std::path::PathBuf;
 use std::time::Duration;
 
 use anyhow::Context;
+use clap::builder::BoolishValueParser;
 use clap::{Args, Parser, Subcommand};
 use dune_store::{Store, StoreError, owner};
 
 use crate::auth;
-use crate::config::{DEFAULT_LISTEN, ServerConfig, database_path, default_data_dir};
+use crate::config::{
+    DEFAULT_LISTEN, ServerConfig, create_data_dir, database_path, default_data_dir,
+};
 use crate::hub::now_ms;
 use crate::owner_env;
 use crate::server;
@@ -41,7 +44,7 @@ pub struct ServeArgs {
     #[arg(long, env = "DUNE_DATA_DIR")]
     pub data_dir: Option<PathBuf>,
     /// Serve fake data for frontend development.
-    #[arg(long, env = "DUNE_FIXTURES")]
+    #[arg(long, env = "DUNE_FIXTURES", value_parser = BoolishValueParser::new())]
     pub fixtures: bool,
     /// Origin allowed to open the WebSocket; repeat for several.
     #[arg(
@@ -51,7 +54,7 @@ pub struct ServeArgs {
     )]
     pub allowed_origins: Vec<String>,
     /// Send the device cookie without `Secure` (plain-HTTP testing only).
-    #[arg(long, env = "DUNE_INSECURE_HTTP")]
+    #[arg(long, env = "DUNE_INSECURE_HTTP", value_parser = BoolishValueParser::new())]
     pub insecure_http: bool,
     /// Milliseconds between live events in fixtures mode.
     #[arg(
@@ -84,7 +87,7 @@ pub async fn execute(cli: Cli) -> anyhow::Result<()> {
                 listen: args.listen,
                 data_dir: resolve_data_dir(args.data_dir)?,
                 fixtures: args.fixtures,
-                allowed_origins: args.allowed_origins,
+                allowed_origins: clean_origins(args.allowed_origins),
                 insecure_http: args.insecure_http,
                 fixtures_tick: Duration::from_millis(args.fixtures_tick_ms),
                 owner_password: owner_env::from_env()?,
@@ -96,6 +99,15 @@ pub async fn execute(cli: Cli) -> anyhow::Result<()> {
             command: OwnerCommand::SetPassword { data_dir, stdin },
         } => set_password(resolve_data_dir(data_dir)?, stdin).await,
     }
+}
+
+/// Trims each origin and drops empty ones, so `"a, b,"` means `a` and `b`.
+fn clean_origins(origins: Vec<String>) -> Vec<String> {
+    origins
+        .into_iter()
+        .map(|origin| origin.trim().to_owned())
+        .filter(|origin| !origin.is_empty())
+        .collect()
 }
 
 fn resolve_data_dir(given: Option<PathBuf>) -> anyhow::Result<PathBuf> {
@@ -135,7 +147,7 @@ async fn set_password(data_dir: PathBuf, stdin: bool) -> anyhow::Result<()> {
 
     let hash = auth::hash_password(&password)?;
 
-    std::fs::create_dir_all(&data_dir)
+    create_data_dir(&data_dir)
         .with_context(|| format!("cannot create data directory {}", data_dir.display()))?;
     let path = database_path(&data_dir);
 

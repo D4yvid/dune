@@ -88,3 +88,26 @@ fn brand_new_database_gets_no_backup() {
 
     assert!(!dir.path().join("dune.db.bak-v0").exists());
 }
+
+#[tokio::test]
+async fn new_database_files_are_private_to_the_owner() {
+    use std::os::unix::fs::PermissionsExt;
+
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("dune.db");
+    let store = Store::open(&path).unwrap();
+
+    // A write creates the WAL file.
+    store
+        .write(|tx| dune_store::owner::set_password_hash(tx, "hash", 1))
+        .await
+        .unwrap();
+
+    for suffix in ["", "-wal", ".lock"] {
+        let file = dir.path().join(format!("dune.db{suffix}"));
+        let mode = std::fs::metadata(&file).unwrap().permissions().mode();
+
+        assert_eq!(mode & 0o077, 0, "{} has mode {mode:o}", file.display());
+    }
+    drop(store);
+}

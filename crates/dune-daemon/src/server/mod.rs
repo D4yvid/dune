@@ -18,7 +18,7 @@ use tokio::net::TcpListener;
 use tokio::task::JoinHandle;
 
 use crate::auth;
-use crate::config::{ServerConfig, database_path};
+use crate::config::{ServerConfig, create_data_dir, database_path};
 use crate::fixtures::{Fixtures, spawn_script};
 use crate::hub::{DEFAULT_RING, Hub};
 use crate::owner_env;
@@ -99,7 +99,7 @@ impl Drop for AbortOnDrop {
 }
 
 fn open_state(config: &ServerConfig) -> anyhow::Result<SharedState> {
-    std::fs::create_dir_all(&config.data_dir)
+    create_data_dir(&config.data_dir)
         .with_context(|| format!("cannot create data directory {}", config.data_dir.display()))?;
     let store = Store::open(&database_path(&config.data_dir))?;
     let reader = store.reader()?;

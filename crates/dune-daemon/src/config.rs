@@ -1,6 +1,7 @@
 //! Server configuration and its defaults.
 
 use std::net::SocketAddr;
+use std::os::unix::fs::DirBuilderExt;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
@@ -34,4 +35,13 @@ pub fn default_data_dir() -> Option<PathBuf> {
 #[must_use]
 pub fn database_path(data_dir: &Path) -> PathBuf {
     data_dir.join("dune.db")
+}
+
+/// Creates the data directory (and missing parents) accessible by its owner
+/// only. An existing directory keeps its mode.
+pub fn create_data_dir(data_dir: &Path) -> std::io::Result<()> {
+    std::fs::DirBuilder::new()
+        .recursive(true)
+        .mode(0o700)
+        .create(data_dir)
 }

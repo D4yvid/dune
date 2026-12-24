@@ -19,7 +19,13 @@ async fn login_with_correct_password_sets_device_cookie() {
 
     assert!(attributes[0].starts_with("dune_device="));
     assert!(attributes[0].len() > "dune_device=".len());
-    for expected in ["HttpOnly", "Secure", "SameSite=Strict", "Path=/"] {
+    for expected in [
+        "HttpOnly",
+        "Secure",
+        "SameSite=Strict",
+        "Path=/",
+        "Max-Age=34560000",
+    ] {
         assert!(
             attributes.contains(&expected),
             "missing {expected} in {cookie}"

@@ -60,6 +60,31 @@ async fn spawn(args: &[&str], env: &[(&str, &str)], log: Option<&std::path::Path
     panic!("dune did not start");
 }
 
+fn token_of(cookie: &str) -> String {
+    cookie
+        .split(';')
+        .next()
+        .and_then(|pair| pair.strip_prefix("dune_device="))
+        .unwrap()
+        .to_owned()
+}
+
+/// Whether a WebSocket upgrade with this token and origin succeeds.
+async fn ws_connects(port: u16, token: &str, origin: &str) -> bool {
+    let mut request = format!("ws://127.0.0.1:{port}/v1/ws")
+        .into_client_request()
+        .unwrap();
+
+    request
+        .headers_mut()
+        .insert("authorization", format!("Bearer {token}").parse().unwrap());
+    request
+        .headers_mut()
+        .insert("origin", origin.parse().unwrap());
+
+    tokio_tungstenite::connect_async(request).await.is_ok()
+}
+
 async fn login(port: u16, password: &str) -> reqwest::Response {
     reqwest::Client::new()
         .post(format!("http://127.0.0.1:{port}/v1/auth/login"))
@@ -71,65 +96,27 @@ async fn login(port: u16, password: &str) -> reqwest::Response {
 
 #[tokio::test]
 async fn serve_reads_every_setting_from_the_environment() {
-    let dir = tempfile::tempdir().unwrap();
-    let data_dir = dir.path().to_str().unwrap();
-    let log = dir.path().join("stderr.log");
-    let dune = spawn(
-        &[],
-        &[
-            ("DUNE_LISTEN", "127.0.0.1:{port}"),
-            ("DUNE_DATA_DIR", data_dir),
-            ("DUNE_INSECURE_HTTP", "true"),
-            ("DUNE_FIXTURES", "true"),
-            ("DUNE_FIXTURES_TICK_MS", "50"),
-            (
-                "DUNE_ALLOWED_ORIGINS",
-                "https://a.example,https://b.example",
-            ),
-            ("DUNE_SERVER_PASSWORD", "env password"),
-        ],
-        Some(&log),
-    )
+    let booted = boot(&[
+        ("DUNE_INSECURE_HTTP", "true"),
+        ("DUNE_FIXTURES", "true"),
+        ("DUNE_FIXTURES_TICK_MS", "50"),
+        (
+            "DUNE_ALLOWED_ORIGINS",
+            "https://a.example,https://b.example",
+        ),
+    ])
     .await;
-    let response = login(dune.port, "env password").await;
-    let cookie = response.headers()["set-cookie"]
-        .to_str()
-        .unwrap()
-        .to_owned();
 
-    assert_eq!(response.status(), 200);
     assert!(
-        !cookie.contains("Secure"),
-        "insecure mode ignored: {cookie}"
+        !booted.cookie.contains("Secure"),
+        "insecure mode ignored: {}",
+        booted.cookie
     );
-    assert!(dir.path().join("dune.db").exists());
-    assert!(
-        std::fs::read_to_string(&log)
-            .unwrap()
-            .contains("--fixtures"),
-        "DUNE_FIXTURES ignored"
-    );
-
-    let token = cookie
-        .split(';')
-        .next()
-        .and_then(|pair| pair.strip_prefix("dune_device="))
-        .unwrap()
-        .to_owned();
+    assert!(booted.dir.path().join("data/dune.db").exists());
+    assert!(booted.log.contains("--fixtures"), "DUNE_FIXTURES ignored");
 
     for (origin, allowed) in [("https://b.example", true), ("https://evil.example", false)] {
-        let mut request = format!("ws://127.0.0.1:{}/v1/ws", dune.port)
-            .into_client_request()
-            .unwrap();
-
-        request
-            .headers_mut()
-            .insert("authorization", format!("Bearer {token}").parse().unwrap());
-        request
-            .headers_mut()
-            .insert("origin", origin.parse().unwrap());
-
-        let connected = tokio_tungstenite::connect_async(request).await.is_ok();
+        let connected = ws_connects(booted.dune.port, &booted.token, origin).await;
 
         assert_eq!(connected, allowed, "origin {origin}");
     }
@@ -212,4 +199,90 @@ fn an_empty_password_variable_stops_the_start() {
         .unwrap();
 
     assert!(!status.success());
+}
+
+/// A dune started by `boot`, logged in once.
+struct Booted {
+    dune: Dune,
+    cookie: String,
+    log: String,
+    token: String,
+    dir: tempfile::TempDir,
+}
+
+/// Starts dune with `env` and a password and logs in.
+async fn boot(env: &[(&str, &str)]) -> Booted {
+    let dir = tempfile::tempdir().unwrap();
+    let log = dir.path().join("stdout.log");
+    let data_dir = dir.path().join("data");
+    let mut all = vec![
+        ("DUNE_LISTEN", "127.0.0.1:{port}"),
+        ("DUNE_DATA_DIR", data_dir.to_str().unwrap()),
+        ("DUNE_SERVER_PASSWORD", "env password"),
+    ];
+
+    all.extend_from_slice(env);
+    let dune = spawn(&[], &all, Some(&log)).await;
+    let response = login(dune.port, "env password").await;
+
+    assert_eq!(response.status(), 200);
+    let cookie = response.headers()["set-cookie"]
+        .to_str()
+        .unwrap()
+        .to_owned();
+    let token = token_of(&cookie);
+
+    Booted {
+        dune,
+        cookie,
+        log: std::fs::read_to_string(&log).unwrap(),
+        token,
+        dir,
+    }
+}
+
+#[tokio::test]
+async fn boolean_variables_accept_common_spellings() {
+    for (value, on) in [
+        ("1", true),
+        ("YES", true),
+        ("On", true),
+        ("TRUE", true),
+        ("0", false),
+        ("no", false),
+        ("OFF", false),
+        ("False", false),
+    ] {
+        let booted = boot(&[("DUNE_INSECURE_HTTP", value), ("DUNE_FIXTURES", value)]).await;
+
+        assert_eq!(
+            !booted.cookie.contains("Secure"),
+            on,
+            "DUNE_INSECURE_HTTP={value}"
+        );
+        assert_eq!(
+            booted.log.contains("--fixtures"),
+            on,
+            "DUNE_FIXTURES={value}"
+        );
+    }
+}
+
+#[tokio::test]
+async fn allowed_origins_are_trimmed_and_empty_entries_ignored() {
+    let booted = boot(&[(
+        "DUNE_ALLOWED_ORIGINS",
+        " https://a.example , ,https://b.example ,",
+    )])
+    .await;
+
+    for (origin, allowed) in [
+        ("https://a.example", true),
+        ("https://b.example", true),
+        ("https://evil.example", false),
+    ] {
+        let connected = ws_connects(booted.dune.port, &booted.token, origin).await;
+
+        assert_eq!(connected, allowed, "origin {origin}");
+    }
 }

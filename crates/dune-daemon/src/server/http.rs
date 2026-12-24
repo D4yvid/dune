@@ -17,6 +17,10 @@ use crate::auth;
 use crate::hub::now_ms;
 use crate::rate_limit::Attempt;
 
+/// Cookie lifetime in seconds: 400 days, the longest browsers keep one.
+/// The device itself stays valid on the server until it is revoked.
+const COOKIE_MAX_AGE: u32 = 34_560_000;
+
 /// Name of the cookie carrying the device token.
 pub(crate) const DEVICE_COOKIE: &str = "dune_device";
 const MAX_DEVICE_NAME: usize = 100;
@@ -131,7 +135,10 @@ async fn create_device(state: &SharedState, name: String) -> anyhow::Result<(Str
 
 fn logged_in(device_id: &str, token: &str, insecure_http: bool) -> Response {
     let secure = if insecure_http { "" } else { "; Secure" };
-    let cookie = format!("{DEVICE_COOKIE}={token}; HttpOnly{secure}; SameSite=Strict; Path=/");
+    let cookie = format!(
+        "{DEVICE_COOKIE}={token}; HttpOnly{secure}; SameSite=Strict; Path=/; \
+         Max-Age={COOKIE_MAX_AGE}"
+    );
     let body = Json(serde_json::json!({ "device_id": device_id }));
 
     match HeaderValue::from_str(&cookie) {
@@ -163,11 +170,11 @@ mod tests {
     fn cookie_is_secure_unless_insecure_http() {
         assert_eq!(
             cookie(false),
-            "dune_device=tok; HttpOnly; Secure; SameSite=Strict; Path=/"
+            "dune_device=tok; HttpOnly; Secure; SameSite=Strict; Path=/; Max-Age=34560000"
         );
         assert_eq!(
             cookie(true),
-            "dune_device=tok; HttpOnly; SameSite=Strict; Path=/"
+            "dune_device=tok; HttpOnly; SameSite=Strict; Path=/; Max-Age=34560000"
         );
     }
 }
