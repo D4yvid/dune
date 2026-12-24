@@ -519,11 +519,16 @@ The backlog of the project: every unit of work is a work item, so a big feature 
 - dune can create new projects, which start with the §11.1 structure, a default team, rules and tasks.
 - Existing repos can be imported.
 
+## 25.0 Agent sandbox
+
+Agents run as a separate Unix user inside a filesystem sandbox (mount and PID namespaces, bubblewrap). An agent sees its own project under `/work`, the read-only Nix store with the core packages (§25.3), languages and tools, and its engine's credentials; nothing else of the machine exists for it. Each project manages its own packages through Nix at project level: the agent edits the project's package set and the Nix daemon outside the sandbox installs it, so nothing is installed globally. The command guard stays as a second layer (heavy commands, confirmations). Details: core spec §7.
+
 ## 25.1 Installation
 
 - **For other people, the default way to install dune is a container**: an official Docker image built with Nix (so Nix and scoped tools work inside it out of the box), run with `docker compose up` (a `compose.yaml` in the repo) or a single `docker run`. Volumes keep the data directory (database, journals, attachments), the projects, the engine account logins, and dune's ssh key across upgrades. Inside the image the daemon runs as the dune user and agents as the separate agent user (core spec §7), so isolation works the same as on bare metal. The container itself is the built-in `devbox` machine.
 - **Projects folder**: the host folder with the owner's projects is bind-mounted at `/work` (compose default `${DUNE_WORK_DIR:-$HOME/work}`); `DUNE_PROJECTS_ROOT=/work`. It is the only host folder dune and its agents can see: everything else in the container is the image plus dune's own volumes. `DUNE_UID`/`DUNE_GID` (default 1000) map the agent user to the host user, so files agents create in `/work` belong to the owner on the host.
 - **Configuration through environment variables**: every `dune serve` option has a `DUNE_*` variable (`DUNE_LISTEN`, `DUNE_DATA_DIR`, `DUNE_FIXTURES`, `DUNE_ALLOWED_ORIGINS`, `DUNE_INSECURE_HTTP`, …); a command-line flag wins over its variable. `DUNE_SERVER_PASSWORD` or, preferred, `DUNE_SERVER_PASSWORD_FILE` (a Docker secret) sets the owner password at start when it differs from the stored one; the value is never logged. `dune owner set-password --stdin` is the alternative.
+- **Rate limits**: per client IP, a request bucket on every HTTP route but health, failure windows for logins and WebSocket token checks, a command bucket per WebSocket connection, and a global cap on concurrent Argon2 checks; all `429 rate_limited`, all configurable through `DUNE_*` variables. The client IP is the TCP peer, or the `X-Forwarded-For` address when the peer is in `DUNE_TRUSTED_PROXIES` (a reverse proxy or Tailscale Serve on the host). Details and defaults: `docs/install/docker.md`.
 - **Native install** stays supported (the owner's own setup): the `dune` binary on Linux, with or without Nix.
 - The image is built in CI for x86-64 and aarch64. It is part of the first plan, so the owner runs dune on his devbox with Docker from the start and every later plan is tested there.
 
@@ -562,6 +567,8 @@ Frontend track runs in parallel from milestone 1, against the API.
 ## 26.1 Future work (not scheduled)
 
 - **Distributed reverse engineering**: integrate RE tools (radare2 first; others such as Ghidra headless later) directly into dune, and split one analysis across several node machines at once. Example: analyze a large binary with radare2 on 8 machines, each taking a share of the functions/sections, with results merged into the project's codegraph and rename map (§16). Builds on node machines (§13), task terminals (§13.1) and the codegraph. Needs its own design when it is scheduled.
+
+- **Network policy per project**: today the agent sandbox keeps full network access (agents must reach their model APIs). Later each project gets its own network settings: allowed domains, and a proxy or VPN route per project (for example a project whose GitLab is only reachable through the company VPN), applied to that project's agents and tasks.
 
 - **Agent containers**: each agent gets its own small sandbox machine (an Alpine-based container or micro-VM with Nix for reproducible toolchains) where it works without risking the host: a broken build, a runaway process or an untrusted binary stays inside. Fits the existing model: the container is a node machine (§13) per agent or per session, the agent Unix user (core spec §7) becomes the container boundary, and the project's Nix setup defines the tools. Also gives the isolated environment needed to run untrusted attachments (§17). Scoped Nix tools (§13) already work without containers; containers add process and filesystem isolation on top. Needs its own design when it is scheduled.
 
