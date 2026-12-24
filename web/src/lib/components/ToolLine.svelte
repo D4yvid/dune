@@ -8,7 +8,7 @@ let {
   name,
   summary,
   status,
-  size = 'default',
+  size = 'small',
 }: { name: string; summary: string; status: ToolStatus; size?: TextSize } = $props();
 
 const display = $derived(toolDisplay(name));

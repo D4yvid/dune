@@ -84,13 +84,12 @@ let opened = $state('');
 
   .sub,
   .note {
-    font-size: var(--text-tiny);
+    font-size: var(--text-small);
     color: var(--grey);
   }
 
   .sum {
     margin-top: 3px;
-    font-size: var(--text-small);
   }
 
   .go {
@@ -98,7 +97,7 @@ let opened = $state('');
     align-items: center;
     gap: var(--space-2);
     margin-top: 5px;
-    font-size: var(--text-tiny);
+    font-size: var(--text-small);
     color: var(--grey);
   }
 </style>

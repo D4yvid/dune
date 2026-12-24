@@ -96,7 +96,7 @@
   }
 
   :where(input, textarea, select) {
-    font-size: max(1rem, 16px);
+    font-size: var(--text);
   }
 
   html[data-pwa-root] [data-pwa-top-strip] {

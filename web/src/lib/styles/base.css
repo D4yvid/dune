@@ -42,8 +42,14 @@ body {
   font-kerning: none;
 }
 
-:where(h1, h2, h3, h4, p, ul, ol, figure) {
+:where(h1, h2, h3, h4, h5, h6, p, ul, ol, figure) {
   margin: 0;
+}
+
+/* Only rendered markdown styles headings (markdown.css); elsewhere they are plain text. */
+:where(h1, h2, h3, h4, h5, h6) {
+  font-size: inherit;
+  font-weight: inherit;
 }
 
 :where(button, input, textarea, select) {
