@@ -1,0 +1,7 @@
+# Seeds for failure cases proptest has generated in the past. It is
+# automatically read and these particular cases re-run before any
+# novel cases are generated.
+#
+# It is recommended to check this file in to source control so that
+# everyone who runs the test benefits from these saved cases.
+cc b0324e1d43b6503a09e88b77f480c8f126b58a785c938aad7a8460000ceb4bcb # shrinks to ops = [Apply(Object {"update": Object {"message": String("boom"), "sessionUpdate": String("error")}}), Apply(Object {"update": Object {"content": Object {"text": String("boom"), "type": String("text")}, "sessionUpdate": String("agent_message_chunk")}}), Apply(Object {"update": Object {"message": String("boom"), "sessionUpdate": String("error")}})]

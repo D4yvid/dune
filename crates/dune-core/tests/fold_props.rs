@@ -96,9 +96,23 @@ enum Op {
     Error(String),
 }
 
+/// Agent text and errors from a few words, so echoes and repeated errors come up often.
+fn echo_update() -> impl Strategy<Value = Value> {
+    let text = prop::sample::select(vec!["boom", " ", "", "rate limited"]);
+
+    (any::<bool>(), text).prop_map(|(error, text)| match error {
+        true => json!({"update": {"sessionUpdate": "error", "message": text}}),
+        false => json!({"update": {
+            "sessionUpdate": "agent_message_chunk",
+            "content": {"type": "text", "text": text}
+        }}),
+    })
+}
+
 fn op() -> impl Strategy<Value = Op> {
     prop_oneof![
         4 => arbitrary_update().prop_map(Op::Apply),
+        3 => echo_update().prop_map(Op::Apply),
         1 => (any::<String>(), any::<u64>(), any::<bool>()).prop_map(|(t, a, p)| Op::PushUser(t, a, p)),
         1 => (0usize..10).prop_map(Op::Steer),
         1 => (json_value(), json_value()).prop_map(|(i, p)| Op::Permission(i, p)),
@@ -134,36 +148,35 @@ fn tools(t: &Transcript) -> usize {
         .count()
 }
 
-fn echo_dropped(before: &[SessionItem], after: &Transcript, op: &Op) -> bool {
-    let (Some(SessionItem::Agent { text }), Op::Apply(v)) = (before.last(), op) else {
-        return false;
-    };
-    let u = &v["update"];
-    let message = u["message"]
-        .as_str()
-        .or_else(|| u["text"].as_str())
-        .unwrap_or_default();
-
-    u["sessionUpdate"] == "error"
-        && (text.trim().is_empty() || text.trim() == message.trim())
-        && after.items[..] == before[..before.len() - 1]
-}
-
 proptest! {
     #[test]
-    fn any_operation_sequence_keeps_indices_in_range_and_removes_only_an_error_echo(ops in prop::collection::vec(op(), 0..40)) {
+    fn any_operation_sequence_keeps_indices_in_range_and_never_shrinks(ops in prop::collection::vec(op(), 0..40)) {
         let mut t = Transcript::default();
         for op in &ops {
-            let snapshot = t.items.clone();
             let before = (t.items.len(), users(&t), tools(&t));
             for index in run(&mut t, op) {
                 prop_assert!(index < t.items.len());
             }
-            let removed = before.0.saturating_sub(t.items.len());
-            // Only an `error` update drops one trailing agent echo of its own message.
-            prop_assert!(removed == 0 || (removed == 1 && echo_dropped(&snapshot, &t, op)));
+            // The transcript is append-or-replace only.
+            prop_assert!(t.items.len() >= before.0);
             prop_assert!(users(&t) >= before.1);
             prop_assert!(tools(&t) >= before.2);
+        }
+    }
+
+    /// Saves write only the slices `Changes` names, so every changed or added item must be in it.
+    #[test]
+    fn every_changed_item_is_reported(ops in prop::collection::vec(op(), 0..40)) {
+        let mut t = Transcript::default();
+        for op in &ops {
+            let before = t.items.clone();
+            let changes = run(&mut t, op);
+
+            for (index, item) in t.items.iter().enumerate() {
+                if before.get(index) != Some(item) {
+                    prop_assert!(changes.contains(&index), "item {} changed unreported by {:?}", index, op);
+                }
+            }
         }
     }
 

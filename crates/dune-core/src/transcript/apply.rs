@@ -166,20 +166,28 @@ impl Transcript {
             .unwrap_or_default()
             .trim()
             .to_string();
+
         if text.is_empty() {
             return Vec::new();
         }
 
         // Claude Code often emits the error as an agent text block right
-        // before the error itself; keep only the error item.
-        if matches!(self.items.last(), Some(SessionItem::Agent { text: prev }) if prev.trim().is_empty() || prev.trim() == text)
-        {
-            self.items.pop();
-        }
+        // before the error itself; that echo becomes the error item.
+        let echo = matches!(self.items.last(), Some(SessionItem::Agent { text: prev }) if prev.trim().is_empty() || prev.trim() == text);
+        let before = self.items.len() - usize::from(echo);
 
-        if matches!(self.items.last(), Some(SessionItem::Error { text: prev }) if prev.trim() == text)
+        // A repeat of the error before the echo changes nothing, and the echo stays. moe drops
+        // the echo here; this transcript never shrinks, so every change can be reported.
+        if before > 0
+            && matches!(&self.items[before - 1], SessionItem::Error { text: prev } if prev.trim() == text)
         {
             return Vec::new();
+        }
+
+        if echo {
+            self.items[before] = SessionItem::Error { text };
+
+            return vec![before];
         }
 
         self.push(SessionItem::Error { text })

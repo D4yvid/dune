@@ -58,14 +58,27 @@ fn a_user_chunk_after_a_turn_end_starts_a_new_non_pending_user_item() {
 }
 
 #[test]
-fn an_error_swallows_the_agent_echo_of_itself_even_after_an_identical_error() {
+fn an_error_repeating_the_error_before_its_echo_changes_nothing() {
     let mut t = folded(&[update(json!({"sessionUpdate": "error", "message": "boom"}))]);
     t.apply(&chunk("agent_message_chunk", "boom"));
+    let before = t.items.clone();
     let changes = t.apply(&update(
         json!({"sessionUpdate": "error", "message": "boom"}),
     ));
 
+    // Deliberately unlike moe, which drops the echo here: the transcript never shrinks.
     assert!(changes.is_empty());
+    assert_eq!(t.items, before);
+}
+
+#[test]
+fn an_error_replaces_its_agent_echo_in_place() {
+    let mut t = folded(&[chunk("agent_message_chunk", "boom")]);
+    let changes = t.apply(&update(
+        json!({"sessionUpdate": "error", "message": "boom"}),
+    ));
+
+    assert_eq!(changes, vec![0]);
     assert_eq!(
         t.items,
         vec![SessionItem::Error {
