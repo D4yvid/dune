@@ -37,37 +37,28 @@ const display = $derived(toolDisplay(name));
     gap: var(--icon-gap);
     margin-top: var(--space-2);
     padding: var(--space-2) var(--space-4);
+    border: 1px solid color-mix(in srgb, var(--tone, var(--grey)) 45%, var(--bg-dim));
     background: var(--bg-dim);
     color: var(--grey);
   }
 
+  /* --tone is the icon's colour; the thin border takes a softer shade of it. */
   .tool[data-status='done'] {
-    border-left-color: var(--green);
+    --tone: var(--green);
   }
 
   .tool[data-status='running'] {
-    border-left-color: var(--yellow);
+    --tone: var(--yellow);
   }
 
   .tool[data-status='failed'] {
-    border-left-color: var(--red);
+    --tone: var(--red);
   }
 
   .glyph {
     align-self: center;
     display: flex;
-  }
-
-  .tool[data-status='done'] .glyph {
-    color: var(--green);
-  }
-
-  .tool[data-status='running'] .glyph {
-    color: var(--yellow);
-  }
-
-  .tool[data-status='failed'] .glyph {
-    color: var(--red);
+    color: var(--tone, var(--grey));
   }
 
   .call {
