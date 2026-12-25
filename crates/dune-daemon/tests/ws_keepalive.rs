@@ -36,6 +36,7 @@ async fn a_socket_without_hello_is_closed_with_1008() {
         ..Limits::default()
     })
     .await;
+
     let mut client = server.ws(&token).await;
 
     assert_eq!(client.close_code(Duration::from_secs(2)).await, 1008);
@@ -48,6 +49,7 @@ async fn the_hello_deadline_does_not_apply_after_hello() {
         ..Limits::default()
     })
     .await;
+
     let mut client = server.ws(&token).await;
 
     client.hello(None).await;
@@ -74,6 +76,7 @@ async fn a_half_open_connection_is_dropped_and_frees_its_slot() {
         ..quick_pings()
     })
     .await;
+
     let mut silent = server.ws(&token).await;
 
     silent.hello(None).await;

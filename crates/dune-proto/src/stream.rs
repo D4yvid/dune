@@ -28,6 +28,7 @@ pub fn decode_stream(bytes: &[u8]) -> Result<StreamFrame, WireError> {
     let (header, payload) = bytes
         .split_first_chunk::<HEADER_LEN>()
         .ok_or(WireError::BadStreamHeader)?;
+
     let [kind, s0, s1, s2, s3, q0, q1, q2, q3] = *header;
 
     if kind != STREAM_KIND {

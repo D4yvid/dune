@@ -67,6 +67,7 @@ async fn a_lagging_session_gets_a_resync_then_live_events() {
         ..Setup::default()
     })
     .await;
+
     let token = server.login("laptop").await;
     let mut client = server.ws(&token).await;
 

@@ -72,6 +72,7 @@ async fn try_login(
 
         rate_limited(BUSY_RETRY)
     })?;
+
     let matches = password_matches(state, request.password, permit)
         .await
         .map_err(|err| internal(&err))?;
@@ -172,6 +173,7 @@ fn logged_in(device_id: &str, token: &str, insecure_http: bool) -> Response {
         "{DEVICE_COOKIE}={token}; HttpOnly{secure}; SameSite=Strict; Path=/; \
          Max-Age={COOKIE_MAX_AGE}"
     );
+
     let body = Json(serde_json::json!({ "device_id": device_id }));
 
     match HeaderValue::from_str(&cookie) {

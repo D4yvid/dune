@@ -58,6 +58,7 @@ fn stream_frame_roundtrip() {
         seq: 42,
         payload: b"abc".to_vec(),
     };
+
     let bytes = encode_stream(&frame);
 
     assert_eq!(bytes[..9], [0x02, 0, 0, 0, 7, 0, 0, 0, 42]);
@@ -216,6 +217,7 @@ fn encoding_an_envelope_reports_failure_instead_of_hiding_it() {
     let env: Envelope =
         serde_json::from_str(r#"{"v":1,"seq":3,"ts":1,"type":"resync","data":{"head_seq":7}}"#)
             .unwrap();
+
     let text = try_encode_envelope(&env).unwrap();
 
     assert_eq!(serde_json::from_str::<Envelope>(&text).unwrap(), env);

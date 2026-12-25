@@ -166,6 +166,7 @@ fn database_runs_in_wal_mode_with_reader_busy_timeout() {
     let mode: String = reader
         .pragma_query_value(None, "journal_mode", |row| row.get(0))
         .unwrap();
+
     let timeout: i64 = reader
         .pragma_query_value(None, "busy_timeout", |row| row.get(0))
         .unwrap();

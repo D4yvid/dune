@@ -54,6 +54,7 @@ async fn spawn(args: &[&str], env: &[(&str, &str)], log: Option<&std::path::Path
         {
             return dune;
         }
+
         tokio::time::sleep(Duration::from_millis(50)).await;
     }
 
@@ -172,6 +173,7 @@ async fn flags_win_over_the_environment() {
         .stderr(Stdio::null())
         .spawn()
         .unwrap();
+
     let _dune = Dune {
         child,
         port: port.parse().unwrap(),
@@ -230,6 +232,7 @@ async fn boot(env: &[(&str, &str)]) -> Booted {
         .to_str()
         .unwrap()
         .to_owned();
+
     let token = token_of(&cookie);
 
     Booted {

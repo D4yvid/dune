@@ -222,6 +222,7 @@ mod tests {
             burst: 100,
             per_sec: 1,
         };
+
         let buckets = KeyedBuckets::new(rate);
         let start = Instant::now();
 

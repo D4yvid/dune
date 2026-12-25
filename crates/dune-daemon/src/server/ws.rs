@@ -45,17 +45,20 @@ pub(crate) async fn upgrade(
     let Some(token) = token_from(&headers) else {
         return error_response(StatusCode::UNAUTHORIZED, ErrorCode::Unauthorized);
     };
+
     let token_hash = auth::hash_token(token);
 
     let device_id = match check_token(&state, ip, &token_hash).await {
         Ok(device_id) => device_id,
         Err(response) => return response,
     };
+
     let Some(slot) = state.slots.try_take() else {
         tracing::warn!(%ip, "websocket refused: every session slot is taken");
 
         return unavailable();
     };
+
     // `None` when the device is at its cap: the session closes with 1013.
     let registration = state
         .connections

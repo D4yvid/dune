@@ -103,6 +103,7 @@ mod tests {
             burst: 1,
             per_sec: 1,
         };
+
         let start = Instant::now();
         let mut limiter = CommandLimiter::new(rate, start);
 

@@ -39,11 +39,13 @@ impl FromRequestParts<SharedState> for ClientIp {
                 ErrorCode::Internal,
             ));
         };
+
         let forwarded = parts
             .headers
             .get_all("x-forwarded-for")
             .iter()
             .map(HeaderValue::as_bytes);
+
         let client = state.trusted_proxies.client_ip(peer.ip(), forwarded);
 
         Ok(ClientIp(limit_key(client, state.ipv6_prefix)))

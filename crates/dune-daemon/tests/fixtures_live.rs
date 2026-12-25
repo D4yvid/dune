@@ -13,9 +13,11 @@ async fn the_first_work_item_event_is_a_real_change() {
     let command = Command::WorkItemList {
         project_id: "club-device".into(),
     };
+
     let Reply::WorkItemList { items } = ws.request("w", command).await else {
         panic!("expected work_item.list");
     };
+
     let before = items.iter().find(|i| i.id == "wi-003").unwrap().state;
     let token = server.login("replay").await;
     // Resuming from 0 replays the script from its first event, however late
@@ -41,11 +43,13 @@ async fn script_posted_messages_are_served_by_thread_messages() {
             break message;
         }
     };
+
     let command = Command::ThreadMessages {
         thread_id,
         before: None,
         limit: 200,
     };
+
     let Reply::ThreadMessages { messages, .. } = ws.request("m", command).await else {
         panic!("expected thread.messages");
     };

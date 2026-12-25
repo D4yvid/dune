@@ -95,10 +95,12 @@ impl Fixtures {
             .chain(posted.iter())
             .filter(|m| m.thread_id == thread_id)
             .collect();
+
         let end = match before {
             None => thread.len(),
             Some(id) => thread.iter().position(|m| m.id == id).unwrap_or(0),
         };
+
         let wanted = usize::try_from(limit).unwrap_or(usize::MAX);
         let start = end.saturating_sub(wanted);
         let messages = thread

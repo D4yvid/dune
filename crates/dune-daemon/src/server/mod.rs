@@ -116,6 +116,7 @@ pub async fn start(
     let listener = TcpListener::bind(config.listen)
         .await
         .with_context(|| format!("cannot listen on {}", config.listen))?;
+
     let addr = listener.local_addr()?;
     let hub = state.hub.clone();
     let slots = state.slots.clone();
@@ -124,6 +125,7 @@ pub async fn start(
         .fixtures
         .clone()
         .map(|fixtures| AbortOnDrop(spawn_script(hub.clone(), fixtures, config.fixtures_tick)));
+
     let app = router(state).into_make_service_with_connect_info::<SocketAddr>();
     let stop = {
         let slots = slots.clone();
@@ -133,6 +135,7 @@ pub async fn start(
             slots.go_away();
         }
     };
+
     let serve = async move {
         let _script = script;
         let _going_away = GoAwayOnDrop(slots.clone());

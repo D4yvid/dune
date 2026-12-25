@@ -17,6 +17,7 @@ async fn login_with_correct_password_sets_device_cookie() {
         .to_str()
         .unwrap()
         .to_owned();
+
     let attributes: Vec<&str> = cookie.split("; ").collect();
 
     assert!(attributes[0].starts_with("dune_device="));
@@ -131,6 +132,7 @@ async fn concurrent_wrong_logins_cannot_exceed_the_limit() {
         .iter()
         .map(|response| response.status().as_u16())
         .collect();
+
     let unauthorized = statuses.iter().filter(|s| **s == 401).count();
     let limited = statuses.iter().filter(|s| **s == 429).count();
 

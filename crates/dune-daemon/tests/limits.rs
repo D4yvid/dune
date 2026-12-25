@@ -202,6 +202,7 @@ async fn logins_beyond_the_password_check_cap_are_429_retry_after_1() {
         login_failures: 100,
         ..Limits::default()
     };
+
     let server = start_with_limits(limits).await;
     let logins = (0..6).map(|i| {
         let server = &server;
@@ -212,6 +213,7 @@ async fn logins_beyond_the_password_check_cap_are_429_retry_after_1() {
                 .await
         }
     });
+
     let responses = futures_util::future::join_all(logins).await;
     let statuses: Vec<u16> = responses.iter().map(|r| r.status().as_u16()).collect();
 
@@ -237,6 +239,7 @@ async fn logins_without_an_owner_still_run_argon2_under_the_cap() {
         ..Setup::default()
     })
     .await;
+
     let logins = (0..6).map(|i| {
         let server = &server;
 
@@ -248,6 +251,7 @@ async fn logins_without_an_owner_still_run_argon2_under_the_cap() {
                 .as_u16()
         }
     });
+
     let statuses = futures_util::future::join_all(logins).await;
 
     // Each check holds the only slot for a whole Argon2 verification, so

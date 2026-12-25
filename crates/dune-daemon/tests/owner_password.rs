@@ -30,6 +30,7 @@ async fn start(data_dir: &std::path::Path, password: &str) -> Running {
         .local_addr()
         .unwrap()
         .port();
+
     let addr: SocketAddr = format!("127.0.0.1:{port}").parse().unwrap();
     let config = ServerConfig {
         listen: addr,
@@ -41,6 +42,7 @@ async fn start(data_dir: &std::path::Path, password: &str) -> Running {
         owner_password: Some(password.to_owned()),
         limits: dune_daemon::limits::Limits::default(),
     };
+
     let (stop, rx) = oneshot::channel::<()>();
     let task = tokio::spawn(server::run(config, async move {
         let _ = rx.await;
@@ -50,6 +52,7 @@ async fn start(data_dir: &std::path::Path, password: &str) -> Running {
         if tokio::net::TcpStream::connect(addr).await.is_ok() {
             break;
         }
+
         tokio::time::sleep(Duration::from_millis(50)).await;
     }
 

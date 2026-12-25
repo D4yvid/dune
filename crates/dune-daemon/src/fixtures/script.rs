@@ -97,6 +97,7 @@ fn message_events(fixtures: &Fixtures, n: u64) -> Vec<Event> {
 
         list.get(index).copied().unwrap_or("Mark")
     };
+
     let number = fixtures.next_message_number() + usize::try_from(round - 1).unwrap_or(0);
     let id = format!("msg-{number:03}");
     let text = pick(&REPLIES, 0);

@@ -169,12 +169,14 @@ impl TestServer {
             .to_str()
             .unwrap()
             .to_owned();
+
         let token = cookie
             .split(';')
             .next()
             .and_then(|pair| pair.strip_prefix("dune_device="))
             .unwrap()
             .to_owned();
+
         let body: serde_json::Value = response.json().await.unwrap();
 
         (body["device_id"].as_str().unwrap().to_owned(), token)

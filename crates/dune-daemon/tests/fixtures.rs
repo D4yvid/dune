@@ -25,6 +25,7 @@ async fn project_list_returns_the_three_v9_projects() {
     let Reply::ProjectList { projects } = ws.request("p", Command::ProjectList).await else {
         panic!("expected project.list");
     };
+
     let names: Vec<&str> = projects.iter().map(|p| p.name.as_str()).collect();
 
     assert_eq!(names, ["club-device", "dune", "infra"]);
@@ -36,6 +37,7 @@ async fn project_counters_are_derived_from_agents_and_the_inbox() {
     let Reply::ProjectList { projects } = ws.request("p", Command::ProjectList).await else {
         panic!("expected project.list");
     };
+
     let Reply::InboxList { items } = ws.request("i", Command::InboxList).await else {
         panic!("expected inbox.list");
     };
@@ -45,9 +47,11 @@ async fn project_counters_are_derived_from_agents_and_the_inbox() {
         let command = Command::TeamList {
             project_id: project.id.clone(),
         };
+
         let Reply::TeamList { agents, .. } = ws.request("t", command).await else {
             panic!("expected team.list");
         };
+
         let working = agents
             .iter()
             .filter(|a| a.status == AgentStatus::Working)
@@ -76,9 +80,11 @@ async fn team_list_groups_agents_by_team_with_leads() {
     let command = Command::TeamList {
         project_id: "club-device".into(),
     };
+
     let Reply::TeamList { teams, agents } = ws.request("t", command).await else {
         panic!("expected team.list");
     };
+
     let development = teams.iter().find(|t| t.name == "Development").unwrap();
 
     assert_eq!(development.lead, "Mark");
@@ -108,9 +114,11 @@ async fn thread_messages_include_mentions_and_an_approval_part() {
         before: None,
         limit: 50,
     };
+
     let Reply::ThreadMessages { messages, has_more } = ws.request("m", command).await else {
         panic!("expected thread.messages");
     };
+
     let parts: Vec<&MessagePart> = messages.iter().flat_map(|m| &m.parts).collect();
 
     assert!(!has_more);
@@ -136,9 +144,11 @@ async fn thread_messages_page_backwards_with_before_and_limit() {
         before,
         limit,
     };
+
     let Reply::ThreadMessages { messages: all, .. } = ws.request("a", page(None, 100)).await else {
         panic!("expected thread.messages");
     };
+
     let Reply::ThreadMessages { messages, has_more } = ws.request("b", page(None, 3)).await else {
         panic!("expected thread.messages");
     };
@@ -165,6 +175,7 @@ async fn inbox_items_point_to_a_thread_and_message() {
     let Reply::InboxList { items } = ws.request("i", Command::InboxList).await else {
         panic!("expected inbox.list");
     };
+
     let mut thread_ids = HashSet::new();
 
     for project in ["club-device", "dune", "infra"] {
@@ -184,6 +195,7 @@ async fn inbox_items_point_to_a_thread_and_message() {
             before: None,
             limit: 100,
         };
+
         let Reply::ThreadMessages { messages, .. } = ws.request("m", command).await else {
             panic!("expected thread.messages");
         };
@@ -198,6 +210,7 @@ async fn machine_and_work_item_lists_match_the_scenario() {
     let Reply::MachineList { machines } = ws.request("m", Command::MachineList).await else {
         panic!("expected machine.list");
     };
+
     let names: Vec<&str> = machines.iter().map(|m| m.name.as_str()).collect();
 
     assert_eq!(names, ["build-box", "devbox", "mac", "prod"]);
@@ -206,9 +219,11 @@ async fn machine_and_work_item_lists_match_the_scenario() {
     let command = Command::WorkItemList {
         project_id: "club-device".into(),
     };
+
     let Reply::WorkItemList { items } = ws.request("w", command).await else {
         panic!("expected work_item.list");
     };
+
     let states: HashSet<_> = items.iter().map(|i| format!("{:?}", i.state)).collect();
 
     assert_eq!(states.len(), 6);

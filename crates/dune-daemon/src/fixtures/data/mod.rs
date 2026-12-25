@@ -62,6 +62,7 @@ fn projects(teams: &[Team], agents: &[Agent], inbox: &[InboxItem]) -> Vec<Projec
             })
             .count()
     };
+
     let project = |id: &str| Project {
         id: text(id),
         name: text(id),

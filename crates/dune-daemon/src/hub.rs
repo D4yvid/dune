@@ -170,9 +170,11 @@ fn replay_after(ring: &VecDeque<Envelope>, seq: u64, head: u64) -> Backlog {
     if seq > head {
         return Backlog::Resync { head_seq: head };
     }
+
     if seq == head {
         return Backlog::Replay(Vec::new());
     }
+
     // `seq < head` means the ring is not empty.
     let oldest = ring.front().map_or(head.saturating_add(1), |e| e.seq);
 

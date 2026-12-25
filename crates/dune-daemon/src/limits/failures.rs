@@ -88,6 +88,7 @@ impl FailureLimiter {
             failures: 0,
             in_flight: 0,
         };
+
         let window = windows
             .entry(ip, now, fresh, |w| w.is_idle(now))
             .ok_or(ROOM_EVERY)?;
