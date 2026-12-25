@@ -22,6 +22,7 @@ use tokio_tungstenite::tungstenite::client::IntoClientRequest;
 use tokio_tungstenite::tungstenite::http::{HeaderValue, Request};
 
 pub mod fixtures;
+pub mod intruder;
 pub mod projects_env;
 mod rejects;
 pub mod restart_env;

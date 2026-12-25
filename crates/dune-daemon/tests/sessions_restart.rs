@@ -11,6 +11,7 @@ use dune_proto::model::channel::ToolStatus;
 use dune_proto::model::session::SessionState;
 use dune_proto::model::transcript::SessionItem;
 use dune_proto::{Command, Reply};
+use support::intruder::intrude;
 use support::restart_env::*;
 use support::sessions_doubles::{END_TURN, Slow, shell_profile};
 use support::sessions_env::*;

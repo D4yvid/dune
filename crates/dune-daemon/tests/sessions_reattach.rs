@@ -13,6 +13,7 @@ use dune_daemon::agents::{SessionTimings, Spawner};
 use dune_proto::Reply;
 use dune_proto::model::session::SessionState;
 use dune_proto::model::transcript::SessionItem;
+use support::intruder::intrude;
 use support::restart_env::*;
 use support::sessions_doubles::{Slow, Stub, deaf_holder, shell_profile};
 use support::sessions_env::*;
@@ -262,4 +263,12 @@ async fn a_turn_whose_holder_is_given_up_on_ends_cancelled() {
         "{items:?}"
     );
     assert!(matches!(error, SessionItem::Error { .. }), "{items:?}");
+}
+
+#[tokio::test]
+#[should_panic(expected = "the intruder could not reach the holder")]
+async fn an_intruder_that_cannot_reach_the_holder_fails_the_test() {
+    let dir = tempfile::tempdir().unwrap();
+
+    intrude(&dir.path().join("hold.sock")).await;
 }
