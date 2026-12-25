@@ -1,6 +1,7 @@
 <script lang="ts">
 import { workspace } from '../adapters/index.ts';
 import PanelSection from '../components/PanelSection.svelte';
+import DocActions from './DocActions.svelte';
 import { agentById } from '../home/agents.ts';
 import { teamTone } from './team-tone.ts';
 
@@ -30,6 +31,8 @@ const data = $derived.by(() => {
   };
 });
 
+const doc = $derived(workspace.docs(projectId).find((d) => d.id === docId));
+
 const when = (at: number) =>
   new Date(at).toLocaleString([], {
     day: '2-digit',
@@ -40,6 +43,7 @@ const when = (at: number) =>
 </script>
 
 <div class="info">
+  {#if doc}<DocActions {projectId} {doc} />{/if}
   <PanelSection title="History">
   <ol class="timeline tl">
     {#each data.history as commit, i (commit.sha)}

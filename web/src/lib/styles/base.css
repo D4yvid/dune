@@ -81,9 +81,47 @@ html[data-focus-ring] :focus-visible {
   outline-offset: -2px;
 }
 
-* {
-  scrollbar-color: var(--bg3) var(--bg-dim);
-  scrollbar-width: thin;
+/*
+ * Pixel scrollbars: a square track, a square thumb inset by 2px with a
+ * 2px bevel, no rounding and no fades. Firefox has no scrollbar parts, so
+ * it only gets the colours.
+ */
+::-webkit-scrollbar {
+  width: 12px;
+  height: 12px;
+}
+
+::-webkit-scrollbar-track,
+::-webkit-scrollbar-corner {
+  background: var(--bg-dim);
+}
+
+::-webkit-scrollbar-thumb {
+  border: 2px solid var(--bg-dim);
+  border-radius: 0;
+  background: var(--bg3);
+  box-shadow:
+    inset 2px 2px 0 var(--grey-dim),
+    inset -2px -2px 0 var(--bg1);
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: var(--grey-dim);
+  box-shadow:
+    inset 2px 2px 0 var(--grey),
+    inset -2px -2px 0 var(--bg3);
+}
+
+::-webkit-scrollbar-thumb:active {
+  background: var(--purple);
+  box-shadow: none;
+}
+
+@supports not selector(::-webkit-scrollbar) {
+  * {
+    scrollbar-color: var(--bg3) var(--bg-dim);
+    scrollbar-width: thin;
+  }
 }
 
 /* Team hues: `data-hue` sets --hue for the element to paint with. */
@@ -301,4 +339,65 @@ textarea.grow::placeholder {
 .composer-button:disabled {
   color: var(--grey-dim);
   cursor: default;
+}
+
+/* Two or three pressed-or-not buttons side by side: Preview | Code, Diff | Contents. */
+.segmented {
+  display: flex;
+}
+
+.segmented button {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--icon-gap);
+  min-height: var(--field-height);
+  padding: 0 var(--space-5);
+  border: 1px solid var(--bg3);
+  background: var(--bg-dim);
+  color: var(--grey);
+  font: inherit;
+  cursor: pointer;
+}
+
+.segmented button[aria-pressed="true"] {
+  border-color: var(--purple);
+  background: var(--bg-purple);
+  color: var(--fg-bright);
+}
+
+/* A bordered link that does one thing: Go to code. */
+.action-button {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--icon-gap);
+  height: var(--field-height);
+  padding: 0 var(--space-5);
+  border: 1px solid var(--bg3);
+  background: var(--bg0);
+  color: var(--fg);
+  text-decoration: none;
+}
+
+.action-button:hover {
+  border-color: var(--purple);
+  background: var(--bg-purple);
+  color: var(--fg-bright);
+}
+
+/* xterm.js draws its own scrollbar: square, in the same colours. */
+.xterm .xterm-scrollable-element > .scrollbar > .slider {
+  border-radius: 0;
+  background: var(--bg3) !important;
+}
+
+/* A small bordered tag: a trigger, a guard, a link to another machine. */
+.chip {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  padding: 0 var(--space-3);
+  border: 1px solid var(--bg3);
+  background: var(--bg-dim);
+  color: var(--fg);
+  text-decoration: none;
 }

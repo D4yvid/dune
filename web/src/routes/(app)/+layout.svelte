@@ -89,13 +89,6 @@ const projectId = $derived.by(() => {
 /** The right column follows the page: people in chats, files in source, and so on. */
 const rightPanel = $derived.by(() => {
   const panel = asideFor(page.route.id, page.params);
-  const doc =
-    panel === 'doc-info' && projectId
-      ? workspace.docs(projectId).find((d) => d.id === page.params.doc)
-      : null;
-
-  // The log book is a timeline of its own: no document column beside it.
-  if (doc?.kind === 'logbook') return null;
 
   // The machine list has no side column; an open machine (`?m=`) does.
   return panel === 'machine' && !page.url.searchParams.get('m') ? null : panel;

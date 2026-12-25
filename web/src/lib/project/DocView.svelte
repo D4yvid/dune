@@ -8,6 +8,8 @@ import NotFound from '../shell/NotFound.svelte';
 import { lineDiff } from '../diff/line-diff.ts';
 import LogbookFilters from './LogbookFilters.svelte';
 import LogbookView from './LogbookView.svelte';
+import MachineDocView from './MachineDocView.svelte';
+import CodeView from './source/CodeView.svelte';
 import type { LogFilter } from './logbook.ts';
 import { liveWorkspace } from './live.svelte.ts';
 import { renderMarkdown } from './markdown.ts';
@@ -38,6 +40,13 @@ const revision = $derived.by(() => {
     : null;
 });
 let mode = $state<'diff' | 'contents'>('diff');
+/** Preview renders the doc; Code shows its markdown as written. */
+let view = $state<'preview' | 'code'>('preview');
+const machine = $derived(
+  doc?.kind === 'machine'
+    ? workspace.stateMachines(projectId).find((m) => m.docId === doc.id)
+    : undefined,
+);
 let filter = $state<LogFilter>({ query: '', day: '', agent: '', kind: '' });
 const SIGNS = { added: '+', removed: '−', same: ' ' } as const;
 const html = $derived(doc ? renderMarkdown(revision?.commit.markdown ?? doc.markdown) : '');
@@ -58,8 +67,13 @@ const approval = $derived.by(() => {
 {#if doc}
   <PaneHeader icon={doc.icon} title={doc.title} meta={revision ? `revision ${revision.commit.sha}` : undefined}>
     {#snippet trailing()}
-      {#if doc.kind === 'logbook' && !revision}<LogbookFilters {projectId} markdown={doc.markdown} bind:filter />{/if}
-      {#if doc.kind === 'machine'}<a class="diagram" href="/p/{projectId}/t/state-machines?m={doc.id.replace(/^machine-/, '')}"><Icon name="algorithm" /> Open the diagram</a>{/if}
+      {#if doc.kind === 'logbook' && !revision && view === 'preview'}<LogbookFilters {projectId} markdown={doc.markdown} bind:filter />{/if}
+      {#if !revision}
+        <span class="segmented" role="group" aria-label="Show the doc as">
+          <button type="button" aria-pressed={view === 'preview'} onclick={() => (view = 'preview')}><Icon name="eye" /> Preview</button>
+          <button type="button" aria-pressed={view === 'code'} onclick={() => (view = 'code')}><Icon name="code" /> Code</button>
+        </span>
+      {/if}
     {/snippet}
   </PaneHeader>
   {#if revision}
@@ -68,13 +82,16 @@ const approval = $derived.by(() => {
         <code>{revision.commit.sha}</code> · {revision.commit.agent} · {when(revision.commit.at)}
         <span class="message">{revision.commit.message}</span>
       </span>
-      <span class="modes" role="group" aria-label="Show">
+      <span class="segmented" role="group" aria-label="Show">
         <button type="button" aria-pressed={mode === 'diff'} onclick={() => (mode = 'diff')}>Diff</button>
         <button type="button" aria-pressed={mode === 'contents'} onclick={() => (mode = 'contents')}>Contents</button>
       </span>
       <a class="latest" href="/p/{projectId}/d/{docId}">Back to latest</a>
     </div>
   {/if}
+  {#if view === 'code' && !revision}
+    <CodeView text={doc.markdown} path="{doc.id}.md" />
+  {:else}
   <div class="body">
     {#if revision && mode === 'diff'}
       <pre class="diff">{#each revision.diff as line, i (i)}<span class="row" data-kind={line.kind}
@@ -83,11 +100,14 @@ const approval = $derived.by(() => {
 </span>{/each}</pre>
     {:else if doc.kind === 'logbook' && !revision}
       <LogbookView {projectId} markdown={doc.markdown} {filter} />
+    {:else if machine && !revision}
+      <MachineDocView {projectId} {machine} />
     {:else}
       <!-- Sanitized by renderMarkdown (DOMPurify): the only {@html} in the app. -->
       <article class="markdown">{@html html}</article>
     {/if}
   </div>
+  {/if}
   {#if approval && !revision}
     <div class="bar" data-state={approval}>
       {#if approval === 'pending'}
@@ -107,18 +127,6 @@ const approval = $derived.by(() => {
 {/if}
 
 <style>
-  .diagram {
-    display: inline-flex;
-    align-items: center;
-    gap: var(--icon-gap);
-    color: var(--grey);
-    text-decoration: none;
-  }
-
-  .diagram:hover {
-    color: var(--fg-bright);
-  }
-
   .body {
     flex: 1;
     min-height: 0;
@@ -154,26 +162,6 @@ const approval = $derived.by(() => {
   .message {
     display: block;
     color: var(--grey);
-  }
-
-  .modes {
-    display: flex;
-  }
-
-  .modes button {
-    min-height: 32px;
-    padding: 0 var(--space-5);
-    border: 1px solid var(--bg3);
-    background: var(--bg-dim);
-    color: var(--grey);
-    font: inherit;
-    cursor: pointer;
-  }
-
-  .modes button[aria-pressed='true'] {
-    border-color: var(--purple);
-    background: var(--bg-purple);
-    color: var(--fg-bright);
   }
 
   .latest {
