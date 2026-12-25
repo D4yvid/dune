@@ -1,37 +1,45 @@
 <script lang="ts">
+import { page } from '$app/state';
 import type { StateMachine } from '../adapters/state-machines.ts';
 import EntitySelect from '../components/EntitySelect.svelte';
+import Icon from '../components/Icon.svelte';
 import PaneHeader from '../components/PaneHeader.svelte';
+import MachineList from './MachineList.svelte';
 import { machineParams, setMachineParams } from './machine-url.ts';
 import { ROLE_LABEL, type StateRole } from './machine-tone.ts';
 import StateMachineFlow from './StateMachineFlow.svelte';
 
-/** One machine at a time, drawn large; the side column holds its definition. */
+/** Every machine as a list; `?m=` opens one, drawn large, with its doc in the side column. */
 let { machines }: { machines: StateMachine[] } = $props();
 
 const params = $derived(machineParams());
-const machine = $derived(machines.find((m) => m.id === params.machine) ?? machines[0]);
+const machine = $derived(machines.find((m) => m.id === params.machine));
 const options = $derived(
   machines.map((m) => ({
     value: m.id,
-    title: `${m.owner}.${m.field}`,
+    title: m.name,
     subtitle: `${m.typeName} · ${m.states.length} states`,
     icon: 'algorithm' as const,
   })),
 );
 const ROLES: StateRole[] = ['initial', 'state', 'done', 'failed'];
+const listHref = $derived(page.url.pathname);
+const machineHref = (m: StateMachine) => `${page.url.pathname}?m=${encodeURIComponent(m.id)}`;
 </script>
 
 {#if machine}
-  <PaneHeader icon="algorithm" title="{machine.owner}.{machine.field}" meta="{machine.typeName} · {machine.file}:{machine.line}">
+  <PaneHeader icon="algorithm" title={machine.name} meta="{machine.typeName} · {machine.file}:{machine.line}">
     {#snippet trailing()}
-      <EntitySelect
-        label="State machine"
-        hideLabel
-        {options}
-        value={machine.id}
-        onchange={(id) => setMachineParams({ machine: id, state: '' })}
-      />
+      <span class="tools">
+        <a class="back" href={listHref}><Icon name="chevron-left" /> All machines</a>
+        <EntitySelect
+          label="State machine"
+          hideLabel
+          {options}
+          value={machine.id}
+          onchange={(id) => setMachineParams({ machine: id, state: '' })}
+        />
+      </span>
     {/snippet}
   </PaneHeader>
   <div class="canvas">
@@ -46,11 +54,29 @@ const ROLES: StateRole[] = ['initial', 'state', 'done', 'failed'];
     </ul>
   </div>
 {:else}
-  <PaneHeader icon="algorithm" title="State machines" />
-  <p class="empty">No state machines found in the code yet.</p>
+  <MachineList {machines} href={machineHref} />
 {/if}
 
 <style>
+  .tools {
+    display: flex;
+    align-items: center;
+    gap: var(--space-6);
+  }
+
+  .back {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--space-2);
+    color: var(--grey);
+    text-decoration: none;
+    white-space: nowrap;
+  }
+
+  .back:hover {
+    color: var(--fg-bright);
+  }
+
   .canvas {
     position: relative;
     flex: 1;
@@ -81,14 +107,5 @@ const ROLES: StateRole[] = ['initial', 'state', 'done', 'failed'];
     width: 10px;
     height: 10px;
     border: 2px solid var(--tone);
-  }
-
-
-
-
-
-  .empty {
-    padding: var(--space-6) var(--space-7);
-    color: var(--grey-dim);
   }
 </style>

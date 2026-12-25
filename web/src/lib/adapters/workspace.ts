@@ -11,7 +11,8 @@ import type { LocalStore } from './local-store.ts';
 import type { StateMachine } from './state-machines.ts';
 import { clubAgents, clubMessages, clubTeams, clubThreads } from './workspace-seed.ts';
 import { chatMessages, chatThreads } from './workspace-seed-chat.ts';
-import { clubStateMachines } from './state-machines-seed.ts';
+import { parseMachines } from './machine-format.ts';
+import { clubMachineDocs } from './state-machines-seed.ts';
 import { clubFiles, clubWorktrees } from './workspace-seed-code.ts';
 import { docHistory, withSnapshots } from './workspace-seed-history.ts';
 import {
@@ -44,7 +45,7 @@ export type DocEntry = {
   /** The folder the agent filed it in, as a path ('specs/auth'); null for a loose doc. */
   folder: string | null;
   /** A doc with a fixed format and its own view: the log book is a timeline. */
-  kind?: 'logbook';
+  kind?: 'logbook' | 'machine';
 };
 /** An agent engine's subscription use: the rolling 5-hour window and the week. */
 export type AgentLimit = {
@@ -238,7 +239,13 @@ export function localWorkspace(
       return withSnapshots(docHistory[docId] ?? [], doc?.markdown ?? '');
     },
     worktrees: (projectId) => clubWorktrees.filter((w) => w.projectId === projectId),
-    stateMachines: (projectId) => clubStateMachines.filter((m) => m.projectId === projectId),
+    stateMachines: (projectId) =>
+      parseMachines(
+        byProject(clubMachineDocs, projectId).map((d) => ({
+          markdown: d.markdown,
+          meta: { id: d.id.replace(/^machine-/, ''), projectId, docId: d.id },
+        })),
+      ),
     viewOptions(viewId) {
       const changed = changes().viewOptions[viewId] ?? {};
       const view = clubViews.find((v) => v.id === viewId);
@@ -256,7 +263,7 @@ export function localWorkspace(
       const view = { ...current.viewOptions[viewId], [optionId]: value };
       save({ ...current, viewOptions: { ...current.viewOptions, [viewId]: view } });
     },
-    docs: (projectId) => byProject(clubDocs, projectId),
+    docs: (projectId) => byProject([...clubDocs, ...clubMachineDocs], projectId),
     views: (projectId) => byProject(clubViews, projectId),
     skills: (projectId) => (projectId === 'club-device' ? clubSkills : []),
     symbols: (projectId) => (projectId === 'club-device' ? clubSymbols : []),

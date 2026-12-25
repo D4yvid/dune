@@ -59,6 +59,7 @@ const approval = $derived.by(() => {
   <PaneHeader icon={doc.icon} title={doc.title} meta={revision ? `revision ${revision.commit.sha}` : undefined}>
     {#snippet trailing()}
       {#if doc.kind === 'logbook' && !revision}<LogbookFilters {projectId} markdown={doc.markdown} bind:filter />{/if}
+      {#if doc.kind === 'machine'}<a class="diagram" href="/p/{projectId}/t/state-machines?m={doc.id.replace(/^machine-/, '')}"><Icon name="algorithm" /> Open the diagram</a>{/if}
     {/snippet}
   </PaneHeader>
   {#if revision}
@@ -106,6 +107,18 @@ const approval = $derived.by(() => {
 {/if}
 
 <style>
+  .diagram {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--icon-gap);
+    color: var(--grey);
+    text-decoration: none;
+  }
+
+  .diagram:hover {
+    color: var(--fg-bright);
+  }
+
   .body {
     flex: 1;
     min-height: 0;

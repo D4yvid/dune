@@ -95,7 +95,10 @@ const rightPanel = $derived.by(() => {
       : null;
 
   // The log book is a timeline of its own: no document column beside it.
-  return doc?.kind === 'logbook' ? null : panel;
+  if (doc?.kind === 'logbook') return null;
+
+  // The machine list has no side column; an open machine (`?m=`) does.
+  return panel === 'machine' && !page.url.searchParams.get('m') ? null : panel;
 });
 </script>
 

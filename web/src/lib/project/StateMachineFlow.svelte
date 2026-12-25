@@ -9,7 +9,7 @@ import {
   type Node,
   SvelteFlow,
 } from '@xyflow/svelte';
-import { type StateMachine, transitionsOf } from '../adapters/state-machines.ts';
+import { describeTransition, movesOf, type StateMachine } from '../adapters/state-machines.ts';
 import { layoutMachine } from './machine-layout.ts';
 import { stateRole } from './machine-tone.ts';
 import StateNode from './StateNode.svelte';
@@ -25,19 +25,24 @@ let nodes = $derived<Node[]>(
     id: p.name,
     type: 'state',
     position: { x: p.x, y: p.y },
-    data: { name: p.name, role: stateRole(machine, p.name), lit: p.name === selected },
+    data: {
+      name: p.name,
+      role: stateRole(machine, p.name),
+      lit: p.name === selected,
+      runs: machine.states.find((s) => s.name === p.name)?.runs ?? null,
+    },
   })),
 );
 let edges = $derived<Edge[]>(
-  transitionsOf(machine).map((t) => {
+  movesOf(machine).map((t, i) => {
     const touched = t.from === selected || t.to === selected;
 
     return {
-      id: `${t.from}->${t.to}`,
+      id: `${i}:${t.from}->${t.to}`,
       source: t.from,
       target: t.to,
       type: 'smoothstep',
-      label: t.on,
+      label: describeTransition(t.transition) || undefined,
       class: selected ? (touched ? 'lit' : 'dim') : '',
       markerEnd: { type: MarkerType.ArrowClosed, width: 14, height: 14 },
       pathOptions: { borderRadius: 0 },

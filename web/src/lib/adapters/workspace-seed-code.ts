@@ -16,7 +16,7 @@ export const clubFiles: FileNode[] = [
   dir('app', [
     dir('app/src', [
       dir('app/src/main', [
-        dir(`${D}/chat`, kids(`${D}/chat`, ['WhatsappMessage.kt'])),
+        dir(`${D}/chat`, kids(`${D}/chat`, ['Outbox.kt', 'WhatsappMessage.kt'])),
         dir(`${D}/device`, [
           dir(
             `${D}/device/login`,

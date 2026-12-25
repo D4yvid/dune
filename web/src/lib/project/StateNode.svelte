@@ -3,7 +3,10 @@ import { Handle, type NodeProps, Position } from '@xyflow/svelte';
 import { ROLE_LABEL, type StateRole } from './machine-tone.ts';
 
 /** A state in the flow: a square box, its role in the rim and a tag under the name. */
-let { data, selected }: NodeProps & { data: { name: string; role: StateRole; lit: boolean } } =
+let {
+  data,
+  selected,
+}: NodeProps & { data: { name: string; role: StateRole; lit: boolean; runs: string | null } } =
   $props();
 </script>
 
@@ -11,6 +14,7 @@ let { data, selected }: NodeProps & { data: { name: string; role: StateRole; lit
   <Handle type="target" position={Position.Left} />
   <span class="name">{data.name}</span>
   <span class="role">{ROLE_LABEL[data.role]}</span>
+  {#if data.runs}<span class="runs">runs {data.runs}</span>{/if}
   <Handle type="source" position={Position.Right} />
 </div>
 
@@ -44,6 +48,14 @@ let { data, selected }: NodeProps & { data: { name: string; role: StateRole; lit
 
   .role {
     color: var(--tone);
+  }
+
+  /* A state that runs a whole machine of its own while it lasts. */
+  .runs {
+    margin-top: var(--space-2);
+    padding-top: var(--space-2);
+    border-top: 1px solid var(--bg3);
+    color: var(--blue);
   }
 
   /* Handles only anchor the edges; nobody drags new ones here. */

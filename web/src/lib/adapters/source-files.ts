@@ -1,7 +1,8 @@
 import { adbSources } from './source-seed-adb.ts';
 import { appSources } from './source-seed-app.ts';
 import { miscSources } from './source-seed-misc.ts';
-import { clubStateMachines } from './state-machines-seed.ts';
+import { parseMachine } from './machine-format.ts';
+import { clubMachineDocs } from './state-machines-seed.ts';
 
 /** Reads a project's files. Local until the daemon serves the checkout. */
 export type SourceFilesAdapter = {
@@ -9,11 +10,18 @@ export type SourceFilesAdapter = {
   read(projectId: string, path: string): string | undefined;
 };
 
+/** Each machine's state type as the code declares it, at the line its doc points to. */
 const declared = Object.fromEntries(
-  clubStateMachines.map((m) => [
-    m.file,
-    `// ${m.owner}: its states, in dune's state syntax\n\n${m.definition}\n`,
-  ]),
+  clubMachineDocs.map((d) => {
+    const m = parseMachine(d.markdown, { id: d.id, projectId: d.projectId, docId: d.id });
+    const pkg = m.file.split('/java/')[1]?.split('/').slice(0, -1).join('.') ?? 'club';
+    const names = m.states.map((st) => `    ${st.name.toUpperCase()},`);
+
+    return [
+      m.file,
+      [`package ${pkg}`, '', `enum class ${m.typeName} {`, ...names, '}', ''].join('\n'),
+    ];
+  }),
 );
 
 export const clubSources: Record<string, string> = {
