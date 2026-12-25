@@ -14,27 +14,65 @@ const CLAUDE: &str = "claude-code";
 const CODEX: &str = "codex";
 const ACP: &str = "acp-command";
 
-/// The argv a holder runs for `profile`: `dune acp claude|codex`, or the stored command.
-pub fn engine_argv(profile: &ProfileRow) -> Vec<String> {
-    let dune = |engine: &str| ["dune", "acp", engine].map(str::to_owned).to_vec();
+/// A stored profile that cannot be used: its engine or command is not what `add` writes.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CorruptProfile {
+    name: String,
+    why: String,
+}
 
-    match profile.engine.as_str() {
-        CLAUDE => dune("claude"),
-        CODEX => dune("codex"),
-        _ => profile
-            .command
-            .as_deref()
-            .and_then(|json| serde_json::from_str(json).ok())
-            .unwrap_or_default(),
+impl std::fmt::Display for CorruptProfile {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "engine profile {} is corrupt: {}", self.name, self.why)
     }
 }
 
-/// The launcher's engine kind, which picks the account variable.
-pub fn engine_kind(profile: &ProfileRow) -> LaunchKind {
+impl std::error::Error for CorruptProfile {}
+
+fn corrupt(profile: &ProfileRow, why: String) -> CorruptProfile {
+    CorruptProfile {
+        name: profile.name.clone(),
+        why,
+    }
+}
+
+/// The argv a holder runs for `profile`: `dune acp claude|codex`, or the stored command.
+/// An unknown stored engine, or an `acp-command` whose command is missing, malformed or empty,
+/// is a `CorruptProfile`.
+pub fn engine_argv(profile: &ProfileRow) -> Result<Vec<String>, CorruptProfile> {
+    let dune = |engine: &str| ["dune", "acp", engine].map(str::to_owned).to_vec();
+
     match profile.engine.as_str() {
-        CLAUDE => LaunchKind::Claude,
-        CODEX => LaunchKind::Codex,
-        _ => LaunchKind::Acp,
+        CLAUDE => Ok(dune("claude")),
+        CODEX => Ok(dune("codex")),
+        ACP => stored_command(profile),
+        other => Err(corrupt(profile, format!("unknown engine {other:?}"))),
+    }
+}
+
+fn stored_command(profile: &ProfileRow) -> Result<Vec<String>, CorruptProfile> {
+    let json = profile
+        .command
+        .as_deref()
+        .ok_or_else(|| corrupt(profile, "no command".to_owned()))?;
+    let argv: Vec<String> = serde_json::from_str(json)
+        .map_err(|error| corrupt(profile, format!("malformed command: {error}")))?;
+
+    if argv.first().is_none_or(String::is_empty) {
+        return Err(corrupt(profile, "empty command".to_owned()));
+    }
+
+    Ok(argv)
+}
+
+/// The launcher's engine kind, which picks the account variable. An unknown stored engine is a
+/// `CorruptProfile`.
+pub fn engine_kind(profile: &ProfileRow) -> Result<LaunchKind, CorruptProfile> {
+    match profile.engine.as_str() {
+        CLAUDE => Ok(LaunchKind::Claude),
+        CODEX => Ok(LaunchKind::Codex),
+        ACP => Ok(LaunchKind::Acp),
+        other => Err(corrupt(profile, format!("unknown engine {other:?}"))),
     }
 }
 
@@ -48,7 +86,12 @@ pub(crate) async fn handle(state: &SharedState, command: Command) -> Result<Repl
             model,
             command,
         } => add(state, name, engine, account, model, command).await,
-        _ => list(state).await,
+        Command::EngineProfileList => list(state).await,
+        other => {
+            tracing::error!(?other, "a non-profile command reached the profile handler");
+
+            Err(Failure::internal(&"misrouted command"))
+        }
     }
 }
 
@@ -62,7 +105,13 @@ async fn add(
 ) -> Result<Reply, Failure> {
     let engine = engine_name(engine)?;
 
-    check(&name, &account, engine, command.as_deref())?;
+    check(
+        &name,
+        &account,
+        engine,
+        model.as_deref(),
+        command.as_deref(),
+    )?;
 
     let row = ProfileRow {
         id: new_id().map_err(|error| Failure::internal(&error))?,
@@ -76,6 +125,7 @@ async fn add(
             .map_err(|error| Failure::internal(&error))?,
         created_at: now_ms(),
     };
+
     let stored = row.clone();
     let inserted = state
         .store
@@ -113,40 +163,68 @@ fn engine_name(engine: EngineKind) -> Result<&'static str, Failure> {
     }
 }
 
+const MAX_MODEL: usize = 128;
+const MAX_ARGS: usize = 64;
+const MAX_ARG: usize = 4096;
+
 fn check(
     name: &str,
     account: &str,
     engine: &str,
+    model: Option<&str>,
     command: Option<&[String]>,
 ) -> Result<(), Failure> {
     dune_launcher::policy::check_name("profile", name).map_err(|error| bad(&error.0))?;
     dune_launcher::policy::check_name("account", account).map_err(|error| bad(&error.0))?;
 
-    let runnable = command.is_some_and(|argv| argv.first().is_some_and(|first| !first.is_empty()));
-
-    match (engine == ACP, command.is_some()) {
-        (true, _) if !runnable => Err(bad("an acp-command profile needs a non-empty command")),
-        (false, true) => Err(bad("only an acp-command profile takes a command")),
-        _ => Ok(()),
+    if model.is_some_and(|model| model.len() > MAX_MODEL) {
+        return Err(bad("the model is longer than 128 bytes"));
     }
+
+    match (engine == ACP, command) {
+        (true, None) => Err(bad("an acp-command profile needs a non-empty command")),
+        (true, Some(argv)) => check_command(argv),
+        (false, Some(_)) => Err(bad("only an acp-command profile takes a command")),
+        (false, None) => Ok(()),
+    }
+}
+
+fn check_command(argv: &[String]) -> Result<(), Failure> {
+    if argv.first().is_none_or(String::is_empty) {
+        return Err(bad("an acp-command profile needs a non-empty command"));
+    }
+
+    if argv.len() > MAX_ARGS {
+        return Err(bad("the command has more than 64 elements"));
+    }
+
+    if argv.iter().any(|arg| arg.len() > MAX_ARG) {
+        return Err(bad("a command element is longer than 4096 bytes"));
+    }
+
+    if argv.iter().any(|arg| arg.contains('\0')) {
+        return Err(bad("a command element contains a NUL byte"));
+    }
+
+    Ok(())
 }
 
 fn bad(message: &str) -> Failure {
     Failure::new(ErrorCode::BadRequest, message)
 }
 
+/// A stored row as the wire profile; a corrupt row is an internal failure, logged with its reason.
 fn wire(row: ProfileRow) -> Result<EngineProfile, Failure> {
-    let engine = match row.engine.as_str() {
-        CLAUDE => EngineKind::ClaudeCode,
-        CODEX => EngineKind::Codex,
-        _ => EngineKind::AcpCommand,
+    let corrupt_row = |error: CorruptProfile| Failure::internal(&error);
+    let engine = match engine_kind(&row).map_err(corrupt_row)? {
+        LaunchKind::Claude => EngineKind::ClaudeCode,
+        LaunchKind::Codex => EngineKind::Codex,
+        LaunchKind::Acp => EngineKind::AcpCommand,
     };
-    let command = row
-        .command
-        .as_deref()
-        .map(serde_json::from_str)
-        .transpose()
-        .map_err(|error| Failure::internal(&error))?;
+    let command = match engine {
+        EngineKind::AcpCommand => Some(engine_argv(&row).map_err(corrupt_row)?),
+        _ => None,
+    };
 
     Ok(EngineProfile {
         id: row.id,

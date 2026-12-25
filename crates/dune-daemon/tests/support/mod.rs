@@ -49,6 +49,8 @@ pub struct Setup {
     pub fixtures_tick: Option<Duration>,
     /// How agents start; `None` runs without agents.
     pub spawner: Option<Arc<dyn Spawner>>,
+    /// Engine profile rows written to the store before the server starts.
+    pub profiles: Vec<dune_store::profiles::ProfileRow>,
 }
 
 impl Default for Setup {
@@ -59,6 +61,7 @@ impl Default for Setup {
             limits: Limits::default(),
             fixtures_tick: None,
             spawner: None,
+            profiles: Vec::new(),
         }
     }
 }
@@ -99,6 +102,13 @@ pub async fn start_with(setup: Setup) -> TestServer {
 
         store
             .write(move |tx| owner::set_password_hash(tx, &hash, 1))
+            .await
+            .unwrap();
+    }
+
+    for profile in setup.profiles {
+        store
+            .write(move |tx| dune_store::profiles::insert_profile(tx, &profile))
             .await
             .unwrap();
     }

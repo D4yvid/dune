@@ -129,20 +129,114 @@ async fn a_bad_account_name_is_refused() {
 fn engine_argv_maps_each_engine() {
     let dune = |engine: &str| ["dune", "acp", engine].map(str::to_owned).to_vec();
 
-    assert_eq!(engine_argv(&row("claude-code", None)), dune("claude"));
-    assert_eq!(engine_argv(&row("codex", None)), dune("codex"));
     assert_eq!(
-        engine_argv(&row("acp-command", Some(r#"["my-agent","--x"]"#))),
+        engine_argv(&row("claude-code", None)).unwrap(),
+        dune("claude")
+    );
+    assert_eq!(engine_argv(&row("codex", None)).unwrap(), dune("codex"));
+    assert_eq!(
+        engine_argv(&row("acp-command", Some(r#"["my-agent","--x"]"#))).unwrap(),
         vec!["my-agent".to_owned(), "--x".to_owned()]
     );
 }
 
 #[test]
 fn engine_kind_maps_each_engine() {
-    assert_eq!(engine_kind(&row("claude-code", None)), LaunchKind::Claude);
-    assert_eq!(engine_kind(&row("codex", None)), LaunchKind::Codex);
     assert_eq!(
-        engine_kind(&row("acp-command", Some("[]"))),
+        engine_kind(&row("claude-code", None)).unwrap(),
+        LaunchKind::Claude
+    );
+    assert_eq!(engine_kind(&row("codex", None)).unwrap(), LaunchKind::Codex);
+    assert_eq!(
+        engine_kind(&row("acp-command", Some("[]"))).unwrap(),
         LaunchKind::Acp
     );
+}
+
+#[test]
+fn corrupt_stored_data_is_an_error() {
+    let bad_command = row("acp-command", Some("not json"));
+    let missing = row("acp-command", None);
+    let unknown = row("martian", None);
+
+    assert!(engine_argv(&bad_command).is_err());
+    assert!(engine_argv(&missing).is_err());
+    assert!(engine_argv(&unknown).is_err());
+    assert!(engine_kind(&unknown).is_err());
+    assert_eq!(
+        engine_kind(&unknown).unwrap_err().to_string(),
+        "engine profile p is corrupt: unknown engine \"martian\""
+    );
+}
+
+#[tokio::test]
+async fn listing_with_a_corrupt_row_is_internal() {
+    let setup = Setup {
+        profiles: vec![row("martian", None)],
+        ..Setup::default()
+    };
+    let mut env = connect(
+        setup,
+        tempfile::tempdir().unwrap(),
+        tempfile::tempdir().unwrap(),
+    )
+    .await;
+
+    assert_eq!(
+        failure(&mut env.client, Command::EngineProfileList).await.0,
+        ErrorCode::Internal
+    );
+}
+
+#[tokio::test]
+async fn inputs_are_bounded() {
+    let mut env = env().await;
+    let mut with_model = add("m", EngineKind::Codex, "x", None);
+
+    if let Command::EngineProfileAdd { model, .. } = &mut with_model {
+        *model = Some("m".repeat(129));
+    }
+
+    assert_eq!(
+        failure(&mut env.client, with_model).await.0,
+        ErrorCode::BadRequest
+    );
+
+    let long = "a".repeat(4097);
+    let nul = "a\0b".to_owned();
+    let many = vec!["x"; 65];
+    let cases = [
+        add("c1", EngineKind::AcpCommand, "x", Some(&[long.as_str()])),
+        add("c2", EngineKind::AcpCommand, "x", Some(&[nul.as_str()])),
+        add("c3", EngineKind::AcpCommand, "x", Some(&many)),
+    ];
+
+    for command in cases {
+        assert_eq!(
+            failure(&mut env.client, command).await.0,
+            ErrorCode::BadRequest
+        );
+    }
+
+    let fits = "a".repeat(4096);
+    let sixty_four = vec!["x"; 64];
+    let mut at_limit = add("ok1", EngineKind::AcpCommand, "x", Some(&[fits.as_str()]));
+
+    if let Command::EngineProfileAdd { model, .. } = &mut at_limit {
+        *model = Some("m".repeat(128));
+    }
+
+    assert!(matches!(
+        env.client.request("a", at_limit).await,
+        Reply::EngineProfile { .. }
+    ));
+    assert!(matches!(
+        env.client
+            .request(
+                "b",
+                add("ok2", EngineKind::AcpCommand, "x", Some(&sixty_four))
+            )
+            .await,
+        Reply::EngineProfile { .. }
+    ));
 }
