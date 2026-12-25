@@ -7,7 +7,8 @@ use std::collections::BTreeMap;
 use std::ffi::OsString;
 use std::path::PathBuf;
 
-use crate::sandbox::{SandboxSpec, agent_path, sandbox_argv};
+use crate::projects::PROJECT_PATH;
+use crate::sandbox::{SandboxSpec, sandbox_argv};
 
 /// Environment variables passed through from the launcher when set: they carry no secrets.
 const PASSED_THROUGH: [&str; 2] = ["LANG", "TERM"];
@@ -58,7 +59,9 @@ pub fn holder_argv(spec: &HolderSpec) -> Vec<OsString> {
     argv
 }
 
-/// The holder's whole environment (the command starts from an empty one): `PATH`, `HOME`, `USER`,
+/// The holder's whole environment (the command starts from an empty one): `PATH` (the
+/// system-wide profile only: the holder runs outside the sandbox, so it never resolves anything
+/// through the agent-writable per-user profile; the sandbox sets the agent's own), `HOME`, `USER`,
 /// `LANG` and `TERM` when the launcher has them, the engine variable, and the requested holder
 /// limits, which the policy already restricted to `DUNE_HOLD_*`.
 pub fn holder_env(
@@ -68,7 +71,7 @@ pub fn holder_env(
 ) -> Vec<(OsString, OsString)> {
     let sandbox = &spec.sandbox;
     let mut env: Vec<(OsString, OsString)> = vec![
-        ("PATH".into(), agent_path(&sandbox.agent_user).into()),
+        ("PATH".into(), PROJECT_PATH.into()),
         ("HOME".into(), sandbox.agent_home.clone().into()),
         ("USER".into(), sandbox.agent_user.clone().into()),
     ];

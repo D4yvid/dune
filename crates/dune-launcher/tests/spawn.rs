@@ -102,9 +102,8 @@ fn the_environment_is_the_allowlist_only() {
         .into_iter()
         .collect();
 
-    let path =
-        "/nix/var/nix/profiles/per-user/dune-agent/profile/bin:/nix/var/nix/profiles/default/bin";
-
+    // The holder runs outside the sandbox: never through the agent's own profile.
+    let path = "/nix/var/nix/profiles/default/bin";
     let expected: BTreeMap<OsString, OsString> = [
         ("PATH", path),
         ("HOME", "/home/dune-agent"),
