@@ -320,6 +320,7 @@ Docs, logbook entries, work items, channel messages and published documents refe
 - **Three layers**: global (owner's, all projects), project (`.dune/rules.md`, versioned), role (per agent type). The most specific wins, except **locked** global rules, which no project can override. "English only" is locked.
 - **Each rule says how it is verified**: machine-checkable rules block the merge (file/folder/route names, language of comments/docs/commit messages via language detection, etc.); judgment rules become items on the reviewer's checklist.
 - Rules are injected into every agent's prompt at start; a rule change notifies running agents.
+- **Agent attribution in commits** (owner decision, 2026-12-25): the harness instructs every agent, in the instructions it injects at session start, to end each commit message with the trailer `Agent-used: <Agent Name> <ProjectID:AgentID>`. When several agents took part, the entries are separated by commas in one trailer (e.g. `Agent-used: Pearl <dune:pearl>, Mark <dune:mark>`), so every commit can be traced to the agents that made it. Until named agents exist (milestone 2), the agent name is the engine profile's name and the agent id is the session id; projectless sessions use `home` as the project id.
 
 ### 12.1 Code quality baseline
 
