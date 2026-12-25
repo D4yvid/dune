@@ -190,6 +190,9 @@ check_sandbox_isolation
 # shellcheck source=scripts/smoke-docker-launcher.sh
 . scripts/smoke-docker-launcher.sh
 check_launcher
+# shellcheck source=scripts/smoke-docker-agents.sh
+. scripts/smoke-docker-agents.sh
+check_agents
 
 echo "==> the entrypoint refuses agent ids of root or of the dune user"
 for ids in DUNE_UID=0 DUNE_UID=900 DUNE_GID=900; do
