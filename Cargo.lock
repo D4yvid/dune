@@ -471,6 +471,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "dune-adapters"
+version = "0.1.0"
+dependencies = [
+ "serde_json",
+ "thiserror",
+ "tracing",
+]
+
+[[package]]
 name = "dune-core"
 version = "0.1.0"
 dependencies = [
@@ -490,6 +499,7 @@ dependencies = [
  "clap",
  "directories",
  "dune-acp",
+ "dune-adapters",
  "dune-proto",
  "dune-store",
  "futures-util",

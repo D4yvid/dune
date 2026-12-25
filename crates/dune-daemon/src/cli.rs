@@ -1,5 +1,6 @@
 //! Command-line interface of the `dune` binary.
 
+mod acp;
 mod hold;
 mod limits;
 
@@ -34,6 +35,8 @@ pub enum CliCommand {
     Serve(ServeArgs),
     /// Own one agent session: keep its process and journal its output (spawned detached).
     Hold(hold::HoldArgs),
+    /// Speak ACP on stdio for an engine (`claude`, `codex` or `fake`).
+    Acp(acp::AcpArgs),
     /// Manage the owner account.
     Owner {
         #[command(subcommand)]
@@ -106,6 +109,7 @@ pub async fn execute(cli: Cli) -> anyhow::Result<()> {
             server::run(config, shutdown_signal()).await
         }
         CliCommand::Hold(args) => hold::execute(args).await,
+        CliCommand::Acp(args) => acp::execute(args).await,
         CliCommand::Owner {
             command: OwnerCommand::SetPassword { data_dir, stdin },
         } => set_password(resolve_data_dir(data_dir)?, stdin).await,

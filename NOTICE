@@ -10,3 +10,6 @@ Ported from moe: the detached session holder in crates/dune-acp/src/{hold/*,proc
 
 Ported from moe: the async ACP client in crates/dune-acp/src/client/*
 (crates/moe-acp/src/lib.rs).
+
+Ported from moe: the ACP adapter frame in crates/dune-adapters/src/{lib,serve,acp_out,backend,blocks}.rs
+(crates/moe-adapters/src/lib.rs).
