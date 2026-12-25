@@ -177,19 +177,19 @@ const toggle = (path: string) => {
     place-items: center;
     width: 32px;
     height: 32px;
-    color: var(--grey);
+    color: var(--fg-bright);
   }
 
   .step {
     padding: 0;
     border: 0;
     background: none;
-    color: var(--grey);
+    color: var(--fg-bright);
     cursor: pointer;
   }
 
   .step:disabled {
-    color: var(--grey-dim);
+    color: var(--grey);
     cursor: default;
   }
 
