@@ -1,7 +1,7 @@
 <script lang="ts">
 import { onMount, tick } from 'svelte';
 import { conversations } from '#lib/adapters/index.ts';
-import ChatInput from '#lib/components/ChatInput.svelte';
+import Composer from '#lib/components/Composer.svelte';
 import ChatMessage from '#lib/components/ChatMessage.svelte';
 import { agentById } from '#lib/home/agents.ts';
 import NotFound from '#lib/shell/NotFound.svelte';
@@ -72,7 +72,7 @@ async function send(body: string) {
     {/each}
   </div>
   <div class="compose">
-    <ChatInput placeholder="Message the orchestrator" busy={waiting} onsend={(body) => send(body)} />
+    <Composer placeholder="Message the orchestrator" busy={waiting} onsend={(body) => send(body)} />
   </div>
 {:else}
   <NotFound title="Conversation not found" href="/" label="Back to Home" />

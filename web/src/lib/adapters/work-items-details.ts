@@ -29,11 +29,18 @@ const DETAILS: Record<string, Detail> = {
         body: 'Reproduced on the devbox: a wrong pairing code prints the token at `Log.w`. Patch is small, I will take it after CLUB-30.',
         replies: [
           {
+            id: 'c31-1-r1',
             who: 'Saul',
             at: now - 18 * H,
-            body: 'Add a test that fails if any log line holds a token-shaped string.',
+            body: '@Tony add a test that fails if any log line holds a **token-shaped** string.',
+            reactions: { 'thumbs-up': ['Tony'] },
           },
-          { who: 'Tony', at: now - 17 * H, body: 'Done, `LoginManagerTest.noTokenInLogs`.' },
+          {
+            id: 'c31-1-r2',
+            who: 'Tony',
+            at: now - 17 * H,
+            body: 'Done, `LoginManagerTest.noTokenInLogs`.',
+          },
         ],
         reactions: { 'thumbs-up': ['Saul', 'Pearl'], eye: ['Pentest'] },
       },
@@ -61,6 +68,7 @@ const DETAILS: Record<string, Detail> = {
         body: '`a.b.c` → `LoginManager`, `a.b.d` → `TokenStore`, exact, 31 refs. Ready for review.',
         replies: [
           {
+            id: 'c30-1-r1',
             who: 'CTO',
             at: now - 6 * H,
             body: 'Looks right. Check `a.b.e` too, it touches the token.',

@@ -7,10 +7,11 @@ import Icon from '../../components/Icon.svelte';
 import PaneHeader from '../../components/PaneHeader.svelte';
 import NotFound from '../../shell/NotFound.svelte';
 import { renderMarkdown } from '../markdown.ts';
+import { linkMentionsHtml } from '../mention-html.ts';
+import { projectMentionables } from '../mentionables.ts';
 import PriorityGlyph from './PriorityGlyph.svelte';
 import StateGlyph from './StateGlyph.svelte';
 import WorkActivityFeed from './WorkActivityFeed.svelte';
-import { linkWorkRefs } from './work-refs.ts';
 import { workHistory } from './work-history.svelte.ts';
 import { workVersion } from './work-live.svelte.ts';
 import { STATE_LABEL } from './work-tone.ts';
@@ -25,9 +26,11 @@ const items = $derived.by(() => {
   return workItems.list(projectId);
 });
 const item = $derived(items.find((w) => w.id === itemId));
-const refs = $derived(
-  items.map((w) => ({ id: w.id, title: w.title, href: `/p/${projectId}/w/${w.id}` })),
-);
+const mentionables = $derived.by(() => {
+  void version.value;
+
+  return projectMentionables(projectId);
+});
 const description = $derived(workItems.description(itemId));
 const activity = $derived.by(() => {
   void version.value;
@@ -72,14 +75,14 @@ const step = (by: -1 | 1) => {
       <h2 class="title">{item.title}</h2>
       {#if description}
         <!-- Sanitized by renderMarkdown (DOMPurify). -->
-        <div class="markdown">{@html linkWorkRefs(renderMarkdown(description), refs)}</div>
+        <div class="markdown">{@html linkMentionsHtml(renderMarkdown(description), mentionables)}</div>
       {:else}
         <p class="empty">No description yet.</p>
       {/if}
       <hr />
       <WorkActivityFeed
         {activity}
-        {refs}
+        {mentionables}
         agents={workspace.agents(projectId)}
         oncomment={(body, replyTo) => workItems.comment(itemId, body, replyTo)}
         onreact={(commentId, reaction) => workItems.react(commentId, reaction)}

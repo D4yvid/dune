@@ -48,7 +48,7 @@ function identiconOf(canvas: HTMLCanvasElement) {
     position: relative;
     display: inline-flex;
     flex: none;
-    background: var(--bg1);
+    background: var(--bg-dim);
   }
 
   img,

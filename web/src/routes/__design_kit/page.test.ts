@@ -17,7 +17,7 @@ test('kit page has a heading and the foundation sections', () => {
     'StatusSquare',
     'Avatar',
     'QuickTile',
-    'ChatInput',
+    'Composer',
     'ChatMessage',
     'MessageParts',
     'ApprovalCard',
@@ -32,7 +32,7 @@ test('kit page has a heading and the foundation sections', () => {
     'DateTimePicker',
     'PixelClock',
     'AgentHoverCard',
-    'MentionComposer',
+    'Composer with @',
     'PaneHeader',
   ]) {
     expect(screen.getByRole('region', { name: title })).toBeInTheDocument();

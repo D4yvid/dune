@@ -1,5 +1,5 @@
 <script lang="ts">
-import ChatInput from '../../components/ChatInput.svelte';
+import Composer from '../../components/Composer.svelte';
 import ChatMessage from '../../components/ChatMessage.svelte';
 import QuickTile from '../../components/QuickTile.svelte';
 import ServerIcon from '../../components/ServerIcon.svelte';
@@ -28,8 +28,8 @@ let sent = $state<string[]>([]);
   </div>
 </KitSection>
 
-<KitSection title="ChatInput">
-  <ChatInput placeholder="Ask anything…" onsend={(body) => (sent = [...sent, body])} />
+<KitSection title="Composer">
+  <Composer placeholder="Ask anything…" onsend={(body) => (sent = [...sent, body])} />
   {#each sent as line, i (i)}<p class="sent">{line}</p>{/each}
 </KitSection>
 

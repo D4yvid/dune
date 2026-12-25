@@ -8,7 +8,7 @@ import InboxCard from '../../components/InboxCard.svelte';
 import LimitRow from '../../components/LimitRow.svelte';
 import MachineRow from '../../components/MachineRow.svelte';
 import MemberRow from '../../components/MemberRow.svelte';
-import MentionComposer from '../../components/MentionComposer.svelte';
+import Composer from '../../components/Composer.svelte';
 import MessageParts from '../../components/MessageParts.svelte';
 import PaneHeader from '../../components/PaneHeader.svelte';
 import SeenLine from '../../components/SeenLine.svelte';
@@ -99,9 +99,9 @@ const busy = seedMachines.filter((m) => m.used_by.length > 0);
   <PaneHeader icon="hash" title="agents › WA login flow" meta="thread · 9 members · live" />
 </KitSection>
 
-<KitSection title="MentionComposer">
-  <MentionComposer
-    agents={clubAgents}
+<KitSection title="Composer with @">
+  <Composer
+    mentionables={clubAgents.map((a) => ({ kind: 'agent', id: a.name, label: a.name, icon: 'user', picture: a.picture }))}
     placeholder="Message # agents · @mention to steer"
     onsend={() => sent++}
   />

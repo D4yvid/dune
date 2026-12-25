@@ -1,6 +1,6 @@
 import { expect, test } from 'vitest';
 import { clubAgents } from '../adapters/workspace-seed';
-import { findQuery, matching, toParts } from './mentions';
+import { findQuery, toParts } from './mentions';
 
 test('finds the @word at the caret', () => {
   expect(findQuery('hi @Pe', 6)).toEqual({ start: 3, query: 'Pe' });
@@ -14,9 +14,8 @@ test('no query without @ or after a space', () => {
   expect(findQuery('mail@host', 9)).toBeNull();
 });
 
-test('matching lists agents whose name starts with the query, case ignored', () => {
-  expect(matching(clubAgents, 'pe').map((a) => a.name)).toEqual(['Pearl', 'Pentest']);
-  expect(matching(clubAgents, 'zz')).toEqual([]);
+test('the query runs on through a kind and a path', () => {
+  expect(findQuery('see @file:app/src', 17)).toEqual({ start: 4, query: 'file:app/src' });
 });
 
 test('turns known @Names into mention parts and leaves unknown ones as text', () => {

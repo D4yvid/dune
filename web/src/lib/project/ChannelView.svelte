@@ -2,32 +2,30 @@
 import type { Message } from '../proto/Message.ts';
 import { type Snippet, tick } from 'svelte';
 import { goto } from '$app/navigation';
-import { workItems, workspace } from '../adapters/index.ts';
+import { workspace } from '../adapters/index.ts';
 import type { Agent } from '../proto/Agent.ts';
 import AgentHoverCard from '../components/AgentHoverCard.svelte';
 import ApprovalCard from '../components/ApprovalCard.svelte';
 import ChatMessage from '../components/ChatMessage.svelte';
 import Icon from '../components/Icon.svelte';
-import MentionComposer from '../components/MentionComposer.svelte';
+import Composer from '../components/Composer.svelte';
+import { toParts } from '../components/mentions.ts';
 import MessageParts from '../components/MessageParts.svelte';
 import PaneHeader from '../components/PaneHeader.svelte';
 import SeenLine from '../components/SeenLine.svelte';
 import NotFound from '../shell/NotFound.svelte';
 import { viewport } from '../shell/viewport.svelte.ts';
 import { liveWorkspace } from './live.svelte.ts';
+import { projectMentionables } from './mentionables.ts';
 import { teamTone } from './team-tone.ts';
 
 let { projectId, threadId }: { projectId: string; threadId: string } = $props();
 
-const refs = $derived(
-  workItems
-    .list(projectId)
-    .map((w) => ({ id: w.id, title: w.title, href: `/p/${projectId}/w/${w.id}` })),
-);
+const mentionables = $derived(projectMentionables(projectId));
 
 const live = liveWorkspace();
 let feed = $state<HTMLElement | null>(null);
-let composer = $state<MentionComposer | null>(null);
+let composer = $state<Composer | null>(null);
 
 /** Discord-style groups: the same author again within a minute joins the message before. */
 const follows = (prev: Message | undefined, next: Message | undefined) =>
@@ -123,7 +121,7 @@ $effect(() => {
         {#snippet hover(picture)}
           {@render card(agent, picture)}
         {/snippet}
-        <MessageParts parts={message.parts} agents={data.agents} channels={data.channels} {refs}>
+        <MessageParts parts={message.parts} agents={data.agents} channels={data.channels} {mentionables}>
           {#snippet approval(part)}
             <ApprovalCard
               title={part.title}
@@ -140,13 +138,13 @@ $effect(() => {
     {/each}
   </div>
   <div class="compose">
-    <MentionComposer
+    <Composer
       bind:this={composer}
-      agents={data.agents}
+      {mentionables}
       placeholder={chat
         ? `Message ${orchestrator} · @mention to steer`
         : `Message # ${data.channel?.title ?? data.thread.title} · @mention to steer`}
-      onsend={(parts) => workspace.post(threadId, parts)}
+      onsend={(text) => workspace.post(threadId, toParts(text, data.agents))}
     />
   </div>
 {:else}
@@ -169,6 +167,7 @@ $effect(() => {
     min-height: 0;
     padding: var(--space-2) var(--space-7) var(--space-6);
     overflow-y: auto;
+    --message-pad: var(--space-7);
   }
 
   .compose {

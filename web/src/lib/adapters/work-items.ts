@@ -11,7 +11,14 @@ export type WorkItemEdit = Partial<
   Pick<WorkItemEntry, 'state' | 'team_id' | 'priority' | 'assignee' | 'labels'>
 >;
 
-export type WorkReply = { who: string; at: number; body: string };
+export type WorkReply = {
+  id: string;
+  who: string;
+  at: number;
+  body: string;
+  /** Who reacted, by reaction icon. */
+  reactions?: Record<string, string[]>;
+};
 /** What happened to an item: a line (created, moved) or a comment with its replies. */
 export type WorkActivity =
   | { kind: 'event'; id: string; who: string; at: number; text: string }
@@ -38,7 +45,7 @@ export type WorkItemsAdapter = {
   update(id: string, edit: WorkItemEdit): void;
   /** A new comment, or a reply when `replyTo` names a comment. */
   comment(id: string, body: string, replyTo?: string): void;
-  /** Adds the owner's reaction to a comment, or takes it back. */
+  /** Adds the owner's reaction to a comment or a reply, or takes it back. */
   react(commentId: string, reaction: string): void;
   subscribe(listener: () => void): () => void;
 };
@@ -125,7 +132,11 @@ export function localWorkItems(store: LocalStore, now: () => number = Date.now):
           a.kind === 'comment'
             ? {
                 ...a,
-                replies: [...a.replies, ...(replies[a.id] ?? [])],
+                replies: [...a.replies, ...(replies[a.id] ?? [])].map((r, i) => ({
+                  ...r,
+                  id: r.id ?? `${a.id}-r${i}`,
+                  reactions: { ...r.reactions, ...reactions[r.id] },
+                })),
                 reactions: { ...a.reactions, ...reactions[a.id] },
               }
             : a,
@@ -158,7 +169,10 @@ export function localWorkItems(store: LocalStore, now: () => number = Date.now):
           ...s,
           replies: {
             ...s.replies,
-            [replyTo]: [...(s.replies[replyTo] ?? []), { who: OWNER, at: now(), body }],
+            [replyTo]: [
+              ...(s.replies[replyTo] ?? []),
+              { id: `${replyTo}-r${now()}`, who: OWNER, at: now(), body },
+            ],
           },
         });
 
@@ -178,11 +192,11 @@ export function localWorkItems(store: LocalStore, now: () => number = Date.now):
     },
     react(commentId, reaction) {
       const s = saved();
-      const seeded = seed()
+      const said = seed()
         .flatMap((w) => detailOf(w.id, now()).activity)
-        .find((a) => a.id === commentId);
+        .flatMap((a) => (a.kind === 'comment' ? [a, ...a.replies] : []));
 
-      const base = seeded?.kind === 'comment' ? seeded.reactions : undefined;
+      const base = said.find((a) => a.id === commentId)?.reactions;
       const current = { ...base, ...s.reactions[commentId] };
       const who = current[reaction] ?? [];
       const next = who.includes(OWNER) ? who.filter((w) => w !== OWNER) : [...who, OWNER];

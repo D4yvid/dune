@@ -56,8 +56,9 @@ let {
     display: grid;
     grid-template-columns: auto minmax(0, 1fr);
     gap: var(--space-5);
-    margin: 0 calc(-1 * var(--space-3));
-    padding: var(--space-1) var(--space-3);
+    /* --message-pad is the list's side padding: the row's hover runs edge to edge, the text keeps its place. */
+    margin: 0 calc(-1 * var(--message-pad, var(--space-3)));
+    padding: var(--space-2) var(--message-pad, var(--space-3));
   }
 
   /* A new group starts with air above it; a follow-up sits right under. */

@@ -1,5 +1,5 @@
 <script lang="ts">
-import ChatInput from '../components/ChatInput.svelte';
+import Composer from '../components/Composer.svelte';
 import Logo from '../components/Logo.svelte';
 import QuickTile from '../components/QuickTile.svelte';
 
@@ -29,7 +29,7 @@ let {
     />
   </div>
   <div class="ask">
-    <ChatInput placeholder="Ask anything…" {busy} onsend={(body) => onstart(body)} />
+    <Composer placeholder="Ask anything…" {busy} onsend={(body) => onstart(body)} />
   </div>
 </section>
 

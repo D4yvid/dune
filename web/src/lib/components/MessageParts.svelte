@@ -4,7 +4,7 @@ import type { Agent } from '../proto/Agent.ts';
 import type { MessagePart } from '../proto/MessagePart.ts';
 import { type ChannelLink, linkChannels } from './channel-links.ts';
 import Mention from './Mention.svelte';
-import { type RefLink, linkRefs } from './ref-links.ts';
+import { linkMentions, type Mentionable } from './mentionables.ts';
 import ToolLine from './ToolLine.svelte';
 
 type Approval = Extract<MessagePart, { kind: 'approval' }>;
@@ -13,15 +13,15 @@ let {
   parts,
   agents,
   channels = [],
-  refs = [],
+  mentionables = [],
   approval,
 }: {
   parts: MessagePart[];
   agents: Agent[];
   /** Channels a #title in the text links to. */
   channels?: ChannelLink[];
-  /** Work items an id in the text (CLUB-28) links to. */
-  refs?: RefLink[];
+  /** What a token in the text (`@work:CLUB-28`, `@file:…`, a bare CLUB-28) cites. */
+  mentionables?: Mentionable[];
   approval?: Snippet<[Approval]>;
 } = $props();
 
@@ -35,11 +35,7 @@ const picture = (name: string) => agents.find((a) => a.name === name)?.picture ?
               agent={segment.channel.title}
               icon="hash"
               href={segment.channel.href}
-            />{:else}{#each linkRefs(segment.text, refs) as piece, k (k)}{#if 'ref' in piece}<Mention
-                  agent={piece.ref.id}
-                  icon="git-pull-request"
-                  href={piece.ref.href}
-                />{:else}<span class="t">{piece.text}</span>{/if}{/each}{/if}{/each}{:else if part.kind === 'mention'}<Mention
+            />{:else}{#each linkMentions(segment.text, mentionables) as piece, k (k)}{#if 'mention' in piece}<Mention agent={piece.mention.label} src={piece.mention.picture ?? null} icon={piece.mention.kind === 'agent' ? undefined : piece.mention.icon} href={piece.mention.href} />{:else}<span class="t">{piece.text}</span>{/if}{/each}{/if}{/each}{:else if part.kind === 'mention'}<Mention
           agent={part.agent}
           src={picture(part.agent)}
         />{:else if part.kind === 'team_mention'}<span class="team">{part.team}</span>{/if}

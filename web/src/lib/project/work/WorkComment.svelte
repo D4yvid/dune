@@ -3,88 +3,99 @@ import '../../styles/markdown.css';
 import { Popover } from 'bits-ui';
 import { REACTIONS, type WorkActivity } from '../../adapters/work-items.ts';
 import Avatar from '../../components/Avatar.svelte';
-import ChatInput from '../../components/ChatInput.svelte';
-import type { RefLink } from '../../components/ref-links.ts';
+import Composer from '../../components/Composer.svelte';
 import Icon from '../../components/Icon.svelte';
+import type { Mentionable } from '../../components/mentionables.ts';
 import type { IconName } from '../../icons/paths.ts';
 import { renderMarkdown } from '../markdown.ts';
-import { linkWorkRefs } from './work-refs.ts';
+import { linkMentionsHtml } from '../mention-html.ts';
 import { ago } from './work-tone.ts';
 
 type Comment = Extract<WorkActivity, { kind: 'comment' }>;
 
-/** A comment card: the message, its replies in the same card, its reactions, and Reply / React actions. */
+/** A comment card: the message and its replies in one card, each in markdown with mentions, reactions and actions. */
 let {
   comment,
-  refs,
+  mentionables,
   pictureOf,
   onreply,
   onreact,
 }: {
   comment: Comment;
-  refs: RefLink[];
+  mentionables: Mentionable[];
   pictureOf: (name: string) => string | null;
   onreply: (body: string) => void;
-  onreact: (reaction: string) => void;
+  /** A reaction on the comment or one of its replies, by id. */
+  onreact: (id: string, reaction: string) => void;
 } = $props();
 
 let replying = $state(false);
-let picking = $state(false);
-const reacted = $derived(
-  Object.entries(comment.reactions ?? {}).filter(([, who]) => who.length > 0),
-);
-const pick = (reaction: string) => {
-  onreact(reaction);
-  picking = false;
+let picking = $state<string | null>(null);
+
+const reacted = (reactions: Record<string, string[]> | undefined) =>
+  Object.entries(reactions ?? {}).filter(([, who]) => who.length > 0);
+const pick = (id: string, reaction: string) => {
+  onreact(id, reaction);
+  picking = null;
 };
 </script>
 
 {#snippet said(who: string, at: number, body: string)}
   <p class="who"><span class="name">{who}</span><span class="when">{ago(at)}</span></p>
-  <!-- Sanitized by renderMarkdown (DOMPurify). -->
-  <div class="markdown body">{@html linkWorkRefs(renderMarkdown(body), refs)}</div>
+  <!-- Sanitized by renderMarkdown (DOMPurify); the chips are built from known mentions. -->
+  <div class="markdown body">{@html linkMentionsHtml(renderMarkdown(body), mentionables)}</div>
 {/snippet}
 
-<article class="card">
-  <div class="message">{@render said(comment.who, comment.at, comment.body)}</div>
-
+{#snippet actions(id: string, reactions: Record<string, string[]> | undefined)}
   <div class="actions">
-    {#each reacted as [reaction, who] (reaction)}
+    {#each reacted(reactions) as [reaction, who] (reaction)}
       <button
         type="button"
         class="reaction"
         aria-pressed={who.includes('you')}
         title={who.join(', ')}
-        onclick={() => onreact(reaction)}><Icon name={reaction as IconName} />{who.length}</button
+        onclick={() => onreact(id, reaction)}><Icon name={reaction as IconName} />{who.length}</button
       >
     {/each}
     <button type="button" class="small-action" aria-expanded={replying} onclick={() => (replying = !replying)}>
       <Icon name="message-reply" />Reply
     </button>
-    <Popover.Root bind:open={picking}>
+    <Popover.Root open={picking === id} onOpenChange={(open) => (picking = open ? id : null)}>
       <Popover.Trigger class="small-action"><Icon name="smile" />React</Popover.Trigger>
       <Popover.Portal>
         <Popover.Content class="reaction-picker" sideOffset={4} align="start">
           {#each REACTIONS as reaction (reaction)}
-            <button type="button" aria-label={reaction.replace('-', ' ')} onclick={() => pick(reaction)}><Icon name={reaction} /></button>
+            <button type="button" aria-label={reaction.replace('-', ' ')} onclick={() => pick(id, reaction)}
+              ><Icon name={reaction} /></button
+            >
           {/each}
         </Popover.Content>
       </Popover.Portal>
     </Popover.Root>
   </div>
+{/snippet}
+
+<article class="card">
+  <div class="message">
+    {@render said(comment.who, comment.at, comment.body)}
+    {@render actions(comment.id, comment.reactions)}
+  </div>
 
   {#if comment.replies.length || replying}
     <ol class="replies">
-      {#each comment.replies as r, i (i)}
+      {#each comment.replies as r (r.id)}
         <li>
           <span class="mark"><Avatar name={r.who} src={pictureOf(r.who)} size={16} /></span>
-          <div>{@render said(r.who, r.at, r.body)}</div>
+          <div>
+            {@render said(r.who, r.at, r.body)}
+            {@render actions(r.id, r.reactions)}
+          </div>
         </li>
       {/each}
       {#if replying}
         <li>
           <span class="mark"><Avatar name="you" size={16} /></span>
-          <ChatInput placeholder="Leave a reply…" onsend={(body) => onreply(body)} />
+          <Composer placeholder="Leave a reply…" {mentionables} onsend={(body) => onreply(body)} />
         </li>
       {/if}
     </ol>
@@ -97,7 +108,7 @@ const pick = (reaction: string) => {
   }
 
   .message {
-    padding: var(--space-5) var(--space-6) var(--space-3);
+    padding: var(--space-5) var(--space-6);
   }
 
   .who {
@@ -122,7 +133,7 @@ const pick = (reaction: string) => {
     display: flex;
     flex-wrap: wrap;
     gap: var(--space-3);
-    padding: 0 var(--space-6) var(--space-5);
+    margin-top: var(--space-4);
   }
 
   .actions :global(.small-action),

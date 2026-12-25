@@ -2,31 +2,62 @@ import { fireEvent, render, screen } from '@testing-library/svelte';
 import userEvent from '@testing-library/user-event';
 import { expect, test, vi } from 'vitest';
 import { clubAgents } from '../adapters/workspace-seed';
-import MentionComposer from './MentionComposer.svelte';
+import Composer from './Composer.svelte';
+import type { Mentionable } from './mentionables.ts';
 
-const setup = () => {
+const mentionables: Mentionable[] = [
+  ...clubAgents.map(
+    (a): Mentionable => ({
+      kind: 'agent',
+      id: a.name,
+      label: a.name,
+      icon: 'user',
+      picture: a.picture,
+    }),
+  ),
+  {
+    kind: 'work',
+    id: 'CLUB-28',
+    label: 'CLUB-28',
+    detail: 'Outbox drains twice',
+    icon: 'git-pull-request',
+  },
+  { kind: 'file', id: 'app/Outbox.kt', label: 'Outbox.kt', icon: 'file-text' },
+];
+
+const setup = (props: Partial<{ busy: boolean }> = {}) => {
   const onsend = vi.fn();
-  const view = render(MentionComposer, {
-    agents: clubAgents,
+  const view = render(Composer, {
+    mentionables,
     placeholder: 'Message # agents',
     onsend,
+    ...props,
   });
 
   return { onsend, view, field: screen.getByRole('combobox', { name: 'Message' }) };
 };
 
+const names = () => screen.getAllByRole('option').map((o) => o.getAttribute('aria-label'));
+
 test('typing @Pe lists Pearl and Pentest, and Enter inserts @Pearl', async () => {
   const { field } = setup();
 
   await userEvent.type(field, 'ask @Pe');
-  const options = screen.getAllByRole('option');
-
   expect(field).toHaveAttribute('aria-expanded', 'true');
-  expect(options.map((o) => o.textContent?.trim())).toEqual(['Pearl', 'Pentest']);
-  expect(options[0]).toHaveAttribute('aria-selected', 'true');
+  expect(names()).toEqual(['Pearl', 'Pentest']);
+  expect(screen.getAllByRole('option')[0]).toHaveAttribute('aria-selected', 'true');
   await userEvent.keyboard('{Enter}');
   expect(field).toHaveValue('ask @Pearl ');
   expect(screen.queryByRole('listbox')).toBeNull();
+});
+
+test('@ cites more than agents: a work item goes in as @work:id', async () => {
+  const { field } = setup();
+
+  await userEvent.type(field, 'see @club');
+  expect(names()).toEqual(['CLUB-28']);
+  await userEvent.keyboard('{Enter}');
+  expect(field).toHaveValue('see @work:CLUB-28 ');
 });
 
 test('arrows move the choice and Tab inserts it', async () => {
@@ -69,27 +100,45 @@ test('Escape closes the list and does not bubble', async () => {
   window.removeEventListener('keydown', outside);
 });
 
-test('sending passes parts with the mention and clears the field', async () => {
+test('Enter sends the trimmed markdown with its tokens and clears', async () => {
   const { field, onsend } = setup();
 
-  await userEvent.type(field, 'hey @Tony');
+  await userEvent.type(field, '  hey @Tony');
   await userEvent.keyboard('{Escape}{Enter}');
-
-  expect(onsend).toHaveBeenCalledWith([
-    { kind: 'text', text: 'hey ' },
-    { kind: 'mention', agent: 'Tony' },
-  ]);
-
+  expect(onsend).toHaveBeenCalledWith('hey @Tony', []);
   expect(field).toHaveValue('');
 });
 
-test('focus with a prefill puts the text in and focuses the field', async () => {
-  const { view, field } = setup();
+test('Shift+Enter adds a newline', async () => {
+  const { field, onsend } = setup();
 
-  view.component.focus('Re: plan v2 — ');
+  await userEvent.type(field, 'a{Shift>}{Enter}{/Shift}b');
+  expect(field).toHaveValue('a\nb');
+  expect(onsend).not.toHaveBeenCalled();
+});
 
-  await vi.waitFor(() => expect(field).toHaveFocus());
-  expect(field).toHaveValue('Re: plan v2 — ');
+test('Send shows only once there is something to send, and busy blocks it', async () => {
+  const { field, onsend } = setup({ busy: true });
+
+  expect(screen.queryByRole('button', { name: 'Send' })).toBeNull();
+  await userEvent.type(field, 'hi');
+  expect(screen.getByRole('button', { name: 'Send' })).toBeInTheDocument();
+  await userEvent.keyboard('{Enter}');
+  expect(onsend).not.toHaveBeenCalled();
+});
+
+test('attached files show as chips and go out with the message', async () => {
+  const { field, onsend } = setup();
+  const file = new File(['x'], 'notes.txt', { type: 'text/plain' });
+  const picker = document.querySelector<HTMLInputElement>('input[type="file"][multiple]');
+
+  if (!picker) throw new Error('no file input');
+
+  expect(screen.getByRole('button', { name: 'Attach' })).toBeInTheDocument();
+  await userEvent.upload(picker, file);
+  expect(screen.getByText('notes.txt')).toBeInTheDocument();
+  await userEvent.type(field, 'see file{Enter}');
+  expect(onsend).toHaveBeenCalledWith('see file', [file]);
 });
 
 test('focus with a prefill keeps a draft and puts the prefix before it', async () => {
@@ -99,6 +148,7 @@ test('focus with a prefill keeps a draft and puts the prefix before it', async (
   view.component.focus('Re: plan v2 — ');
 
   await vi.waitFor(() => expect(field).toHaveValue('Re: plan v2 — my draft'));
+  expect(field).toHaveFocus();
 });
 
 test('moving the caret away from the @word closes the list, so Enter sends', async () => {
@@ -108,6 +158,5 @@ test('moving the caret away from the @word closes the list, so Enter sends', asy
   await userEvent.keyboard('{Home}');
   expect(screen.queryByRole('listbox')).toBeNull();
   await userEvent.keyboard('{Enter}');
-
-  expect(onsend).toHaveBeenCalledWith([{ kind: 'text', text: '@Pe' }]);
+  expect(onsend).toHaveBeenCalledWith('@Pe', []);
 });
