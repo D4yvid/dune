@@ -10,6 +10,9 @@ cd "$(git rev-parse --show-toplevel)"
 export DUNE_IMAGE=dune-smoke:local
 # Its own subnet, so it does not collide with a real deployment's network.
 export DUNE_SUBNET=172.30.142.0/24 DUNE_GATEWAY=172.30.142.1
+# Loopback, whatever a local .env says: shell variables win over .env, so
+# the smoke never publishes on the LAN and the loopback check below holds.
+export DUNE_BIND=127.0.0.1
 
 compose() { docker compose -p dune-smoke "$@"; }
 
