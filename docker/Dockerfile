@@ -73,7 +73,10 @@ RUN for f in passwd group shadow; do \
  && chmod 1777 /nix/var/nix/profiles/per-user /nix/var/nix/gcroots/per-user \
  && chown 900:900 /var/lib/dune \
  && chmod 700 /var/lib/dune \
- && chown 1000:1000 /home/dune-agent /work
+ && chown 1000:1000 /home/dune-agent /work \
+ # The base image has no /run: `dune` must reach the launcher socket in
+ # /run/dune (that folder is root:dune 750 and agents cannot enter it).
+ && install -d -m 755 /run
 
 COPY --from=build /src/target/release/dune /usr/local/bin/dune
 COPY docker/entrypoint.sh /usr/local/bin/dune-entrypoint

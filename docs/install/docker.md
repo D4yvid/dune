@@ -223,7 +223,7 @@ entry and empty entries. The numeric limits must be at least 1.
 | `DUNE_SERVER_PASSWORD_FILE` | File with the owner password (wins) | unset |
 | `DUNE_WORK_DIR` | Compose only: host folder mounted at `/work` | `~/work` |
 | `DUNE_UID`, `DUNE_GID` | Host user the `dune-agent` user is mapped to | `1000`, `1000` |
-| `DUNE_PROJECTS_ROOT` | Projects root inside the container (not used by the daemon yet) | `/work` |
+| `DUNE_PROJECTS_ROOT` | Projects root inside the container: the launcher creates, clones and imports projects directly inside it | `/work` |
 | `DUNE_TRUSTED_PROXIES` | Comma-separated IPs and CIDR ranges of proxies whose `X-Forwarded-For` is believed (see above) | none |
 | `DUNE_IPV6_PREFIX` | IPv6 clients share one budget per prefix of this length (32 to 128) | `64` |
 | `DUNE_SUBNET`, `DUNE_GATEWAY` | Compose only: subnet and gateway of the `dune` network | `172.30.42.0/24`, `172.30.42.1` |
@@ -260,6 +260,51 @@ ids (`id -u`, `id -g`) when they are not 1000: at start the entrypoint maps the
 `dune-agent` user to them and adds the `dune` user to that group.
 The entrypoint refuses 0 (root) and 900 (the `dune` user's ids, which would
 let agents read the database).
+
+## The launcher
+
+The container's main process is `dune launcher`, which stays root. It is the
+only process that acts as another user:
+
+- It runs `dune serve` as `dune` (umask 077, `HOME` set to `DUNE_DATA_DIR`)
+  and restarts it whenever it exits: after 1 second, doubling up to 30
+  seconds, and back to 1 second once a run lasted a minute. `docker stop`
+  sends SIGTERM: the launcher passes it to `dune serve`, waits up to 8
+  seconds, then kills every agent session and exits.
+- It listens on `/run/dune/launcher.sock`. The folder is `root:dune` with
+  mode 750 and the socket has mode 660, and the launcher also checks the
+  peer's uid: only `dune serve` may use it. Agents cannot even enter the
+  folder.
+- It starts each agent session as `dune-agent`: `setpriv` drops to that user
+  and `bwrap` builds the sandbox, with `dune hold` as the sandbox's command.
+  When the holder dies, even by SIGKILL, its PID namespace and every agent
+  process in it die too.
+- It creates (`mkdir` and `git init`) and clones projects as `dune-agent`,
+  directly inside `/work`, and imports existing folders there. Paths with
+  `..`, symlinks that leave `/work`, nested folders and clone URLs other than
+  `https://…` or `git@host:path` are refused.
+
+A sandbox sees only:
+
+- its project at `/work/<name>`, or a scratch folder at `/work/scratch` for a
+  session without a project;
+- the Nix store and profiles, read-only, and the Nix daemon socket;
+- a fresh `/proc`, `/dev`, an empty `/tmp` and an empty home;
+- its engine account folder (`/home/dune-agent/.config/dune/accounts/<name>`)
+  and its session folder (`/home/dune-agent/.local/state/dune/sessions/<id>`,
+  `dune-agent:dune`, mode 2770, holding `hold.sock` and `hold.log`);
+- the dune binary and `/etc/{passwd,group,resolv.conf,hosts,nsswitch.conf}`
+  and `/etc/ssl`, read-only.
+
+Its environment is only `PATH`, `HOME`, `USER`, `LANG`, `TERM`, the engine
+account variable (`CLAUDE_CONFIG_DIR` or `CODEX_HOME`) and the holder limits
+`DUNE_HOLD_IDLE_TTL` and `DUNE_HOLD_JOURNAL_CAP`. No `DUNE_SERVER_PASSWORD*`
+or other variable of the container reaches an agent.
+
+At start the launcher reads `/proc/self/uid_map`. When container root is host
+root it logs this warning once: `container root is host root: /proc/sys is
+writable from the container; use rootless Docker or userns-remap`. See
+"Security options" below.
 
 ## Security options
 

@@ -187,6 +187,10 @@ test ! -e /work/core && test ! -e /work/probe && echo no-other-project" || true)
 check_sandbox
 check_sandbox_isolation
 
+# shellcheck source=scripts/smoke-docker-launcher.sh
+. scripts/smoke-docker-launcher.sh
+check_launcher
+
 echo "==> the entrypoint refuses agent ids of root or of the dune user"
 for ids in DUNE_UID=0 DUNE_UID=900 DUNE_GID=900; do
   if refused=$(timeout 120 docker compose -p dune-smoke run --rm -T -e "$ids" dune 2>&1); then
