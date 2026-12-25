@@ -40,7 +40,7 @@ const revision = $derived.by(() => {
     : null;
 });
 let mode = $state<'diff' | 'contents'>('diff');
-/** Preview renders the doc; Code shows its markdown as written. */
+/** Preview renders the doc; Code shows its markdown as written. Only plain docs: the log book and machines have views of their own. */
 let view = $state<'preview' | 'code'>('preview');
 const machine = $derived(
   doc?.kind === 'machine'
@@ -68,7 +68,7 @@ const approval = $derived.by(() => {
   <PaneHeader icon={doc.icon} title={doc.title} meta={revision ? `revision ${revision.commit.sha}` : undefined}>
     {#snippet trailing()}
       {#if doc.kind === 'logbook' && !revision && view === 'preview'}<LogbookFilters {projectId} markdown={doc.markdown} bind:filter />{/if}
-      {#if !revision && doc.kind !== 'logbook'}
+      {#if !revision && !doc.kind}
         <span class="segmented" role="group" aria-label="Show the doc as">
           <button type="button" aria-pressed={view === 'preview'} onclick={() => (view = 'preview')}><Icon name="eye" /> Preview</button>
           <button type="button" aria-pressed={view === 'code'} onclick={() => (view = 'code')}><Icon name="code" /> Code</button>
@@ -89,7 +89,7 @@ const approval = $derived.by(() => {
       <a class="latest" href="/p/{projectId}/d/{docId}">Back to latest</a>
     </div>
   {/if}
-  {#if view === 'code' && !revision && doc.kind !== 'logbook'}
+  {#if view === 'code' && !revision && !doc.kind}
     <CodeView text={doc.markdown} path="{doc.id}.md" />
   {:else}
   <div class="body">
