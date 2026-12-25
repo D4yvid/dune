@@ -10,7 +10,7 @@ use serde_json::{Value, json};
 
 use super::Codex;
 use super::items::plan;
-use crate::lines::read_lines;
+use crate::lines::{Incoming, oversized_notice, read_lines};
 use crate::{AcpOut, locked};
 
 pub(super) struct Translate {
@@ -180,7 +180,10 @@ pub(super) fn read(
     mut translate: Translate,
     on_end: OnEnd,
 ) -> std::io::Result<()> {
-    let on_line = move |me: &Arc<Codex>, message: &Value| translate.on(me, message);
+    let on_line = move |me: &Arc<Codex>, incoming: Incoming<'_>| match incoming {
+        Incoming::Message(message) => translate.on(me, message),
+        Incoming::Oversized(bytes) => translate.up(oversized_notice(bytes)),
+    };
 
     read_lines(stdout, "dune-codex-read", codex, on_line, on_end)
 }
