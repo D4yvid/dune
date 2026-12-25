@@ -135,6 +135,7 @@ check_agent_restart() {
 close_session() {
   local out
 
+  [ -n "$2" ] || { echo "smoke failed: no agent process to wait for (session $1)" >&2; exit 1; }
   out=$(printf '%s\n' "{\"kind\":\"session.close\",\"session_id\":\"$1\"}" | agent_client)
   [ "$(reply_field "$out" session session.state)" = closed ] \
     || { echo "smoke failed: close: $out" >&2; exit 1; }
@@ -155,13 +156,17 @@ check_engine_install() {
   local engine=$per_user_profile/smoke-engine marker=/work/smoke-agents/.engine-marker agent out
 
   echo "==> the launcher's sandbox sees what the agent user installs"
+  # Only the per-user profile has `hello`: the wrapper finds it by name on the
+  # sandbox's PATH (the per-user profile first, then the default one).
+  in_dune dune test ! -e /nix/var/nix/profiles/default/bin/hello \
+    || { echo "smoke failed: the default profile already has hello" >&2; exit 1; }
   in_dune dune sh -c "install -d -o dune-agent -g dune-agent $per_user_profile"
   in_dune -u dune-agent -e HOME=/home/dune-agent dune \
     timeout "$nix_timeout" nix profile add --profile "$per_user_profile/profile" nixpkgs#hello \
     || { echo "smoke failed: nix profile add (network to the Nix cache needed, limit ${nix_timeout}s)" >&2; exit 1; }
   in_dune -u dune-agent dune sh -c "printf '%s\n' \
     '#!/nix/var/nix/profiles/default/bin/sh' \
-    '$per_user_profile/profile/bin/hello > $marker' \
+    'hello > $marker' \
     'exec /usr/local/bin/dune acp fake' > $engine && chmod 755 $engine"
   out=$(printf '%s\n' "{\"kind\":\"engine.profile.add\",\"name\":\"wrapped\",\"engine\":\"acp-command\",\"account\":\"default\",\"model\":null,\"command\":[\"$engine\"]}" \
     | agent_client)
@@ -172,7 +177,7 @@ check_engine_install() {
   agent=$(pid_of "/usr/local/bin/dune acp fake")
   [ "$(in_dune -u dune-agent dune cat "$marker")" = "Hello, world!" ] \
     || { echo "smoke failed: the sandbox did not run the per-user hello" >&2; exit 1; }
-  echo "the engine ran $per_user_profile/profile/bin/hello inside the launcher's sandbox"
+  echo "the engine ran hello, found on the sandbox PATH in the per-user profile, inside the launcher's sandbox"
   close_session "$started" "$agent"
 }
 
