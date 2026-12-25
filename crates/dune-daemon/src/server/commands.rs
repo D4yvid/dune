@@ -35,6 +35,22 @@ impl Failure {
     }
 }
 
+/// Whether `command` may wait long (on an agent coming up, or going away): the connection runs it
+/// off its loop and answers it by its id when it is done, so other commands and live events go on
+/// meanwhile. Replies are matched by id, so they may arrive in any order.
+pub(crate) fn waits(command: &Command) -> bool {
+    matches!(
+        command,
+        Command::SessionStart { .. }
+            | Command::SessionPrompt { .. }
+            | Command::SessionSteer { .. }
+            | Command::SessionStop { .. }
+            | Command::SessionClose { .. }
+            | Command::SessionTranscript { .. }
+            | Command::PermissionAnswer { .. }
+    )
+}
+
 /// Runs one command and builds the event that answers it.
 pub(crate) async fn handle(state: &SharedState, frame: CommandFrame) -> Event {
     let id = frame.id;

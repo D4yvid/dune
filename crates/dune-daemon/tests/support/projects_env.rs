@@ -88,6 +88,10 @@ impl Spawner for Failing {
         Box::pin(async { Err(self.error.clone()) })
     }
 
+    fn kill_holder<'a>(&'a self, _: &'a str) -> SpawnFuture<'a, ()> {
+        Box::pin(async { Ok(()) })
+    }
+
     fn projects_root(&self) -> Option<&Path> {
         self.root.as_deref()
     }

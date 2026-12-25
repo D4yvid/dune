@@ -18,6 +18,8 @@ const CONFLICT_RETRIES: u32 = 20;
 const CONFLICT_WAIT: Duration = Duration::from_millis(100);
 /// How long a failed open waits for the agent's exit and its stderr.
 const EXIT_WAIT: Duration = Duration::from_secs(2);
+/// How long the spawner gets to stop a holder.
+const KILL_LIMIT: Duration = Duration::from_secs(5);
 
 /// What a connect needs, captured so it runs off the session task.
 pub(super) struct Plan {
@@ -44,14 +46,36 @@ pub(super) enum ConnectError {
     Agent(String),
 }
 
-pub(super) async fn connect(spawner: Arc<dyn Spawner>, plan: Plan) -> Result<Conn, ConnectError> {
+/// Brings the agent up. `cancelled` is asked once the holder runs: a start nobody waits for any
+/// more stops the holder instead of opening a session.
+pub(super) async fn connect(
+    spawner: Arc<dyn Spawner>,
+    plan: Plan,
+    cancelled: impl Fn() -> bool,
+) -> Result<Conn, ConnectError> {
+    let session = plan.request.session.clone();
     let handle = spawn(spawner.as_ref(), plan.request)
         .await
         .map_err(ConnectError::Spawn)?;
 
-    let (client, mut events, _hello) = AcpClient::attach(&handle.socket, 0)
-        .await
-        .map_err(|error| ConnectError::Agent(format!("cannot attach to the agent: {error}")))?;
+    if cancelled() {
+        stop_holder(spawner.as_ref(), &session).await;
+
+        return Err(ConnectError::Agent("the start was cancelled".to_owned()));
+    }
+
+    let attached = AcpClient::attach(&handle.socket, 0).await;
+    let (client, mut events, _hello) = match attached {
+        Ok(attached) => attached,
+        Err(error) => {
+            // The holder runs, but this daemon cannot reach it: stop it, so it does not linger.
+            stop_holder(spawner.as_ref(), &session).await;
+
+            return Err(ConnectError::Agent(format!(
+                "cannot attach to the agent: {error}"
+            )));
+        }
+    };
 
     match client
         .open_session(&handle.cwd, Vec::new(), plan.meta, OPEN_LIMIT)
@@ -69,6 +93,15 @@ pub(super) async fn connect(spawner: Arc<dyn Spawner>, plan: Plan) -> Result<Con
 
             Err(failed_open(error, &mut events).await)
         }
+    }
+}
+
+/// Stops the holder of `session` through the spawner, for at most [`KILL_LIMIT`].
+pub(super) async fn stop_holder(spawner: &dyn Spawner, session: &str) {
+    match tokio::time::timeout(KILL_LIMIT, spawner.kill_holder(session)).await {
+        Ok(Ok(())) => {}
+        Ok(Err(error)) => tracing::error!(%error, %session, "cannot stop the holder"),
+        Err(_) => tracing::error!(%session, "stopping the holder timed out"),
     }
 }
 

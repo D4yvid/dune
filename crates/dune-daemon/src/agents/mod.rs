@@ -10,7 +10,10 @@ pub mod instructions;
 mod launcher;
 mod lifecycle;
 pub(crate) mod manager;
+mod outbox;
+
 mod message;
+mod ops;
 mod persist;
 pub mod profiles;
 pub(crate) mod projects;
@@ -22,4 +25,5 @@ mod turn;
 
 pub use direct::DirectSpawner;
 pub use launcher::LauncherSpawner;
+pub use manager::{SessionManager, SessionTimings};
 pub use spawner::{HolderHandle, HolderRequest, SpawnError, SpawnFuture, Spawner};

@@ -11,7 +11,9 @@ use crate::hub::now_ms;
 use crate::server::{AppState, SharedState};
 
 impl Actor {
-    /// Records a state change and announces it; nothing happens when nothing changed.
+    /// Records a state change and announces it; nothing happens when nothing changed. The item
+    /// events gathered so far are published first, either way: a state is set where a turn, a
+    /// connection or the session ends.
     pub(super) async fn set_state(
         &mut self,
         app: &SharedState,
@@ -19,6 +21,8 @@ impl Actor {
         error: Option<String>,
     ) {
         let name = state_name(state);
+
+        self.flush(app);
 
         if self.row.state == name && self.row.error == error {
             return;
@@ -41,13 +45,27 @@ impl Actor {
         self.announce(app);
     }
 
-    pub(super) fn announce(&self, app: &SharedState) {
+    /// Publishes the session; the item events gathered so far go first.
+    pub(super) fn announce(&mut self, app: &SharedState) {
+        self.flush(app);
         publish(app, Event::SessionUpdated(wire(&self.row, self.engine)));
     }
 
-    /// Publishes every item `changes` names.
-    pub(super) fn publish_items(&self, app: &SharedState, changes: &Changes) {
-        for &index in changes {
+    /// Items changed outside any holder line: saved, and published at the next flush.
+    pub(super) fn changed(&mut self, changes: &Changes) {
+        self.persist.changed(changes);
+        self.outbox.add(changes);
+    }
+
+    /// Items changed by the events of a holder line, whose seq follows.
+    pub(super) fn folded(&mut self, changes: &Changes) {
+        self.persist.folded(changes);
+        self.outbox.add(changes);
+    }
+
+    /// Publishes the queued item events, each item once with its latest state, in index order.
+    pub(super) fn flush(&mut self, app: &SharedState) {
+        for index in self.outbox.take() {
             let item = self.transcript.items.get(index);
 
             if let (Some(item), Ok(index)) = (item, u32::try_from(index)) {
@@ -69,15 +87,12 @@ impl Actor {
         }
     }
 
-    pub(super) async fn save(&mut self, app: &SharedState, force: bool) {
-        let saved = self
-            .persist
+    /// Saves; false when the save failed (`Persist` logs it and schedules the retry).
+    pub(super) async fn save(&mut self, app: &SharedState, force: bool) -> bool {
+        self.persist
             .save(&app.store, &self.row, &self.transcript, force)
-            .await;
-
-        if let Err(error) = saved {
-            tracing::error!(%error, session = %self.row.id, "cannot save the transcript");
-        }
+            .await
+            .is_ok()
     }
 }
 

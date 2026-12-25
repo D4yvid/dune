@@ -88,8 +88,7 @@ pub struct ServeArgs {
     /// Run agents as the daemon's own user, without a sandbox (development and tests only).
     #[arg(long, env = "DUNE_UNSANDBOXED_AGENTS", value_parser = BoolishValueParser::new())]
     pub unsandboxed_agents: bool,
-    /// Where projects live: the launcher's folder (default `/work`) or, with
-    /// `--unsandboxed-agents`, `projects` in the data directory.
+    /// Where projects live (default `/work`, or `projects` in the data directory when unsandboxed).
     #[arg(long, env = "DUNE_PROJECTS_ROOT")]
     pub projects_root: Option<PathBuf>,
     #[command(flatten)]
@@ -131,6 +130,7 @@ pub async fn execute(cli: Cli) -> anyhow::Result<()> {
                 owner_password: owner_env::from_env()?,
                 limits: args.limits.into_limits()?,
                 spawner,
+                sessions: Default::default(),
             };
 
             server::run(config, shutdown_signal()).await

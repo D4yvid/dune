@@ -3,28 +3,25 @@
 
 use std::collections::BTreeMap;
 use std::path::Path;
-use std::time::Duration;
 
 use dune_proto::ErrorCode;
 use dune_proto::model::session::SessionState;
 use dune_store::sessions;
 use serde_json::json;
+use tokio::sync::mpsc::error::SendError;
 use tokio::time::Instant;
 
 use super::HolderRequest;
-use super::connect::{Conn, ConnectError, Plan, connect};
+use super::connect::{Conn, ConnectError, Plan, connect, stop_holder};
 use super::events::exit_report;
 use super::instructions::instructions;
 use super::profiles::{engine_argv, engine_kind};
 use super::projects::{spawn_failure, unavailable};
 use super::seed::corrupt;
 use super::session::{Actor, Answer, Closing, Flow, Inner, Link, Up, Waiting};
-use super::turn::{CLOSING, STARTING, busy};
+use super::turn::{CLOSING, busy};
 use crate::hub::now_ms;
 use crate::server::{Failure, SharedState};
-
-/// How long a closed session's agent gets to exit after the kill.
-const CLOSE_WAIT: Duration = Duration::from_secs(10);
 
 impl Actor {
     /// The holder request and the open meta for this session.
@@ -79,8 +76,16 @@ impl Actor {
         let (generation, inner) = (self.generation, self.inner.clone());
 
         tokio::spawn(async move {
-            let result = connect(spawner, plan).await;
-            let _ = inner.send(Inner::Connected { generation, result });
+            // A task that ended (the session was closed) cancels the connect.
+            let result = connect(spawner, plan, || inner.is_closed()).await;
+            let sent = inner.send(Inner::Connected { generation, result });
+
+            if let Err(SendError(Inner::Connected {
+                result: Ok(conn), ..
+            })) = sent
+            {
+                conn.client.kill();
+            }
         });
     }
 
@@ -91,6 +96,11 @@ impl Actor {
         result: Result<Conn, ConnectError>,
     ) {
         if generation != self.generation {
+            // A cancelled start: its agent is not wanted.
+            if let Ok(conn) = result {
+                conn.client.kill();
+            }
+
             return;
         }
 
@@ -180,21 +190,15 @@ impl Actor {
     }
 
     pub(super) async fn on_close(&mut self, app: &SharedState, reply: Answer) -> Flow {
-        if self.closing.is_some() || matches!(self.link, Link::Connecting) {
-            let refusal = if self.closing.is_some() {
-                CLOSING
-            } else {
-                STARTING
-            };
-
-            let _ = reply.send(Err(busy(refusal)));
+        if self.closing.is_some() {
+            let _ = reply.send(Err(busy(CLOSING)));
 
             return Flow::Stay;
         }
 
         self.closing = Some(Closing {
             reply,
-            deadline: Instant::now() + CLOSE_WAIT,
+            deadline: Instant::now() + self.timings.close_wait,
         });
 
         match &self.link {
@@ -204,18 +208,39 @@ impl Actor {
 
                 Flow::Stay
             }
-            _ => self.finish_close(app).await,
+            // A start in progress is dropped: its result is of an older generation, and its
+            // connect, which sees the task gone, stops the holder it brought up.
+            Link::Connecting => {
+                self.generation += 1;
+
+                self.finish_close(app).await
+            }
+            Link::Down => self.finish_close(app).await,
         }
     }
 
+    /// Stops the session's holder through the spawner, for an agent that ignored the kill.
+    pub(super) async fn kill_holder(&self, app: &SharedState) {
+        if let Some(spawner) = &app.spawner {
+            stop_holder(spawner.as_ref(), &self.row.id).await;
+        }
+    }
+
+    /// Ends the session: its connection goes, it is saved and closed, and the close (and a start
+    /// it cancelled) are answered with the closed session.
     pub(super) async fn finish_close(&mut self, app: &SharedState) -> Flow {
         self.drop_link();
         self.persist.touch();
         self.save(app, true).await;
         self.set_state(app, SessionState::Closed, None).await;
 
-        if let Some(closing) = self.closing.take() {
-            let _ = closing.reply.send(Ok(self.session_reply()));
+        let replies = [
+            self.closing.take().map(|closing| closing.reply),
+            self.waiting.take().map(|waiting| waiting.reply),
+        ];
+
+        for reply in replies.into_iter().flatten() {
+            let _ = reply.send(Ok(self.session_reply()));
         }
 
         Flow::Exit

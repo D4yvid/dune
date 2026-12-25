@@ -58,8 +58,23 @@ async fn a_session_starts_answers_a_prompt_and_lists_its_items() {
 #[tokio::test]
 async fn items_arrive_as_session_item_events_in_order() {
     let mut env = env().await;
-    let session = start(&mut env.client, Some("hi")).await;
+
+    // The start's answer may come after the first item events: read them all.
+    env.client
+        .send_command("start", start_command(Some("hi"), None))
+        .await;
+
     let events = turn_end(&mut env.client).await;
+    let session = events
+        .iter()
+        .find_map(|event| match event {
+            Event::Result(result) => match &result.reply {
+                Reply::Session { session } => Some(session.clone()),
+                _ => None,
+            },
+            _ => None,
+        })
+        .unwrap();
     let mut seen: Vec<Option<SessionItem>> = Vec::new();
 
     for event in events {
@@ -121,7 +136,7 @@ async fn a_permission_request_waits_for_the_owner_and_continues_after_the_answer
         option_id: "allow".to_owned(),
     };
 
-    assert_eq!(env.client.request("answer", answer).await, Reply::Ok);
+    assert_eq!(ask(&mut env.client, "answer", answer).await, Reply::Ok);
 
     turn_end(&mut env.client).await;
 

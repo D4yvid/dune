@@ -6,6 +6,7 @@ use std::path::Path;
 use std::process::{Command, Stdio};
 use std::time::Duration;
 
+use dune_daemon::agents::SessionTimings;
 use dune_daemon::auth::verify_password;
 use dune_daemon::config::ServerConfig;
 use dune_daemon::server;
@@ -81,6 +82,7 @@ async fn serve_creates_a_private_data_dir() {
         owner_password: None,
         limits: dune_daemon::limits::Limits::default(),
         spawner: None,
+        sessions: SessionTimings::default(),
     };
 
     drop(server::bind(config).await.unwrap());

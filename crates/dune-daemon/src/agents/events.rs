@@ -20,16 +20,14 @@ impl Actor {
             AcpEvent::Update(params) => {
                 let changes = self.transcript.apply(&params);
 
-                self.persist.folded();
-                self.publish_items(app, &changes);
+                self.folded(&changes);
                 self.sync_meta(app).await;
             }
             AcpEvent::Permission { id, params } => {
                 let changes = self.transcript.push_permission(&id, &params);
 
                 self.permissions.insert(id.to_string(), id);
-                self.persist.folded();
-                self.publish_items(app, &changes);
+                self.folded(&changes);
                 self.set_state(app, SessionState::WaitingOwner, None).await;
             }
             AcpEvent::Orphan(message) => {
@@ -44,8 +42,7 @@ impl Actor {
                 let text = format!("an agent message of {bytes} bytes was too large and is lost");
                 let changes = self.transcript.push_error(text);
 
-                self.persist.folded();
-                self.publish_items(app, &changes);
+                self.folded(&changes);
             }
             AcpEvent::Exited(tail) => return self.on_exited(app, &tail).await,
             AcpEvent::Disconnected => return self.on_lost(app).await,
@@ -106,12 +103,17 @@ impl Actor {
         self.announce(app);
     }
 
-    /// Forgets the connection and everything that lived on it.
+    /// Forgets the connection and everything that lived on it. Its open permission requests
+    /// can no longer be answered: they are marked expired.
     pub(super) fn drop_link(&mut self) {
         self.link = Link::Down;
         self.events = None;
         self.turn = None;
         self.permissions.clear();
+
+        let changes = self.transcript.expire_permissions();
+
+        self.changed(&changes);
     }
 
     async fn on_exited(&mut self, app: &SharedState, tail: &str) -> Flow {
@@ -147,8 +149,7 @@ impl Actor {
     pub(super) async fn fail(&mut self, app: &SharedState, item: String, error: String) {
         let changes = self.transcript.push_error(item);
 
-        self.publish_items(app, &changes);
-        self.persist.touch();
+        self.changed(&changes);
         self.save(app, true).await;
         self.set_state(app, SessionState::Error, Some(error)).await;
     }

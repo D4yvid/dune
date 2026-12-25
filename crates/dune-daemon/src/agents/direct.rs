@@ -9,7 +9,7 @@ use dune_launcher::policy::{
     check_clone_url, check_env, check_import_path, check_name, check_session_id, project_dir,
 };
 
-use super::direct_run::{RunFailure, SOCKET, lent_env, run, start_holder};
+use super::direct_run::{HolderPids, RunFailure, SOCKET, lent_env, run, start_holder};
 use super::{HolderHandle, HolderRequest, SpawnError, SpawnFuture, Spawner};
 
 const COMMAND_LIMIT: Duration = Duration::from_secs(60);
@@ -25,6 +25,7 @@ pub struct DirectSpawner {
     git: OsString,
     clone_limit: Duration,
     idle_ttl: Option<Duration>,
+    pids: HolderPids,
 }
 
 impl DirectSpawner {
@@ -41,6 +42,7 @@ impl DirectSpawner {
             git: "git".into(),
             clone_limit: CLONE_LIMIT,
             idle_ttl: None,
+            pids: HolderPids::default(),
         }
     }
 
@@ -174,9 +176,11 @@ impl DirectSpawner {
         } else {
             PathBuf::from(program)
         };
+
         let argv = self.holder_argv(&request.session, &session_dir, &cwd, &program, args);
 
-        let socket = start_holder(&argv, env, &session_dir).await?;
+        let held = (request.session.as_str(), &self.pids);
+        let socket = start_holder(&argv, env, &session_dir, held).await?;
 
         Ok(HolderHandle { socket, cwd })
     }
@@ -214,6 +218,7 @@ impl DirectSpawner {
         let Some(name) = request.project.clone() else {
             return private_dir(&self.state_dir.join("scratch").join(&request.session)).await;
         };
+
         let root = self.projects_root.clone();
 
         blocking(move || project_dir(&root, &name)).await
@@ -270,6 +275,19 @@ impl Spawner for DirectSpawner {
         let (path, root) = (path.to_owned(), self.projects_root.clone());
 
         Box::pin(blocking(move || check_import_path(&path, &root)))
+    }
+
+    fn kill_holder<'a>(&'a self, session: &'a str) -> SpawnFuture<'a, ()> {
+        Box::pin(async move {
+            check_session_id(session).map_err(|error| SpawnError::BadRequest(error.0))?;
+
+            match self.pids.get(session) {
+                Some(pid) => dune_acp::process::kill_group(pid).map_err(|error| {
+                    SpawnError::Internal(format!("cannot kill the holder: {error}"))
+                }),
+                None => Ok(()),
+            }
+        })
     }
 
     fn projects_root(&self) -> Option<&Path> {

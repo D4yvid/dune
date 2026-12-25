@@ -15,6 +15,7 @@ use dune_store::devices::{self, DeviceRow};
 use tokio::sync::OwnedSemaphorePermit;
 use tokio::sync::broadcast::{self, error::RecvError};
 use tokio::sync::watch;
+use tokio::task::{JoinError, JoinSet};
 use tokio::time::Interval;
 
 use super::SharedState;
@@ -44,6 +45,8 @@ enum Input {
     Ping,
     Frame(Option<Result<Message, axum::Error>>),
     Live(Result<Envelope, RecvError>),
+    /// A command that ran off the loop finished.
+    Done(Result<Event, JoinError>),
 }
 
 #[derive(Debug, PartialEq, Eq)]
@@ -70,6 +73,8 @@ struct Session {
     pings: Interval,
     /// Pings sent since the last pong.
     unanswered: u32,
+    /// Commands that may wait long, running off the loop; they end with the connection.
+    running: JoinSet<Event>,
     /// Holds one of the server's session slots until the session ends.
     _slot: OwnedSemaphorePermit,
 }
@@ -108,6 +113,7 @@ pub(crate) async fn run(
         hello_by,
         pings,
         unanswered: 0,
+        running: JoinSet::new(),
         _slot: slot,
     };
 
@@ -186,19 +192,30 @@ impl Session {
                 _ = self.pings.tick() => Input::Ping,
                 frame = self.socket.recv() => Input::Frame(frame),
                 live = recv_live(self.live.as_mut()) => Input::Live(live),
+                Some(done) = self.running.join_next() => Input::Done(done),
             };
 
-            let step = match input {
-                Input::Revoked => Step::Close(CLOSE_POLICY, "device revoked"),
-                Input::GoingAway => Step::Close(CLOSE_GOING_AWAY, "server shutting down"),
-                Input::HelloTimeout => Step::Close(CLOSE_POLICY, "no hello in time"),
-                Input::Ping => self.on_ping_tick().await,
-                Input::Frame(frame) => self.on_frame(frame).await,
-                Input::Live(live) => self.on_live(live).await,
-            };
+            let step = self.on_input(input).await;
 
             if step != Step::Continue {
                 return step;
+            }
+        }
+    }
+
+    async fn on_input(&mut self, input: Input) -> Step {
+        match input {
+            Input::Revoked => Step::Close(CLOSE_POLICY, "device revoked"),
+            Input::GoingAway => Step::Close(CLOSE_GOING_AWAY, "server shutting down"),
+            Input::HelloTimeout => Step::Close(CLOSE_POLICY, "no hello in time"),
+            Input::Ping => self.on_ping_tick().await,
+            Input::Frame(frame) => self.on_frame(frame).await,
+            Input::Live(live) => self.on_live(live).await,
+            Input::Done(Ok(event)) => self.send(&direct(event)).await,
+            Input::Done(Err(error)) => {
+                tracing::error!(%error, "a command task failed");
+
+                Step::Continue
             }
         }
     }

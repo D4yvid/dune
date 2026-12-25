@@ -4,99 +4,23 @@
 use std::collections::HashMap;
 use std::sync::{Arc, Weak};
 
-use dune_acp::client::{AcpClient, AcpError, AcpEvent};
+use dune_acp::client::AcpEvent;
 use dune_core::transcript::Transcript;
-use dune_proto::Reply;
 use dune_proto::model::session::EngineKind;
-use dune_proto::model::transcript::SessionItem;
 use dune_store::profiles::ProfileRow;
 use dune_store::projects::ProjectRow;
 use dune_store::sessions::SessionRow;
 use serde_json::Value;
-use tokio::sync::{mpsc, oneshot};
+use tokio::sync::mpsc;
 use tokio::time::Instant;
 
-use super::connect::{Conn, ConnectError};
+use super::SessionTimings;
+pub(crate) use super::ops::{Answer, Op, Seed};
+pub(super) use super::ops::{Closing, Flow, Inner, Link, Up, Waiting};
+use super::outbox::Outbox;
 use super::persist::Persist;
 use super::report::page;
-use crate::server::{AppState, Failure, SharedState};
-
-/// Where a session command's answer goes.
-pub(crate) type Answer = oneshot::Sender<Result<Reply, Failure>>;
-
-/// A command for a session task.
-pub(crate) enum Op {
-    /// Brings the agent up if it is not, then sends `text` (a bare start has none).
-    Prompt {
-        text: Option<String>,
-        reply: Answer,
-    },
-    Answer {
-        request_id: String,
-        option_id: String,
-        reply: Answer,
-    },
-    Close {
-        reply: Answer,
-    },
-    Transcript {
-        from: u32,
-        limit: u32,
-        reply: Answer,
-    },
-}
-
-/// What a session task starts from.
-pub(crate) struct Seed {
-    pub row: SessionRow,
-    pub profile: ProfileRow,
-    pub engine: EngineKind,
-    pub project: Option<ProjectRow>,
-    pub items: Vec<SessionItem>,
-}
-
-/// Results of work the task started, tagged with the connection generation they belong to (moe
-/// ADR 0033): one from an older connection is ignored.
-pub(super) enum Inner {
-    Connected {
-        generation: u64,
-        result: Result<Conn, ConnectError>,
-    },
-    TurnDone {
-        generation: u64,
-        result: Result<Value, AcpError>,
-    },
-}
-
-pub(super) enum Link {
-    Down,
-    Connecting,
-    Up(Up),
-}
-
-pub(super) struct Up {
-    pub client: AcpClient,
-    pub acp_id: String,
-    /// The harness rule still has to lead the next prompt (acp-command profiles only).
-    pub instruct: bool,
-}
-
-/// A prompt, or a bare start, waiting for the agent to come up.
-pub(super) struct Waiting {
-    pub text: Option<String>,
-    pub reply: Answer,
-}
-
-pub(super) struct Closing {
-    pub reply: Answer,
-    pub deadline: Instant,
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(super) enum Flow {
-    Stay,
-    Exit,
-}
+use crate::server::{AppState, SharedState};
 
 pub(crate) struct Actor {
     /// Weak, so a stopped server drops its state (and its store lock) while sessions still run.
@@ -120,6 +44,11 @@ pub(crate) struct Actor {
     pub(super) permissions: HashMap<String, Value>,
     pub(super) waiting: Option<Waiting>,
     pub(super) closing: Option<Closing>,
+    /// Item events not published yet.
+    pub(super) outbox: Outbox,
+    /// When the task last had something to do.
+    active: Instant,
+    pub(super) timings: SessionTimings,
 }
 
 enum Input {
@@ -127,7 +56,9 @@ enum Input {
     Event(Option<AcpEvent>),
     Inner(Option<Inner>),
     Save,
+    Flush,
     CloseTimeout,
+    Evict,
 }
 
 impl Actor {
@@ -135,16 +66,25 @@ impl Actor {
     pub(crate) fn spawn(app: &SharedState, seed: Seed, token: u64) -> mpsc::UnboundedSender<Op> {
         let (ops_tx, ops) = mpsc::unbounded_channel();
         let (inner, inner_rx) = mpsc::unbounded_channel();
-        let transcript = Transcript {
+        let timings = app.sessions.timings();
+        let mut transcript = Transcript {
             items: seed.items,
             resume_token: seed.row.resume_token.clone(),
             title: None,
         };
 
-        let actor = Actor {
+        // No agent connection lives yet: permission requests still open in the store can never
+        // be answered.
+        let expired = transcript.expire_permissions();
+
+        let mut actor = Actor {
             app: Arc::downgrade(app),
             token,
-            persist: Persist::new(seed.row.last_applied_seq, seed.row.resume_token.clone()),
+            persist: Persist::new(
+                seed.row.last_applied_seq,
+                seed.row.resume_token.clone(),
+                transcript.items.len(),
+            ),
             row: seed.row,
             profile: seed.profile,
             engine: seed.engine,
@@ -160,8 +100,13 @@ impl Actor {
             permissions: HashMap::new(),
             waiting: None,
             closing: None,
+            outbox: Outbox::new(timings.flush),
+            active: Instant::now(),
+            timings,
         };
 
+        actor.persist.changed(&expired);
+        actor.outbox.add(&expired);
         tokio::spawn(actor.run());
 
         ops_tx
@@ -169,19 +114,27 @@ impl Actor {
 
     async fn run(mut self) {
         loop {
+            let evict_at = self.evict_at();
             let input = tokio::select! {
                 op = self.ops.recv() => Input::Op(op),
                 event = next_event(self.events.as_mut()) => Input::Event(event),
                 inner = self.inner_rx.recv() => Input::Inner(inner),
                 () = sleep_until(self.persist.due()) => Input::Save,
+                () = sleep_until(self.outbox.due()) => Input::Flush,
                 () = sleep_until(self.closing.as_ref().map(|c| c.deadline)) => Input::CloseTimeout,
+                () = sleep_until(evict_at) => Input::Evict,
             };
 
             let Some(app) = self.app.upgrade() else {
                 return;
             };
 
+            if matches!(input, Input::Op(_) | Input::Event(_) | Input::Inner(_)) {
+                self.active = Instant::now();
+            }
+
             if self.step(&app, input).await == Flow::Exit {
+                self.flush(&app);
                 app.sessions.remove(&self.row.id, self.token);
 
                 return;
@@ -208,17 +161,44 @@ impl Actor {
             }
             // The task holds a sender itself, so this channel never ends.
             Input::Inner(None) => Flow::Stay,
+            timer => self.on_timer(app, timer).await,
+        }
+    }
+
+    async fn on_timer(&mut self, app: &SharedState, timer: Input) -> Flow {
+        match timer {
             Input::Save => {
                 self.save(app, false).await;
+
+                Flow::Stay
+            }
+            Input::Flush => {
+                self.flush(app);
 
                 Flow::Stay
             }
             Input::CloseTimeout => {
                 tracing::warn!(session = %self.row.id, "the agent did not exit after the kill");
 
+                self.kill_holder(app).await;
                 self.finish_close(app).await
             }
+            // The next command loads the session from the store again; a failed save keeps the
+            // task, which retries it.
+            Input::Evict if self.save(app, true).await => Flow::Exit,
+            _ => Flow::Stay,
         }
+    }
+
+    /// When the task may end for lack of use: never while an agent is connected or coming up,
+    /// or a close or a turn runs.
+    fn evict_at(&self) -> Option<Instant> {
+        let quiet = matches!(self.link, Link::Down)
+            && self.waiting.is_none()
+            && self.closing.is_none()
+            && self.turn.is_none();
+
+        quiet.then(|| self.active + self.timings.idle_ttl)
     }
 
     async fn on_op(&mut self, app: &SharedState, op: Op) -> Flow {

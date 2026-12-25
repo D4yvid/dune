@@ -104,6 +104,19 @@ impl Spawner for LauncherSpawner {
         Box::pin(self.project(request, SPAWN_LIMIT))
     }
 
+    fn kill_holder<'a>(&'a self, session: &'a str) -> SpawnFuture<'a, ()> {
+        let request = Request::KillHolder {
+            session: session.to_owned(),
+        };
+
+        Box::pin(async move {
+            match self.ask(request, SPAWN_LIMIT).await? {
+                Reply::Killed { .. } => Ok(()),
+                other => Err(unexpected(&other)),
+            }
+        })
+    }
+
     fn projects_root(&self) -> Option<&Path> {
         Some(&self.projects_root)
     }

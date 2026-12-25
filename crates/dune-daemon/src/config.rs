@@ -6,7 +6,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::Duration;
 
-use crate::agents::Spawner;
+use crate::agents::{SessionTimings, Spawner};
 use crate::limits::Limits;
 
 /// Default listen address: loopback only.
@@ -31,6 +31,8 @@ pub struct ServerConfig {
     pub limits: Limits,
     /// How agents start and project folders are made; `None` runs without agents.
     pub spawner: Option<Arc<dyn Spawner>>,
+    /// How long session tasks wait for things.
+    pub sessions: SessionTimings,
 }
 
 /// The platform data directory for dune, if the home directory is known.

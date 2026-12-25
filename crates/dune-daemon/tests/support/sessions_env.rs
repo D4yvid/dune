@@ -5,7 +5,7 @@ use std::path::Path;
 use std::sync::Arc;
 use std::time::Duration;
 
-use dune_daemon::agents::{DirectSpawner, Spawner};
+use dune_daemon::agents::{DirectSpawner, SessionTimings, Spawner};
 use dune_proto::model::session::{Session, SessionState};
 use dune_proto::model::transcript::SessionItem;
 use dune_proto::{Command, ErrorCode, Event, Reply};
@@ -58,11 +58,21 @@ pub async fn env() -> Env {
 
 /// A server with `profiles`, and `spawner` (the direct one when `None`).
 pub async fn env_with(profiles: Vec<ProfileRow>, custom: Option<Arc<dyn Spawner>>) -> Env {
+    env_timed(profiles, custom, SessionTimings::default()).await
+}
+
+/// [`env_with`], with the session tasks' `timings`.
+pub async fn env_timed(
+    profiles: Vec<ProfileRow>,
+    custom: Option<Arc<dyn Spawner>>,
+    timings: SessionTimings,
+) -> Env {
     let (root, state) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
     let spawner = custom.unwrap_or_else(|| Arc::new(spawner(root.path(), state.path())));
     let setup = Setup {
         spawner: Some(spawner),
         profiles,
+        sessions: timings,
         ..Setup::default()
     };
 
@@ -129,7 +139,7 @@ fn session_of(reply: Reply) -> Session {
 
 /// Starts a projectless fake session.
 pub async fn start(client: &mut WsClient, prompt: Option<&str>) -> Session {
-    session_of(client.request("start", start_command(prompt, None)).await)
+    session_of(ask(client, "start", start_command(prompt, None)).await)
 }
 
 pub async fn prompt(client: &mut WsClient, session_id: &str, text: &str) -> Session {
@@ -138,7 +148,7 @@ pub async fn prompt(client: &mut WsClient, session_id: &str, text: &str) -> Sess
         text: text.to_owned(),
     };
 
-    session_of(client.request("prompt", command).await)
+    session_of(ask(client, "prompt", command).await)
 }
 
 pub async fn close(client: &mut WsClient, session_id: &str) -> Session {
@@ -146,19 +156,22 @@ pub async fn close(client: &mut WsClient, session_id: &str) -> Session {
         session_id: session_id.to_owned(),
     };
 
-    session_of(client.request("close", command).await)
+    session_of(ask(client, "close", command).await)
+}
+
+/// The reply a command gets; the events read before it stay for the next reads.
+pub async fn ask(client: &mut WsClient, id: &str, command: Command) -> Reply {
+    match client.request_keeping(id, command).await {
+        Event::Result(result) => result.reply,
+        other => panic!("expected a result, got {other:?}"),
+    }
 }
 
 /// The error a command gets.
 pub async fn refused(client: &mut WsClient, command: Command) -> (ErrorCode, String) {
-    client.send_command("refused", command).await;
-
-    loop {
-        match client.next_envelope().await.event {
-            Event::Error(error) => return (error.code, error.message),
-            Event::Result(result) => panic!("expected an error, got {result:?}"),
-            _ => {}
-        }
+    match client.request_keeping("refused", command).await {
+        Event::Error(error) => (error.code, error.message),
+        other => panic!("expected an error, got {other:?}"),
     }
 }
 
@@ -215,7 +228,7 @@ pub async fn transcript(client: &mut WsClient, session_id: &str) -> Vec<SessionI
         limit: 1000,
     };
 
-    match client.request("transcript", command).await {
+    match ask(client, "transcript", command).await {
         Reply::SessionTranscript { items, .. } => items,
         other => panic!("expected a transcript, got {other:?}"),
     }
@@ -233,13 +246,19 @@ pub fn agent_texts(items: &[SessionItem]) -> Vec<String> {
 }
 
 pub async fn listed(client: &mut WsClient) -> Vec<Session> {
-    match client
-        .request("list", Command::SessionList { project_id: None })
-        .await
-    {
+    match ask(client, "list", Command::SessionList { project_id: None }).await {
         Reply::SessionList { sessions } => sessions,
         other => panic!("expected a session list, got {other:?}"),
     }
+}
+
+/// The socket the direct spawner's holder of `session` listens on.
+pub fn holder_socket(state: &Path, session: &str) -> std::path::PathBuf {
+    state.join("sessions").join(session).join("hold.sock")
+}
+
+pub fn listens(socket: &Path) -> bool {
+    std::os::unix::net::UnixStream::connect(socket).is_ok()
 }
 
 /// Polls `check` for up to five seconds.

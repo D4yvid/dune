@@ -73,14 +73,9 @@ async fn close_kills_the_holder_and_a_later_prompt_reopens_it() {
 
     assert_eq!(closed.state, SessionState::Closed);
 
-    let socket = env
-        .state
-        .path()
-        .join("sessions")
-        .join(&session.id)
-        .join("hold.sock");
+    let socket = holder_socket(env.state.path(), &session.id);
 
-    assert!(eventually(|| std::os::unix::net::UnixStream::connect(&socket).is_err()).await);
+    assert!(eventually(|| !listens(&socket)).await);
     assert_eq!(listed(&mut env.client).await[0].state, SessionState::Closed);
 
     prompt(&mut env.client, &session.id, "again").await;
@@ -90,7 +85,9 @@ async fn close_kills_the_holder_and_a_later_prompt_reopens_it() {
     let last = agent_texts(&items).pop().unwrap();
 
     assert!(last.starts_with("resumed fake-1"), "{last}");
-    assert!(std::os::unix::net::UnixStream::connect(&socket).is_ok());
+    // The first prompt on the new connection carries the harness rule again.
+    assert!(last.contains("echo: dune harness rule"), "{last}");
+    assert!(listens(&socket));
 }
 
 #[tokio::test]

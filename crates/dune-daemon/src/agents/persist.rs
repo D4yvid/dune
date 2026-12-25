@@ -1,14 +1,15 @@
-//! Saving a live session: its transcript slices, its replay point and its resume token, in one
-//! transaction.
+//! Saving a live session: its changed transcript slices, its replay point and its resume token,
+//! in one transaction.
 //!
 //! The replay point is the latest `AcpEvent::Seq` applied. A holder line's events come before its
 //! seq, so between them the transcript is ahead of the seq; a save asked for then waits for the
 //! seq, so the stored items always match the stored replay point.
 
+use std::collections::BTreeSet;
 use std::time::Duration;
 
-use dune_core::transcript::Transcript;
-use dune_store::chunks::{self, SliceHashes};
+use dune_core::transcript::{Changes, Transcript};
+use dune_store::chunks::{self, CHUNK_ITEMS};
 use dune_store::sessions::{self, SessionRow};
 use dune_store::{Store, StoreError};
 use serde_json::Value;
@@ -18,9 +19,13 @@ use crate::hub::now_ms;
 
 /// The debounced save runs at most this often while the transcript changes.
 pub(super) const SAVE_EVERY: Duration = Duration::from_secs(5);
+/// A failing save is retried after this, doubling up to [`MAX_BACKOFF`].
+const FIRST_BACKOFF: Duration = Duration::from_secs(1);
+const MAX_BACKOFF: Duration = Duration::from_secs(60);
+/// A streak of failing saves is logged at most this often.
+const LOG_EVERY: Duration = Duration::from_secs(60);
 
 pub(super) struct Persist {
-    hashes: SliceHashes,
     /// Every holder line up to this seq is folded into the transcript.
     applied_seq: u64,
     /// Events were folded after the latest seq: their line is not complete yet.
@@ -29,19 +34,31 @@ pub(super) struct Persist {
     deferred: bool,
     /// Something changed since the last save.
     dirty: bool,
+    /// Slices whose items changed since the last save.
+    slices: BTreeSet<usize>,
+    /// How many items the store holds.
+    saved_len: usize,
     last: Instant,
+    /// Set while saves fail: the wait before the next attempt.
+    backoff: Option<Duration>,
+    /// When the current streak of failures was last logged.
+    logged: Option<Instant>,
     saved_token: Option<String>,
 }
 
 impl Persist {
-    pub(super) fn new(applied_seq: u64, saved_token: Option<String>) -> Self {
+    /// `saved_len` is how many items the store already holds.
+    pub(super) fn new(applied_seq: u64, saved_token: Option<String>, saved_len: usize) -> Self {
         Self {
-            hashes: SliceHashes::default(),
             applied_seq,
             mid_line: false,
             deferred: false,
             dirty: false,
+            slices: BTreeSet::new(),
+            saved_len,
             last: Instant::now(),
+            backoff: None,
+            logged: None,
             saved_token,
         }
     }
@@ -54,14 +71,22 @@ impl Persist {
         self.dirty = true;
     }
 
-    /// The transcript changed outside any holder line (a prompt, an answer, a turn end).
+    /// Something to save that is not an item (the seq, the resume token, a close).
     pub(super) fn touch(&mut self) {
         self.dirty = true;
     }
 
-    /// Events of a holder line were folded; its seq follows.
-    pub(super) fn folded(&mut self) {
+    /// The items `changes` names changed outside any holder line (a prompt, an answer, a turn
+    /// end).
+    pub(super) fn changed(&mut self, changes: &Changes) {
         self.dirty = true;
+        self.slices
+            .extend(changes.iter().map(|index| index / CHUNK_ITEMS));
+    }
+
+    /// Events of a holder line changed `changes`; its seq follows.
+    pub(super) fn folded(&mut self, changes: &Changes) {
+        self.changed(changes);
         self.mid_line = true;
     }
 
@@ -74,14 +99,41 @@ impl Persist {
         std::mem::take(&mut self.deferred)
     }
 
-    /// When the debounced save is due, if one is.
+    /// When the debounced save (or the retry of a failed one) is due, if one is.
     pub(super) fn due(&self) -> Option<Instant> {
-        (self.dirty && !self.mid_line).then_some(self.last + SAVE_EVERY)
+        let wait = self.backoff.unwrap_or(SAVE_EVERY);
+
+        (self.dirty && !self.mid_line).then_some(self.last + wait)
     }
 
-    /// Saves the transcript with the replay point and the resume token. Unless `force`, a save
-    /// asked for mid-line is deferred to the next seq. `force` is for points where no line can
-    /// follow (the agent is gone) or none was read yet.
+    #[cfg(test)]
+    fn pending_slices(&self) -> Vec<usize> {
+        self.slices.iter().copied().collect()
+    }
+
+    /// The changed slices to write, and how many slices the transcript has. A transcript that
+    /// shrank rewrites its new last slice.
+    fn slices_to_write(
+        &self,
+        items: &[dune_proto::model::transcript::SessionItem],
+    ) -> (Vec<usize>, usize) {
+        let count = items.len().div_ceil(CHUNK_ITEMS);
+        let mut slices = self.slices.clone();
+
+        if items.len() < self.saved_len && count > 0 {
+            slices.insert(count - 1);
+        }
+
+        (
+            slices.into_iter().filter(|index| *index < count).collect(),
+            count,
+        )
+    }
+
+    /// Saves the changed slices with the replay point and the resume token. Unless `force`, a
+    /// save asked for mid-line is deferred to the next seq. `force` is for points where no line
+    /// can follow (the agent is gone) or none was read yet. A failure is logged (once per minute
+    /// while it lasts) and retried with a growing delay.
     pub(super) async fn save(
         &mut self,
         store: &Store,
@@ -95,73 +147,89 @@ impl Persist {
             return Ok(());
         }
 
-        let items = transcript
-            .items
-            .iter()
-            .map(serde_json::to_value)
-            .collect::<Result<Vec<Value>, _>>()?;
+        let written = self.write(store, row, transcript).await;
 
+        match &written {
+            Ok(()) => self.succeeded(row, transcript),
+            Err(error) => self.failed(row, error),
+        }
+
+        written
+    }
+
+    async fn write(
+        &self,
+        store: &Store,
+        row: &SessionRow,
+        transcript: &Transcript,
+    ) -> Result<(), StoreError> {
+        let (indices, count) = self.slices_to_write(&transcript.items);
+        let slices = indices
+            .into_iter()
+            .map(|index| {
+                let slice = transcript
+                    .items
+                    .iter()
+                    .skip(index * CHUNK_ITEMS)
+                    .take(CHUNK_ITEMS);
+                let values = slice
+                    .map(serde_json::to_value)
+                    .collect::<Result<Vec<Value>, _>>()?;
+
+                Ok((index, values))
+            })
+            .collect::<Result<Vec<_>, StoreError>>()?;
         let token = transcript.resume_token.clone();
         let connection = (token != self.saved_token)
             .then(|| row.acp_session_id.clone().zip(row.holder_socket.clone()))
             .flatten();
+        let (id, seq) = (row.id.clone(), self.applied_seq);
 
-        let (id, seq, cache) = (row.id.clone(), self.applied_seq, self.hashes.clone());
-        let stored = token.clone();
-
-        let hashes = store
+        store
             .write(move |tx| {
-                let hashes = chunks::save_transcript(tx, &id, &items, seq, &cache)?;
+                chunks::save_slices(tx, &id, &slices, count, seq)?;
 
                 if let Some((acp, socket)) = connection {
-                    sessions::set_connection(tx, &id, &acp, stored.as_deref(), &socket, now_ms())?;
+                    sessions::set_connection(tx, &id, &acp, token.as_deref(), &socket, now_ms())?;
                 }
 
-                Ok(hashes)
+                Ok(())
             })
-            .await?;
+            .await
+    }
 
-        self.hashes = hashes;
+    fn succeeded(&mut self, row: &SessionRow, transcript: &Transcript) {
+        if self.backoff.take().is_some() {
+            tracing::info!(session = %row.id, "transcript saves work again");
+        }
+
+        self.logged = None;
+        self.slices.clear();
+        self.saved_len = transcript.items.len();
         self.dirty = false;
         self.deferred = false;
         self.last = Instant::now();
 
         if row.acp_session_id.is_some() && row.holder_socket.is_some() {
-            self.saved_token = token;
+            self.saved_token = transcript.resume_token.clone();
         }
+    }
 
-        Ok(())
+    fn failed(&mut self, row: &SessionRow, error: &StoreError) {
+        let now = Instant::now();
+        let backoff = self
+            .backoff
+            .map_or(FIRST_BACKOFF, |backoff| (backoff * 2).min(MAX_BACKOFF));
+
+        self.backoff = Some(backoff);
+        self.last = now;
+
+        if self.logged.is_none_or(|logged| now >= logged + LOG_EVERY) {
+            self.logged = Some(now);
+            tracing::error!(%error, session = %row.id, retry_in = ?backoff, "cannot save the transcript");
+        }
     }
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn a_save_waits_for_the_seq_of_a_half_folded_line() {
-        let mut persist = Persist::new(0, None);
-
-        persist.folded();
-
-        assert_eq!(persist.due(), None);
-        assert!(!persist.seq(1));
-
-        persist.folded();
-        persist.deferred = true;
-
-        assert!(persist.seq(2));
-        assert!(persist.due().is_some());
-    }
-
-    #[test]
-    fn nothing_is_due_until_something_changes() {
-        let mut persist = Persist::new(7, None);
-
-        assert_eq!(persist.due(), None);
-
-        persist.touch();
-
-        assert_eq!(persist.due(), Some(persist.last + SAVE_EVERY));
-    }
-}
+mod tests;

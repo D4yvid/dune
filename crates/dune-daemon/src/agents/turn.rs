@@ -14,7 +14,8 @@ use crate::server::{Failure, SharedState};
 
 /// Task 12 queues a prompt that arrives during a turn; until then it is refused.
 const WORKING: &str = "the session is working; send the prompt when the turn has ended";
-pub(super) const STARTING: &str = "the session is starting";
+const STARTING: &str = "the session is starting";
+const EXPIRED: &str = "that permission request expired when the agent's connection ended";
 pub(super) const CLOSING: &str = "the session is closing";
 
 pub(super) fn busy(message: &str) -> Failure {
@@ -66,6 +67,7 @@ impl Actor {
         let Link::Up(up) = &mut self.link else {
             return;
         };
+
         let mut blocks = Vec::new();
 
         if std::mem::take(&mut up.instruct) {
@@ -84,8 +86,7 @@ impl Actor {
 
         let changes = self.transcript.push_user(text, now_ms(), false);
 
-        self.publish_items(app, &changes);
-        self.persist.touch();
+        self.changed(&changes);
         self.turn = Some(Instant::now());
         self.set_state(app, SessionState::Working, None).await;
     }
@@ -116,7 +117,7 @@ impl Actor {
             Err(error) => {
                 let changes = self.transcript.push_error(error.to_string());
 
-                self.publish_items(app, &changes);
+                self.changed(&changes);
                 self.end_turn(app, &json!({"stopReason": "error"}), started)
                     .await;
             }
@@ -129,10 +130,9 @@ impl Actor {
         let secs = u32::try_from(started.elapsed().as_secs()).unwrap_or(u32::MAX);
         let changes = self.transcript.end_turn(result, secs);
 
-        self.publish_items(app, &changes);
+        self.changed(&changes);
         self.turn = None;
         self.permissions.clear();
-        self.persist.touch();
         self.save(app, false).await;
         self.set_state(app, SessionState::Idle, None).await;
     }
@@ -144,14 +144,30 @@ impl Actor {
         option_id: &str,
     ) -> Result<Reply, Failure> {
         let bad = |message: &str| Failure::new(ErrorCode::BadRequest, message);
+        // An agent may reuse a request id: only the latest request with it counts.
+        let latest = self
+            .transcript
+            .items
+            .iter()
+            .rev()
+            .find_map(|item| match item {
+                SessionItem::Permission {
+                    request_id: asked,
+                    options,
+                    expired,
+                    ..
+                } if asked == request_id => Some((options, *expired)),
+                _ => None,
+            });
         let (Some(id), Link::Up(up)) = (self.permissions.get(request_id), &self.link) else {
-            return Err(bad("no permission request with that id is waiting"));
+            return Err(bad(match latest {
+                Some((_, true)) => EXPIRED,
+                _ => "no permission request with that id is waiting",
+            }));
         };
 
-        let offered = self.transcript.items.iter().any(|item| {
-            matches!(item, SessionItem::Permission { request_id: asked, options, .. }
-                if asked == request_id && options.iter().any(|option| option.id == option_id))
-        });
+        let offered =
+            latest.is_some_and(|(options, _)| options.iter().any(|option| option.id == option_id));
 
         if !offered {
             return Err(bad("that option was not offered"));
@@ -164,8 +180,7 @@ impl Actor {
 
         let changes = self.transcript.answer_permission(request_id, option_id);
 
-        self.publish_items(app, &changes);
-        self.persist.touch();
+        self.changed(&changes);
 
         if self.permissions.is_empty() && self.turn.is_some() {
             self.set_state(app, SessionState::Working, None).await;

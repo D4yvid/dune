@@ -21,8 +21,7 @@ use dune_store::{Reader, Store, StoreError, owner};
 use tokio::net::TcpListener;
 use tokio::task::JoinHandle;
 
-use crate::agents::Spawner;
-use crate::agents::manager::SessionManager;
+use crate::agents::{SessionManager, Spawner};
 use crate::auth;
 use crate::config::{ServerConfig, create_data_dir, database_path};
 use crate::fixtures::{Fixtures, spawn_script};
@@ -55,7 +54,7 @@ pub(crate) struct AppState {
     pub allowed_origins: Vec<String>,
     pub insecure_http: bool,
     pub spawner: Option<Arc<dyn Spawner>>,
-    pub sessions: SessionManager,
+    pub sessions: Arc<SessionManager>,
 }
 
 pub(crate) type SharedState = Arc<AppState>;
@@ -81,6 +80,8 @@ impl AppState {
 pub struct Bound<F> {
     pub addr: SocketAddr,
     pub hub: Hub,
+    /// The live session tasks.
+    pub sessions: Arc<SessionManager>,
     pub serve: F,
 }
 
@@ -120,6 +121,7 @@ pub async fn start(
 
     let addr = listener.local_addr()?;
     let hub = state.hub.clone();
+    let sessions = Arc::clone(&state.sessions);
     let slots = state.slots.clone();
     // Created here, not in `serve`: dropping `serve` unpolled stops it too.
     let script = state
@@ -151,7 +153,12 @@ pub async fn start(
         Ok(())
     };
 
-    Ok(Bound { addr, hub, serve })
+    Ok(Bound {
+        addr,
+        hub,
+        sessions,
+        serve,
+    })
 }
 
 struct AbortOnDrop(JoinHandle<()>);
@@ -210,7 +217,7 @@ async fn open_state(config: &ServerConfig) -> anyhow::Result<SharedState> {
         allowed_origins: config.allowed_origins.clone(),
         insecure_http: config.insecure_http,
         spawner: config.spawner.clone(),
-        sessions: SessionManager::default(),
+        sessions: Arc::new(SessionManager::new(config.sessions)),
     }))
 }
 

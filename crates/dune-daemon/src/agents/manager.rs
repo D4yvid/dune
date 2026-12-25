@@ -4,6 +4,7 @@ use std::collections::HashMap;
 use std::sync::Mutex;
 use std::sync::PoisonError;
 use std::sync::atomic::{AtomicU64, Ordering};
+use std::time::Duration;
 
 use dune_proto::{Command, ErrorCode, Reply};
 use tokio::sync::{mpsc, oneshot};
@@ -22,14 +23,60 @@ struct Entry {
     ops: Ops,
 }
 
+/// How long session tasks wait for things.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct SessionTimings {
+    /// A task with no agent connection and nothing to do ends after this much quiet; the next
+    /// command loads the session from the store again.
+    pub idle_ttl: Duration,
+    /// How long a closed session's agent gets to exit after the kill, before its holder is
+    /// stopped through the spawner.
+    pub close_wait: Duration,
+    /// Item changes are published at most this often per item.
+    pub flush: Duration,
+}
+
+impl Default for SessionTimings {
+    fn default() -> Self {
+        Self {
+            idle_ttl: Duration::from_secs(15 * 60),
+            close_wait: Duration::from_secs(10),
+            flush: Duration::from_millis(50),
+        }
+    }
+}
+
 /// The tasks of the live sessions, by session id.
-#[derive(Default)]
-pub(crate) struct SessionManager {
+pub struct SessionManager {
     live: Mutex<HashMap<String, Entry>>,
     tokens: AtomicU64,
+    timings: SessionTimings,
 }
 
 impl SessionManager {
+    #[must_use]
+    pub fn new(timings: SessionTimings) -> Self {
+        Self {
+            live: Mutex::default(),
+            tokens: AtomicU64::new(0),
+            timings,
+        }
+    }
+
+    pub(crate) fn timings(&self) -> SessionTimings {
+        self.timings
+    }
+
+    /// The ids of the sessions whose task runs, sorted.
+    #[must_use]
+    pub fn live_ids(&self) -> Vec<String> {
+        let mut ids: Vec<String> = self.live().keys().cloned().collect();
+
+        ids.sort();
+
+        ids
+    }
+
     fn live(&self) -> std::sync::MutexGuard<'_, HashMap<String, Entry>> {
         self.live.lock().unwrap_or_else(PoisonError::into_inner)
     }
