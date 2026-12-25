@@ -82,11 +82,11 @@ export function codeState({ text, path, line, label, onlinepick }: CodeStateOpti
       indentationMarkers({
         thickness: 1,
         hideFirstIndent: true,
+        // The lit block follows the caret, and a read-only view has none.
+        highlightActiveBlock: false,
         colors: {
           light: 'var(--bg3)',
           dark: 'var(--bg3)',
-          activeLight: 'var(--grey-dim)',
-          activeDark: 'var(--grey-dim)',
         },
       }),
       highlightSpecialChars(),
