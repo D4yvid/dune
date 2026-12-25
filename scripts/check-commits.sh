@@ -17,4 +17,5 @@ while IFS=$'\t' read -r sha subject; do
   fi
 done < <(git log --format='%h%x09%s' "$1..HEAD")
 
+# Not redundant: a loop exits with its last command, which can hide an earlier failure.
 exit "$status"

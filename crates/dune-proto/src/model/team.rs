@@ -3,7 +3,6 @@ use ts_rs::TS;
 
 /// A team of agents inside a project.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
-#[ts(export)]
 pub struct Team {
     pub id: String,
     pub project_id: String,
@@ -16,13 +15,13 @@ pub struct Team {
 /// What an agent is doing right now.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[serde(rename_all = "snake_case")]
-#[ts(export)]
 pub enum AgentStatus {
     Idle,
     Working,
     WaitingOwner,
     Error,
-    /// A value this build does not know; render it generically.
+    /// Decode-only sentinel for a value this build does not know; render it
+    /// generically. Never sent on purpose.
     #[serde(other)]
     #[ts(skip)]
     Unknown,
@@ -30,7 +29,6 @@ pub enum AgentStatus {
 
 /// An agent that belongs to a team.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
-#[ts(export)]
 pub struct Agent {
     pub name: String,
     pub team_id: String,

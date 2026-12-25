@@ -6,8 +6,8 @@ use dune_proto::model::machine::MachineKind;
 use dune_proto::model::team::AgentStatus;
 use dune_proto::model::work_item::{WorkItemKind, WorkItemState};
 use dune_proto::{
-    ClientFrame, Command, Envelope, Event, StreamFrame, WireError, decode_client, decode_stream,
-    encode_stream,
+    ClientFrame, Command, Envelope, Event, Reply, StreamFrame, WireError, decode_client,
+    decode_stream, encode_stream, try_encode_envelope,
 };
 
 #[test]
@@ -138,4 +138,85 @@ fn a_command_with_bad_fields_keeps_its_id_in_the_error() {
 
     assert_eq!(err.command_id(), Some("c9"));
     assert_eq!(decode_client("{nope").unwrap_err().command_id(), None);
+}
+
+#[test]
+fn unknown_sentinels_serialize_with_a_lowercase_tag() {
+    assert_eq!(
+        serde_json::to_value(Command::Unknown).unwrap(),
+        serde_json::json!({"kind": "unknown"})
+    );
+    assert_eq!(
+        serde_json::to_value(Reply::Unknown).unwrap(),
+        serde_json::json!({"kind": "unknown"})
+    );
+    assert_eq!(
+        serde_json::to_value(Event::Unknown).unwrap(),
+        serde_json::json!({"type": "unknown"})
+    );
+}
+
+#[test]
+fn unknown_reply_kind_decodes_to_unknown() {
+    let reply: Reply = serde_json::from_str(r#"{"kind":"future.reply","extra":1}"#).unwrap();
+
+    assert_eq!(reply, Reply::Unknown);
+}
+
+#[test]
+fn an_unknown_command_with_extra_fields_decodes_to_unknown() {
+    let frame = decode_client(
+        r#"{"type":"command","id":"c1","command":{"kind":"nope.nope","a":1,"b":[2],"c":{"d":3}}}"#,
+    )
+    .unwrap();
+
+    match frame {
+        ClientFrame::Command(c) => assert_eq!(c.command, Command::Unknown),
+        other => panic!("expected command, got {other:?}"),
+    }
+}
+
+#[test]
+fn a_hello_with_a_resume_point_decodes_both_fields() {
+    let frame = decode_client(
+        r#"{"type":"hello","protocol":1,"client":"t","resume_from":42,"resume_run":"run-9"}"#,
+    )
+    .unwrap();
+
+    match frame {
+        ClientFrame::Hello(h) => {
+            assert_eq!(h.resume_from, Some(42));
+            assert_eq!(h.resume_run.as_deref(), Some("run-9"));
+        }
+        other => panic!("expected hello, got {other:?}"),
+    }
+}
+
+#[test]
+fn a_frame_without_type_is_an_unknown_frame_type() {
+    assert_eq!(
+        decode_client(r#"{"protocol":1}"#),
+        Err(WireError::UnknownFrameType(String::new()))
+    );
+}
+
+#[test]
+fn a_known_event_type_with_a_bad_payload_is_an_error_not_unknown() {
+    let bad = r#"{"v":1,"seq":1,"ts":1,"type":"resync","data":{"head_seq":"x"}}"#;
+
+    assert!(serde_json::from_str::<Envelope>(bad).is_err());
+
+    let missing = r#"{"v":1,"seq":1,"ts":1,"type":"agent.updated"}"#;
+
+    assert!(serde_json::from_str::<Envelope>(missing).is_err());
+}
+
+#[test]
+fn encoding_an_envelope_reports_failure_instead_of_hiding_it() {
+    let env: Envelope =
+        serde_json::from_str(r#"{"v":1,"seq":3,"ts":1,"type":"resync","data":{"head_seq":7}}"#)
+            .unwrap();
+    let text = try_encode_envelope(&env).unwrap();
+
+    assert_eq!(serde_json::from_str::<Envelope>(&text).unwrap(), env);
 }

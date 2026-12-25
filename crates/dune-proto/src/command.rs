@@ -4,7 +4,6 @@ use ts_rs::TS;
 /// A client request, tagged by `kind`.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[serde(tag = "kind")]
-#[ts(export)]
 pub enum Command {
     #[serde(rename = "device.list")]
     DeviceList,
@@ -30,14 +29,15 @@ pub enum Command {
     WorkItemList { project_id: String },
     #[serde(rename = "machine.list")]
     MachineList,
-    #[serde(other)]
+    /// Decode-only sentinel for a kind this build does not know; never sent
+    /// on purpose (it serializes as `{"kind":"unknown"}`).
+    #[serde(other, rename = "unknown")]
     #[ts(skip)]
     Unknown,
 }
 
 /// A command with the id the reply will echo.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
-#[ts(export)]
 pub struct CommandFrame {
     pub id: String,
     pub command: Command,

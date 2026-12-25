@@ -7,7 +7,6 @@ use ts_rs::TS;
 /// produced that sequence number (the `run_id` of an earlier `welcome`);
 /// otherwise the server answers with `resync`.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
-#[ts(export)]
 pub struct Hello {
     pub protocol: u32,
     pub client: String,
@@ -18,7 +17,7 @@ pub struct Hello {
 /// Server answer to `hello`, serialized as `{"type":"welcome",...}`.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[serde(from = "WelcomeWire", into = "WelcomeWire")]
-#[ts(export, as = "WelcomeWire")]
+#[ts(as = "WelcomeWire")]
 pub struct Welcome {
     pub protocol_min: u32,
     pub protocol_max: u32,

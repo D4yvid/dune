@@ -12,7 +12,6 @@ use crate::model::work_item::WorkItem;
 /// The successful answer to a command, tagged by `kind`.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
 #[serde(tag = "kind")]
-#[ts(export)]
 pub enum Reply {
     #[serde(rename = "device.list")]
     DeviceList { devices: Vec<Device> },
@@ -40,14 +39,15 @@ pub enum Reply {
     WorkItemList { items: Vec<WorkItem> },
     #[serde(rename = "machine.list")]
     MachineList { machines: Vec<Machine> },
-    #[serde(other)]
+    /// Decode-only sentinel for a kind this build does not know; never sent
+    /// on purpose (it serializes as `{"kind":"unknown"}`).
+    #[serde(other, rename = "unknown")]
     #[ts(skip)]
     Unknown,
 }
 
 /// Payload of a `result` event.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
-#[ts(export)]
 pub struct ResultData {
     pub id: String,
     pub reply: Reply,

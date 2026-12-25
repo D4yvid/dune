@@ -4,14 +4,14 @@ use ts_rs::TS;
 /// Why an item is waiting for the owner.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[serde(rename_all = "snake_case")]
-#[ts(export)]
 pub enum InboxKind {
     Plan,
     Deploy,
     Merge,
     Question,
     Permission,
-    /// A value this build does not know; render it generically.
+    /// Decode-only sentinel for a value this build does not know; render it
+    /// generically. Never sent on purpose.
     #[serde(other)]
     #[ts(skip)]
     Unknown,
@@ -19,7 +19,6 @@ pub enum InboxKind {
 
 /// Something that needs the owner; the decision happens in the thread.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
-#[ts(export)]
 pub struct InboxItem {
     pub id: String,
     pub project_id: String,

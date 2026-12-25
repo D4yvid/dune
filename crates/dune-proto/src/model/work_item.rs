@@ -1,24 +1,25 @@
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 
+/// What sort of work an item tracks.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[serde(rename_all = "snake_case")]
-#[ts(export)]
 pub enum WorkItemKind {
     Feature,
     Task,
     Bug,
     Finding,
     Chore,
-    /// A value this build does not know; render it generically.
+    /// Decode-only sentinel for a value this build does not know; render it
+    /// generically. Never sent on purpose.
     #[serde(other)]
     #[ts(skip)]
     Unknown,
 }
 
+/// Where a work item stands in its lifecycle.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[serde(rename_all = "snake_case")]
-#[ts(export)]
 pub enum WorkItemState {
     Backlog,
     Ready,
@@ -26,7 +27,8 @@ pub enum WorkItemState {
     Review,
     Done,
     Blocked,
-    /// A value this build does not know; render it generically.
+    /// Decode-only sentinel for a value this build does not know; render it
+    /// generically. Never sent on purpose.
     #[serde(other)]
     #[ts(skip)]
     Unknown,
@@ -34,7 +36,6 @@ pub enum WorkItemState {
 
 /// A unit of tracked work.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
-#[ts(export)]
 pub struct WorkItem {
     pub id: String,
     pub project_id: String,

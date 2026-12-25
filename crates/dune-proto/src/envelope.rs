@@ -5,7 +5,6 @@ use crate::event::Event;
 
 /// Server-to-client message wrapper; `ts` is unix milliseconds.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
-#[ts(export)]
 pub struct Envelope {
     pub v: u32,
     pub seq: u64,

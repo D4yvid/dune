@@ -17,4 +17,5 @@ while IFS= read -r file; do
 done < <(git ls-files --cached --others --exclude-standard -- '*.rs' '*.ts' '*.svelte' '*.sh' \
   ':!:web/src/lib/proto/**' ':!:crates/*/tests/golden/**')
 
+# Not redundant: a loop exits with its last command, which can hide an earlier failure.
 exit "$status"

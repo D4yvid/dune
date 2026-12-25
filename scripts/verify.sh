@@ -24,7 +24,8 @@ for dir in crates web/src; do
     jscpd_paths+=("$dir")
   fi
 done
-bunx jscpd "${jscpd_paths[@]}"
+# The ${arr[@]+...} form keeps an empty array valid under `set -u` on bash < 4.4.
+bunx jscpd ${jscpd_paths[@]+"${jscpd_paths[@]}"}
 
 echo "==> tests"
 cargo nextest run --workspace --no-tests=pass
@@ -36,6 +37,9 @@ if [ -n "$(git ls-files --others --exclude-standard -- web/src/lib/proto)" ]; th
   echo "untracked generated bindings: git add web/src/lib/proto" >&2
   exit 1
 fi
+
+echo "==> golden fixtures vs TypeScript bindings"
+scripts/check-ts-golden.sh
 
 if [ -f web/package.json ]; then
   echo "==> web"

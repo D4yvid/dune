@@ -18,7 +18,7 @@ pub use handshake::{Hello, Welcome};
 pub use model::device::Device;
 pub use reply::{Reply, ResultData};
 pub use stream::{StreamFrame, decode_stream, encode_stream};
-pub use wire::{ClientFrame, WireError, decode_client, encode_envelope};
+pub use wire::{ClientFrame, WireError, decode_client, encode_envelope, try_encode_envelope};
 
 /// Lowest protocol version this build speaks.
 pub const PROTOCOL_MIN: u32 = 1;

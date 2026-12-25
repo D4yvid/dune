@@ -4,12 +4,12 @@ use ts_rs::TS;
 /// What a thread is about.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[serde(rename_all = "snake_case")]
-#[ts(export)]
 pub enum ThreadKind {
     Feature,
     WorkItem,
     Direct,
-    /// A value this build does not know; render it generically.
+    /// Decode-only sentinel for a value this build does not know; render it
+    /// generically. Never sent on purpose.
     #[serde(other)]
     #[ts(skip)]
     Unknown,
@@ -17,7 +17,6 @@ pub enum ThreadKind {
 
 /// A conversation inside a project.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
-#[ts(export)]
 pub struct Thread {
     pub id: String,
     pub project_id: String,
@@ -30,12 +29,12 @@ pub struct Thread {
 /// Progress of a tool call shown in a message.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[serde(rename_all = "snake_case")]
-#[ts(export)]
 pub enum ToolStatus {
     Running,
     Done,
     Failed,
-    /// A value this build does not know; render it generically.
+    /// Decode-only sentinel for a value this build does not know; render it
+    /// generically. Never sent on purpose.
     #[serde(other)]
     #[ts(skip)]
     Unknown,
@@ -44,7 +43,6 @@ pub enum ToolStatus {
 /// One piece of message content, tagged by `kind`.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[serde(tag = "kind", rename_all = "snake_case")]
-#[ts(export)]
 pub enum MessagePart {
     Text {
         text: String,
@@ -65,7 +63,8 @@ pub enum MessagePart {
         summary: String,
         doc: Option<String>,
     },
-    /// A value this build does not know; render it generically.
+    /// Decode-only sentinel for a value this build does not know; render it
+    /// generically. Never sent on purpose.
     #[serde(other)]
     #[ts(skip)]
     Unknown,
@@ -73,7 +72,6 @@ pub enum MessagePart {
 
 /// A message in a thread; `at` is unix milliseconds.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
-#[ts(export)]
 pub struct Message {
     pub id: String,
     pub thread_id: String,

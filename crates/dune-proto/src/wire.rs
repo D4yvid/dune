@@ -19,6 +19,8 @@ pub enum WireError {
     UnknownFrameType(String),
     #[error("bad stream header")]
     BadStreamHeader,
+    #[error("encode failed: {0}")]
+    Encode(String),
 }
 
 impl WireError {
@@ -35,7 +37,6 @@ impl WireError {
 /// A text frame sent by a client.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[serde(tag = "type")]
-#[ts(export)]
 pub enum ClientFrame {
     #[serde(rename = "hello")]
     Hello(Hello),
@@ -71,7 +72,15 @@ pub fn decode_client(text: &str) -> Result<ClientFrame, WireError> {
     })
 }
 
-/// Encodes an envelope as a JSON text frame.
+/// Encodes an envelope as a JSON text frame, reporting serialization failure.
+pub fn try_encode_envelope(env: &Envelope) -> Result<String, WireError> {
+    serde_json::to_string(env).map_err(|e| WireError::Encode(e.to_string()))
+}
+
+/// Encodes an envelope, falling back to `{}` when serialization fails.
+///
+/// Lossy: the failure is swallowed (this crate has no logging). Callers that
+/// can report errors should use [`try_encode_envelope`].
 pub fn encode_envelope(env: &Envelope) -> String {
-    serde_json::to_string(env).unwrap_or_else(|_| String::from("{}"))
+    try_encode_envelope(env).unwrap_or_else(|_| String::from("{}"))
 }

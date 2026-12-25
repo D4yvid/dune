@@ -3,7 +3,6 @@ use ts_rs::TS;
 
 /// A project as listed in the sidebar.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
-#[ts(export)]
 pub struct Project {
     pub id: String,
     pub name: String,

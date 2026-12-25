@@ -16,7 +16,6 @@ use crate::reply::ResultData;
 /// Decoding is lenient: any unknown `type` becomes [`Event::Unknown`].
 #[derive(Debug, Clone, PartialEq, Serialize, TS)]
 #[serde(tag = "type", content = "data")]
-#[ts(export)]
 pub enum Event {
     #[serde(rename = "result")]
     Result(ResultData),
@@ -36,6 +35,8 @@ pub enum Event {
     WorkItemUpdated(WorkItem),
     #[serde(rename = "machine.updated")]
     MachineUpdated(Machine),
+    /// Decode-only sentinel for an event type this build does not know; never
+    /// sent on purpose (it serializes as `{"type":"unknown"}`).
     #[serde(rename = "unknown")]
     #[ts(skip)]
     Unknown,

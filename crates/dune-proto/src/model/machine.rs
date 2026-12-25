@@ -1,13 +1,16 @@
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 
+/// How a machine is reached.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[serde(rename_all = "snake_case")]
-#[ts(export)]
 pub enum MachineKind {
+    /// A machine running the dune node agent.
     Node,
+    /// A machine reached over SSH.
     Ssh,
-    /// A value this build does not know; render it generically.
+    /// Decode-only sentinel for a value this build does not know; render it
+    /// generically. Never sent on purpose.
     #[serde(other)]
     #[ts(skip)]
     Unknown,
@@ -15,7 +18,6 @@ pub enum MachineKind {
 
 /// Resource usage, each value a percentage.
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize, TS)]
-#[ts(export)]
 pub struct MachineUsage {
     pub cpu_pct: f32,
     pub mem_pct: f32,
@@ -24,7 +26,6 @@ pub struct MachineUsage {
 
 /// A machine agents can run on.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
-#[ts(export)]
 pub struct Machine {
     pub id: String,
     pub name: String,
