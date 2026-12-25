@@ -12,7 +12,7 @@ use tokio::sync::mpsc::error::SendError;
 use tokio::time::Instant;
 
 use super::HolderRequest;
-use super::connect::{Conn, ConnectError, Plan, connect, stop_holder};
+use super::connect::{Conn, ConnectError, Plan, close_session, connect, stop_holder};
 use super::events::exit_report;
 use super::instructions::instructions;
 use super::profiles::{engine_argv, engine_kind};
@@ -230,10 +230,16 @@ impl Actor {
         }
     }
 
-    /// Ends the session: its connection goes, it is saved and closed, and the close (and a start
-    /// it cancelled) are answered with the closed session.
+    /// Ends the session: its connection goes, its holder is stopped and its folders removed
+    /// through the spawner (whether or not an agent was attached: one may still run), it is
+    /// saved and closed, and the close (and a start it cancelled) are answered with the closed
+    /// session.
     pub(super) async fn finish_close(&mut self, app: &SharedState) -> Flow {
         self.drop_link();
+
+        if let Some(spawner) = &app.spawner {
+            close_session(spawner.as_ref(), &self.row.id).await;
+        }
 
         // Queued prompts go with the session; marked dropped, they are never sent later.
         self.queue.clear();

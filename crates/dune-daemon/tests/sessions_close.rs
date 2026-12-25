@@ -11,8 +11,10 @@ use std::time::Duration;
 
 use dune_daemon::agents::SessionTimings;
 use dune_proto::model::session::{Session, SessionState};
+use dune_proto::model::transcript::SessionItem;
 use dune_proto::{Event, Reply};
-use support::sessions_doubles::{Slow, Stub};
+use support::restart_env::{errors, settles};
+use support::sessions_doubles::{END_TURN, Slow, Stub, shell_profile};
 use support::sessions_env::*;
 
 #[tokio::test]
@@ -171,4 +173,68 @@ async fn poll(client: &mut support::WsClient, check: impl Fn(&[Session]) -> bool
     }
 
     false
+}
+
+#[tokio::test]
+async fn a_closed_session_leaves_no_folders_behind() {
+    let mut env = env().await;
+    let id = start(&mut env.client, None).await.id;
+    let session_dir = env.state.path().join("sessions").join(&id);
+
+    assert!(session_dir.exists());
+
+    close(&mut env.client, &id).await;
+
+    assert!(!session_dir.exists());
+    assert!(!env.state.path().join("scratch").join(&id).exists());
+}
+
+/// The prompt `stale` queued behind a turn whose agent dies; the task is then evicted.
+async fn queued_and_evicted(env: &mut Env) -> String {
+    let id = start(&mut env.client, Some("hi")).await.id;
+
+    turn_end(&mut env.client).await;
+    state(&mut env.client, SessionState::Idle).await;
+    prompt(&mut env.client, &id, "die").await;
+    prompt(&mut env.client, &id, "stale").await;
+    state(&mut env.client, SessionState::Error).await;
+
+    assert!(eventually(|| env.server.sessions.live_ids().is_empty()).await);
+
+    id
+}
+
+#[tokio::test]
+async fn closing_a_session_without_a_task_drops_its_queued_prompts_for_good() {
+    let timings = SessionTimings {
+        idle_ttl: Duration::from_millis(300),
+        ..SessionTimings::default()
+    };
+    let profile = shell_profile(&[END_TURN, "sleep 1\nexit 1", END_TURN]);
+    let mut env = env_timed(vec![profile], None, timings).await;
+    let id = queued_and_evicted(&mut env).await;
+
+    close(&mut env.client, &id).await;
+    prompt(&mut env.client, &id, "fresh").await;
+    turn_end(&mut env.client).await;
+
+    let mut env = env.stop().await.start().await;
+
+    settles(&mut env, &id, SessionState::Idle, 5).await;
+    tokio::time::sleep(Duration::from_millis(1500)).await;
+
+    let items = transcript(&mut env.client, &id).await;
+    let sent = |wanted: &str| {
+        items.iter().any(
+            |item| matches!(item, SessionItem::User { text, pending: false, .. } if text == wanted),
+        )
+    };
+
+    assert!(sent("fresh"), "{items:?}");
+    assert!(!sent("stale"), "{items:?}");
+    assert!(
+        errors(&items)
+            .contains(&"1 queued prompt(s) were not sent: the session was closed".to_owned()),
+        "{items:?}"
+    );
 }

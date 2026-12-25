@@ -63,7 +63,7 @@ impl Actor {
             Input::CloseTimeout => {
                 tracing::warn!(session = %self.row.id, "the agent did not exit after the kill");
 
-                self.kill_holder(app).await;
+                // The close stops the holder through the spawner.
                 self.finish_close(app).await
             }
             Input::CancelTimeout => {

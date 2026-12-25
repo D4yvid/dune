@@ -200,6 +200,7 @@ async fn killing_a_holder_checks_the_session_id_and_reports_whether_one_ran() {
     let fixture = start(rustix::process::geteuid().as_raw());
     let kill = |session: &str| Request::KillHolder {
         session: session.to_owned(),
+        remove: false,
     };
 
     let reply = send(&fixture.socket, &kill("s_0123456789abcdef"))
@@ -211,4 +212,33 @@ async fn killing_a_holder_checks_the_session_id_and_reports_whether_one_ran() {
     let reply = send(&fixture.socket, &kill("../x")).await.unwrap();
 
     assert_eq!(code(reply), ErrorCode::BadRequest);
+}
+
+#[tokio::test]
+async fn closing_a_session_removes_its_session_and_scratch_dirs_without_following_links() {
+    let fixture = start(rustix::process::geteuid().as_raw());
+    let home = fixture.root.parent().unwrap().join("home");
+    let session = home.join(".local/state/dune/sessions/s_0123456789abcdef");
+    let scratch = home.join("scratch/s_0123456789abcdef");
+    let outside = fixture.root.join("alpha/keep.txt");
+
+    std::fs::create_dir_all(&session).unwrap();
+    std::fs::write(session.join("hold.log"), "log").unwrap();
+    std::fs::create_dir_all(scratch.join("deep/er")).unwrap();
+    std::fs::write(scratch.join("deep/er/file"), "x").unwrap();
+    std::fs::write(&outside, "keep").unwrap();
+    std::os::unix::fs::symlink(&outside, scratch.join("link")).unwrap();
+    std::os::unix::fs::symlink(fixture.root.join("alpha"), scratch.join("dirlink")).unwrap();
+
+    let close = Request::KillHolder {
+        session: "s_0123456789abcdef".to_owned(),
+        remove: true,
+    };
+    let reply = send(&fixture.socket, &close).await.unwrap();
+
+    assert_eq!(reply, Reply::Killed { found: false });
+    assert!(!session.exists());
+    assert!(!scratch.exists());
+    assert!(home.join("scratch").exists());
+    assert_eq!(std::fs::read_to_string(&outside).unwrap(), "keep");
 }

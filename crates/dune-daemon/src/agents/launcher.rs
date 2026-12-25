@@ -52,6 +52,19 @@ impl LauncherSpawner {
             other => Err(unexpected(&other)),
         }
     }
+
+    /// Stops the holder of `session`; with `remove`, its folders go too.
+    async fn kill(&self, session: &str, remove: bool) -> Result<(), SpawnError> {
+        let request = Request::KillHolder {
+            session: session.to_owned(),
+            remove,
+        };
+
+        match self.ask(request, SPAWN_LIMIT).await? {
+            Reply::Killed { .. } => Ok(()),
+            other => Err(unexpected(&other)),
+        }
+    }
 }
 
 fn map_error(error: ErrorCode, message: String) -> SpawnError {
@@ -105,16 +118,11 @@ impl Spawner for LauncherSpawner {
     }
 
     fn kill_holder<'a>(&'a self, session: &'a str) -> SpawnFuture<'a, ()> {
-        let request = Request::KillHolder {
-            session: session.to_owned(),
-        };
+        Box::pin(self.kill(session, false))
+    }
 
-        Box::pin(async move {
-            match self.ask(request, SPAWN_LIMIT).await? {
-                Reply::Killed { .. } => Ok(()),
-                other => Err(unexpected(&other)),
-            }
-        })
+    fn close_session<'a>(&'a self, session: &'a str) -> SpawnFuture<'a, ()> {
+        Box::pin(self.kill(session, true))
     }
 
     fn projects_root(&self) -> Option<&Path> {

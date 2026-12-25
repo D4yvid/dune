@@ -9,6 +9,7 @@ use dune_launcher::policy::{
     check_clone_url, check_env, check_import_path, check_name, check_session_id, project_dir,
 };
 
+use super::direct_fs::{blocking, private_dir, remove_dir};
 use super::direct_run::{RunFailure, SOCKET, lent_env, run, start_holder};
 use super::holder_pids::HolderPids;
 use super::{HolderHandle, HolderRequest, SpawnError, SpawnFuture, Spawner};
@@ -225,6 +226,15 @@ impl DirectSpawner {
         blocking(move || project_dir(&root, &name)).await
     }
 
+    async fn kill(&self, session: &str) -> Result<(), SpawnError> {
+        check_session_id(session).map_err(|error| SpawnError::BadRequest(error.0))?;
+
+        self.pids
+            .kill(session)
+            .map(|_| ())
+            .map_err(|error| SpawnError::Internal(format!("cannot kill the holder: {error}")))
+    }
+
     async fn session_dir(&self, session: &str) -> Result<PathBuf, SpawnError> {
         private_dir(&self.state_dir.join("sessions").join(session)).await
     }
@@ -234,29 +244,6 @@ impl DirectSpawner {
 
         private_dir(&self.state_dir.join("accounts").join(name)).await
     }
-}
-
-/// Runs a policy check (it resolves symlinks on disk) off the async workers.
-async fn blocking(
-    check: impl FnOnce() -> Result<PathBuf, dune_launcher::policy::PolicyError> + Send + 'static,
-) -> Result<PathBuf, SpawnError> {
-    match tokio::task::spawn_blocking(check).await {
-        Ok(checked) => checked.map_err(|error| SpawnError::BadRequest(error.0)),
-        Err(error) => Err(SpawnError::Internal(format!("path check failed: {error}"))),
-    }
-}
-
-async fn private_dir(path: &Path) -> Result<PathBuf, SpawnError> {
-    tokio::fs::DirBuilder::new()
-        .recursive(true)
-        .mode(0o700)
-        .create(path)
-        .await
-        .map_err(|error| {
-            SpawnError::Internal(format!("cannot make {}: {error}", path.display()))
-        })?;
-
-    Ok(path.to_owned())
 }
 
 impl Spawner for DirectSpawner {
@@ -279,13 +266,18 @@ impl Spawner for DirectSpawner {
     }
 
     fn kill_holder<'a>(&'a self, session: &'a str) -> SpawnFuture<'a, ()> {
-        Box::pin(async move {
-            check_session_id(session).map_err(|error| SpawnError::BadRequest(error.0))?;
+        Box::pin(self.kill(session))
+    }
 
-            self.pids
-                .kill(session)
-                .map(|_| ())
-                .map_err(|error| SpawnError::Internal(format!("cannot kill the holder: {error}")))
+    fn close_session<'a>(&'a self, session: &'a str) -> SpawnFuture<'a, ()> {
+        Box::pin(async move {
+            self.kill(session).await?;
+
+            for dir in ["sessions", "scratch"] {
+                remove_dir(&self.state_dir.join(dir).join(session)).await?;
+            }
+
+            Ok(())
         })
     }
 

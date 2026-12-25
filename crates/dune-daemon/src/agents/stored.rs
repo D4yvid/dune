@@ -1,5 +1,5 @@
-//! Answering for sessions without a task, from the store: the transcript, close, state
-//! changes and the list.
+//! Answering for sessions without a task, from the store: the transcript, state changes and
+//! the list.
 
 use dune_proto::Reply;
 use dune_proto::model::session::{EngineKind, SessionState};
@@ -54,11 +54,6 @@ pub(super) async fn stored_transcript(
         .map_err(internal)?;
 
     Ok(page(&decode(items)?, from, limit))
-}
-
-/// `session.close` for a session without a task: it has no agent to stop.
-pub(super) async fn close_stored(state: &SharedState, id: &str) -> Result<Reply, Failure> {
-    set_stored(state, id, SessionState::Closed, None).await
 }
 
 /// Puts a session without a task in `target` with `error` and announces it.

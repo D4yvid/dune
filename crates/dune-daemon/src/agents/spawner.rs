@@ -65,6 +65,13 @@ pub trait Spawner: Send + Sync + Debug {
     /// answers its socket. No holder is not an error.
     fn kill_holder<'a>(&'a self, session: &'a str) -> SpawnFuture<'a, ()>;
 
+    /// Stops the holder of a closed session, like [`Spawner::kill_holder`], and removes the
+    /// session's folders: its session dir (the holder log included) and its scratch dir. The
+    /// default only stops the holder.
+    fn close_session<'a>(&'a self, session: &'a str) -> SpawnFuture<'a, ()> {
+        self.kill_holder(session)
+    }
+
     /// The folder projects live in, when this process knows it: client messages show it as
     /// `<projects>`.
     fn projects_root(&self) -> Option<&Path>;

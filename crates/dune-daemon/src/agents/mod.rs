@@ -3,6 +3,7 @@
 
 mod connect;
 mod direct;
+mod direct_fs;
 mod direct_run;
 mod dispatch;
 mod events;

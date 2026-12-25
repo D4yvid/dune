@@ -29,9 +29,12 @@ pub enum Request {
         path: PathBuf,
     },
     /// Stop the holder of `session` (its whole process group), for a holder that no longer
-    /// answers its socket.
+    /// answers its socket. With `remove` (a closed session), its session dir (`hold.log`
+    /// included) and its scratch dir go too.
     KillHolder {
         session: String,
+        #[serde(default)]
+        remove: bool,
     },
 }
 

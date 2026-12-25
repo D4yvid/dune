@@ -2,61 +2,16 @@
 //! a real holder.
 #![allow(clippy::unwrap_used)]
 
-use std::collections::BTreeMap;
+mod support;
+
 use std::os::unix::net::UnixStream;
 use std::path::Path;
 
-use dune_daemon::agents::{DirectSpawner, HolderRequest, LauncherSpawner, SpawnError, Spawner};
-use dune_launcher::protocol::EngineKind;
+use dune_daemon::agents::{DirectSpawner, LauncherSpawner, SpawnError, Spawner};
 use dune_proto::ErrorCode;
+use support::projects_env::direct;
+use support::spawner_env::{fake_launcher, request};
 use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
-use tokio::net::UnixListener;
-
-/// A launcher stand-in that answers its first connection with `reply`, then sends the request it
-/// read on the channel.
-fn fake_launcher(
-    socket: &Path,
-    reply: &'static str,
-) -> tokio::sync::oneshot::Receiver<serde_json::Value> {
-    let listener = UnixListener::bind(socket).unwrap();
-    let (sent, received) = tokio::sync::oneshot::channel();
-
-    tokio::spawn(async move {
-        let (stream, _) = listener.accept().await.unwrap();
-        let mut stream = BufReader::new(stream);
-        let mut line = String::new();
-
-        stream.read_line(&mut line).await.unwrap();
-        stream
-            .get_mut()
-            .write_all(format!("{reply}\n").as_bytes())
-            .await
-            .unwrap();
-
-        let _ = sent.send(serde_json::from_str(&line).unwrap());
-    });
-
-    received
-}
-
-fn direct(root: &Path, state: &Path) -> DirectSpawner {
-    DirectSpawner::new(
-        root.to_owned(),
-        state.to_owned(),
-        env!("CARGO_BIN_EXE_dune").into(),
-    )
-}
-
-fn request(session: &str) -> HolderRequest {
-    HolderRequest {
-        session: session.to_owned(),
-        engine_argv: vec!["/bin/sh".into(), "-c".into(), "sleep 20".into()],
-        engine_kind: EngineKind::Acp,
-        project: None,
-        account: None,
-        env: BTreeMap::from([("DUNE_HOLD_IDLE_TTL".to_owned(), "1".to_owned())]),
-    }
-}
 
 #[tokio::test]
 async fn the_launcher_spawner_sends_the_request_and_returns_the_socket() {
@@ -227,45 +182,4 @@ fn the_launcher_spawner_knows_the_projects_root() {
     let spawner = LauncherSpawner::new("/run/l.sock".into(), "/work".into());
 
     assert_eq!(spawner.projects_root(), Some(Path::new("/work")));
-}
-
-#[tokio::test]
-async fn the_launcher_spawner_asks_the_launcher_to_kill_a_holder() {
-    let dir = tempfile::tempdir().unwrap();
-    let socket = dir.path().join("launcher.sock");
-    let sent = fake_launcher(&socket, r#"{"ok":true,"killed":true}"#);
-
-    LauncherSpawner::new(socket, "/work".into())
-        .kill_holder("s_0123456789abcdef")
-        .await
-        .unwrap();
-
-    let sent = sent.await.unwrap();
-
-    assert_eq!(sent["op"], "kill_holder");
-    assert_eq!(sent["session"], "s_0123456789abcdef");
-}
-
-#[tokio::test]
-async fn the_direct_spawner_kills_a_holder_that_runs() {
-    let root = tempfile::tempdir().unwrap();
-    let state = tempfile::tempdir().unwrap();
-    let spawner = direct(root.path(), state.path());
-    let handle = spawner
-        .spawn_holder(request("s_00000000000000cc"))
-        .await
-        .unwrap();
-
-    spawner.kill_holder("s_00000000000000cc").await.unwrap();
-    spawner.kill_holder("s_00000000000000dd").await.unwrap();
-
-    for _ in 0..100 {
-        if UnixStream::connect(&handle.socket).is_err() {
-            return;
-        }
-
-        tokio::time::sleep(std::time::Duration::from_millis(50)).await;
-    }
-
-    panic!("the holder still listens");
 }

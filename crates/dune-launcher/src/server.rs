@@ -8,6 +8,7 @@ use std::time::Duration;
 use tokio::io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader};
 use tokio::net::{UnixListener, UnixStream};
 
+use crate::fsremove::remove_tree;
 use crate::protocol::{ErrorCode, Reply, Request, decode_request};
 use crate::{Context, holder, projects};
 
@@ -109,13 +110,42 @@ pub async fn dispatch(request: Request, ctx: Arc<Context>) -> Reply {
         Request::CreateProject { name } => projects::create(&ctx, &name).await,
         Request::CloneProject { name, url } => projects::clone(&ctx, &name, &url).await,
         Request::ImportProject { path } => import(ctx, &path).await,
-        Request::KillHolder { session } => match crate::policy::check_session_id(&session) {
-            Ok(()) => Reply::Killed {
-                found: ctx.holders.kill_session(&session),
-            },
-            Err(error) => Reply::bad_request(error.0),
-        },
+        Request::KillHolder { session, remove } => kill(ctx, session, remove).await,
     }
+}
+
+/// Stops the holder of `session`; with `remove`, its session and scratch dirs go too (unless a
+/// spawn for it is in flight, which keeps them).
+async fn kill(ctx: Arc<Context>, session: String, remove: bool) -> Reply {
+    if let Err(error) = crate::policy::check_session_id(&session) {
+        return Reply::bad_request(error.0);
+    }
+
+    let found = ctx.holders.kill_session(&session);
+
+    if remove {
+        let removed = tokio::task::spawn_blocking(move || remove_dirs(&ctx, &session)).await;
+
+        if let Ok(Err(error)) | Err(error) = removed.map_err(io::Error::other) {
+            tracing::warn!(%error, "cannot remove a closed session's folders");
+        }
+    }
+
+    Reply::Killed { found }
+}
+
+/// Removes a closed session's dir (`hold.log` included) and its scratch dir.
+fn remove_dirs(ctx: &Context, session: &str) -> io::Result<()> {
+    let Ok(_claim) = ctx.pending.claim(session) else {
+        return Err(io::Error::other(
+            "a holder is being started for the session",
+        ));
+    };
+
+    let home = &ctx.agent_home;
+
+    remove_tree(home, &[".local", "state", "dune", "sessions"], session)?;
+    remove_tree(home, &["scratch"], session)
 }
 
 async fn import(ctx: Arc<Context>, path: &Path) -> Reply {

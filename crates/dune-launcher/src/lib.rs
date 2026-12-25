@@ -19,6 +19,7 @@ pub mod tail;
 pub mod users;
 
 mod fsdirs;
+mod fsremove;
 mod holder;
 mod holders;
 mod reaper;

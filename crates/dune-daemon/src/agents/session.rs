@@ -80,7 +80,8 @@ impl Actor {
             title: None,
         };
 
-        // A closed session's queued prompts were dropped with it.
+        // Every close goes through a task, which marks the queued prompts dropped: a closed
+        // session queues nothing.
         let queue = match seed.row.state.as_str() {
             "closed" => PromptQueue::default(),
             _ => PromptQueue::from_items(&transcript.items),

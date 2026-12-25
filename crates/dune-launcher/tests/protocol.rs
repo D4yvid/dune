@@ -48,7 +48,18 @@ fn every_op_decodes() {
     assert_eq!(
         decode_request(r#"{"v":1,"op":"kill_holder","session":"s_0123456789abcdef"}"#).unwrap(),
         Request::KillHolder {
-            session: "s_0123456789abcdef".to_owned()
+            session: "s_0123456789abcdef".to_owned(),
+            remove: false,
+        }
+    );
+    assert_eq!(
+        decode_request(
+            r#"{"v":1,"op":"kill_holder","session":"s_0123456789abcdef","remove":true}"#
+        )
+        .unwrap(),
+        Request::KillHolder {
+            session: "s_0123456789abcdef".to_owned(),
+            remove: true,
         }
     );
     assert_eq!(

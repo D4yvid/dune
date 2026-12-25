@@ -93,6 +93,10 @@ impl Spawner for Slow {
         self.inner.kill_holder(session)
     }
 
+    fn close_session<'a>(&'a self, session: &'a str) -> SpawnFuture<'a, ()> {
+        self.inner.close_session(session)
+    }
+
     fn projects_root(&self) -> Option<&Path> {
         self.inner.projects_root()
     }

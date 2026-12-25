@@ -140,11 +140,18 @@ async fn ask_in_turn(
     Ok(send(&ops, op).await)
 }
 
+/// A close always goes through the session's task (loaded from the store when it has none):
+/// only the task drops queued prompts for good and stops the holder.
 async fn close(state: &SharedState, id: &str) -> Result<Reply, Failure> {
-    match ask_live(state, id, |reply| Op::Close { reply }).await {
-        Some(closed) => closed,
-        None => stored::close_stored(state, id).await,
+    for _ in 0..ATTEMPTS {
+        let ops = state.sessions.revive(state, id).await?;
+
+        if let Some(closed) = send(&ops, |reply| Op::Close { reply }).await {
+            return closed;
+        }
     }
+
+    Err(Failure::internal(&"the session task kept ending"))
 }
 
 async fn transcript(

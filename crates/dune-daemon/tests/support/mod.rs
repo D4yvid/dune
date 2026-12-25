@@ -27,6 +27,7 @@ mod rejects;
 pub mod restart_env;
 pub mod sessions_doubles;
 pub mod sessions_env;
+pub mod spawner_env;
 mod ws_client;
 
 #[allow(unused_imports)]

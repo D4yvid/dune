@@ -9,7 +9,7 @@ use dune_acp::client::{AcpClient, AcpError, AcpEvent};
 use serde_json::Value;
 use tokio::sync::mpsc::UnboundedReceiver;
 
-use super::{HolderHandle, HolderRequest, SpawnError, Spawner};
+use super::{HolderHandle, HolderRequest, SpawnError, SpawnFuture, Spawner};
 
 /// How long the agent gets to answer `initialize` and `session/new`.
 const OPEN_LIMIT: Duration = Duration::from_secs(60);
@@ -98,10 +98,21 @@ pub(super) async fn connect(
 
 /// Stops the holder of `session` through the spawner, for at most [`KILL_LIMIT`].
 pub(super) async fn stop_holder(spawner: &dyn Spawner, session: &str) {
-    match tokio::time::timeout(KILL_LIMIT, spawner.kill_holder(session)).await {
+    bounded(session, "stop", spawner.kill_holder(session)).await;
+}
+
+/// Stops the holder of the closed `session` and removes its folders through the spawner, for at
+/// most [`KILL_LIMIT`].
+pub(super) async fn close_session(spawner: &dyn Spawner, session: &str) {
+    bounded(session, "close", spawner.close_session(session)).await;
+}
+
+/// Runs the spawner call `call`, to `what` the holder of `session`, for at most [`KILL_LIMIT`].
+async fn bounded(session: &str, what: &str, call: SpawnFuture<'_, ()>) {
+    match tokio::time::timeout(KILL_LIMIT, call).await {
         Ok(Ok(())) => {}
-        Ok(Err(error)) => tracing::error!(%error, %session, "cannot stop the holder"),
-        Err(_) => tracing::error!(%session, "stopping the holder timed out"),
+        Ok(Err(error)) => tracing::error!(%error, %session, "cannot {what} the holder"),
+        Err(_) => tracing::error!(%session, "cannot {what} the holder: timed out"),
     }
 }
 
