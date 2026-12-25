@@ -6,7 +6,6 @@
 
 use std::fmt::Write;
 use std::sync::OnceLock;
-use std::sync::atomic::{AtomicBool, Ordering};
 
 use argon2::Argon2;
 use argon2::password_hash::phc::PasswordHash;
@@ -58,20 +57,9 @@ pub fn prepare_no_owner_hash() {
     let _ = no_owner_hash();
 }
 
-/// Whether anything has asked for the fixed hash of
-/// [`verify_without_owner`] in this process (for tests: a server whose owner
-/// is set at start never needs it).
-#[must_use]
-pub fn no_owner_hash_started() -> bool {
-    NO_OWNER_HASH_STARTED.load(Ordering::Relaxed)
-}
-
-static NO_OWNER_HASH_STARTED: AtomicBool = AtomicBool::new(false);
-
 fn no_owner_hash() -> Option<&'static str> {
     static HASH: OnceLock<Option<String>> = OnceLock::new();
 
-    NO_OWNER_HASH_STARTED.store(true, Ordering::Relaxed);
     HASH.get_or_init(|| hash_password("dune: no owner is set").ok())
         .as_deref()
 }

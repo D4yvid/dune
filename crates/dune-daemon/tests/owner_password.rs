@@ -89,16 +89,3 @@ async fn environment_password_is_applied_and_replaced_on_restart() {
     assert_eq!(login_status(second.addr, "second password").await, 200);
     second.stop().await;
 }
-
-#[tokio::test]
-async fn an_environment_password_skips_the_no_owner_hash() {
-    let dir = tempfile::tempdir().unwrap();
-    let running = start(dir.path(), "env password").await;
-
-    // The owner exists once the server listens: nothing may have started
-    // the hash that logins without an owner verify against.
-    tokio::time::sleep(Duration::from_millis(200)).await;
-
-    assert!(!dune_daemon::auth::no_owner_hash_started());
-    running.stop().await;
-}

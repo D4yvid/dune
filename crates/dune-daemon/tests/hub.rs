@@ -1,6 +1,7 @@
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
 use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
 use dune_daemon::hub::{Backlog, Hub};
@@ -156,20 +157,14 @@ fn resume_just_past_the_head_resyncs() {
 async fn backlog_plus_live_covers_every_seq_exactly_once_under_concurrent_publishing() {
     const PUBLISHERS: u64 = 4;
     const BEFORE: u64 = 100;
-    // The second part: half races with the subscribe, half comes after it.
-    const RACING: u64 = 75;
     const AFTER: u64 = 75;
-    // One extra event published by the subscriber itself.
-    const TOTAL: u64 = PUBLISHERS * (BEFORE + RACING + AFTER) + 1;
-    const OWN: &str = "9999";
+    const OWN: u64 = 9999;
 
-    let hub = Hub::new(2048, RUN.into());
+    // Room for every event, so the live receiver never lags.
+    let hub = Hub::new(1 << 16, RUN.into());
     let parties = usize::try_from(PUBLISHERS).unwrap() + 1;
-    let (first_part_done, subscribed) = (
-        Arc::new(Barrier::new(parties)),
-        Arc::new(Barrier::new(parties)),
-    );
-
+    let first_part_done = Arc::new(Barrier::new(parties));
+    let subscribed = Arc::new(AtomicBool::new(false));
     let publishers: Vec<_> = (0..PUBLISHERS)
         .map(|p| {
             let (hub, first_part_done, subscribed) =
@@ -185,17 +180,15 @@ async fn backlog_plus_live_covers_every_seq_exactly_once_under_concurrent_publis
 
                 first_part_done.wait().await;
 
-                // These race with the subscribe below.
-                for _ in 0..RACING {
+                // Racing part: keeps publishing until the subscriber holds
+                // its subscription, so the subscribe lands in the middle.
+                while !subscribed.load(Ordering::Acquire) {
                     hub.publish(event(n)).unwrap();
                     n += 1;
                     tokio::task::yield_now().await;
                 }
 
-                // These are published only after the subscribe, so live
-                // carries publisher events for sure.
-                subscribed.wait().await;
-
+                // Published after the subscribe: these must arrive live.
                 for _ in 0..AFTER {
                     hub.publish(event(n)).unwrap();
                     n += 1;
@@ -207,24 +200,36 @@ async fn backlog_plus_live_covers_every_seq_exactly_once_under_concurrent_publis
 
     first_part_done.wait().await;
 
-    // Subscribe while the publishers are in the middle of their racing part.
+    // Subscribe once the racing part has started.
     while hub.head_seq() < PUBLISHERS * BEFORE + PUBLISHERS {
         tokio::task::yield_now().await;
     }
 
     let mut sub = hub.subscribe(Some(0));
+
+    subscribed.store(true, Ordering::Release);
+
     let mut seen = seqs(sub.backlog);
 
-    subscribed.wait().await;
-    hub.publish(event(OWN.parse().unwrap())).unwrap();
+    hub.publish(event(OWN)).unwrap();
+
+    for publisher in publishers {
+        publisher.await.unwrap();
+    }
+
+    let total = hub.head_seq();
 
     assert!(seen.len() >= usize::try_from(PUBLISHERS * BEFORE).unwrap());
+    assert!(
+        u64::try_from(seen.len()).unwrap() < total,
+        "the backlog already held all {total} events"
+    );
 
     let mut last = seen.last().copied().unwrap_or(0);
     let mut from_publishers = 0;
 
     let collect = async {
-        while last < TOTAL {
+        while last < total {
             let envelope = sub.live.recv().await.unwrap();
 
             // Live envelopes at or below the last replayed one are duplicates.
@@ -232,8 +237,7 @@ async fn backlog_plus_live_covers_every_seq_exactly_once_under_concurrent_publis
                 last = envelope.seq;
                 seen.push(envelope.seq);
 
-                if !matches!(&envelope.event, Event::MessageSeen { message_id, .. } if message_id == OWN)
-                {
+                if envelope.event != event(OWN) {
                     from_publishers += 1;
                 }
             }
@@ -244,13 +248,9 @@ async fn backlog_plus_live_covers_every_seq_exactly_once_under_concurrent_publis
         .await
         .expect("live stream stalled");
 
-    for publisher in publishers {
-        publisher.await.unwrap();
-    }
-
     assert!(
         from_publishers >= PUBLISHERS * AFTER,
         "only {from_publishers} live events came from the publishers"
     );
-    assert_eq!(seen, (1..=TOTAL).collect::<Vec<_>>());
+    assert_eq!(seen, (1..=total).collect::<Vec<_>>());
 }
