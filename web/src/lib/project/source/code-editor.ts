@@ -11,6 +11,7 @@ import {
   keymap,
   lineNumbers,
 } from '@codemirror/view';
+import { indentationMarkers } from '@replit/codemirror-indentation-markers';
 import { codeTheme } from './code-theme.ts';
 import { languageFor } from './languages.ts';
 
@@ -74,6 +75,15 @@ export function codeState({ text, path, line, label, onlinepick }: CodeStateOpti
       }),
       foldGutter({ openText: '▾', closedText: '▸' }),
       codeFolding(),
+      indentationMarkers({
+        thickness: 1,
+        colors: {
+          light: 'var(--bg3)',
+          dark: 'var(--bg3)',
+          activeLight: 'var(--grey-dim)',
+          activeDark: 'var(--grey-dim)',
+        },
+      }),
       highlightSpecialChars(),
       drawSelection(),
       bracketMatching(),
