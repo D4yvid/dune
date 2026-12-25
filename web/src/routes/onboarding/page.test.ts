@@ -191,3 +191,14 @@ test('the page never grows past the screen: only the step body scrolls', async (
   expect(page).toMatch(/\.stage \{[^}]*overflow: hidden/);
   expect(choice).toMatch(/\.list \{[^}]*overflow-y: auto/);
 });
+
+test('the summary step is centered too', async () => {
+  const user = userEvent.setup();
+  await open();
+  for (let i = 0; i < 3; i++) {
+    await user.click(await screen.findByRole('button', { name: 'Continue' }));
+    await vi.waitFor(() => expect(document.querySelectorAll('.body')).toHaveLength(1));
+  }
+
+  expect(document.querySelector('.body')).toHaveAttribute('data-align', 'center');
+});

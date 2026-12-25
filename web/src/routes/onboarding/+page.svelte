@@ -20,7 +20,7 @@ const STEPS = [
   },
   { title: 'Which tools do you use?', hint: 'Agents get these tools where they run.' },
   { title: 'Which languages do you use?', hint: 'Each brings its toolchain and language server.' },
-  { title: "You're set", hint: 'This is what dune prepares for your agents.' },
+  { title: "You're set", hint: 'This is what dune sets up for your agents.' },
 ];
 
 let flow = $state<OnboardingState | null>(null);
@@ -106,7 +106,7 @@ const pick = (list: typeof tools, ids: string[]) => list.filter((item) => ids.in
       {#key flow.step}
         <div
           class="body"
-          data-align={flow.step === 0 ? 'center' : 'start'}
+          data-align={flow.step === 0 || flow.step === 3 ? 'center' : 'start'}
           in:axisTransition={slide(travel, 'in')}
           out:axisTransition={slide(travel, 'out')}
         >
