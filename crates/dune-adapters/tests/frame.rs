@@ -91,4 +91,31 @@ fn a_steer_accepted_before_a_cancel_is_still_delivered() {
         chunks(&all).contains(&"steered: late".to_owned()),
         "{all:?}"
     );
+
+    agent.finish().unwrap();
+}
+
+#[test]
+fn a_steer_during_a_pending_ask_is_refused() {
+    let mut agent = start();
+    let session = agent.open(&json!({}));
+    let turn = agent.prompt(&session, "ask");
+    let _token = agent.next_update();
+    let request = agent.next();
+    let steer = agent.request(
+        "_dune/steer",
+        json!({"sessionId": session, "prompt": [{"type": "text", "text": "x"}]}),
+    );
+    let (_, refused) = agent.until_response(steer);
+
+    assert_eq!(
+        refused["error"]["message"],
+        "there is no running turn to steer"
+    );
+
+    agent.send(&json!({"jsonrpc": "2.0", "id": request["id"],
+        "result": {"outcome": {"outcome": "selected", "optionId": "allow"}}}));
+
+    assert_eq!(chunks(&agent.until_response(turn).0), ["answer: allow"]);
+    agent.finish().unwrap();
 }

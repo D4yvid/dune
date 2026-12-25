@@ -66,7 +66,6 @@ fn any_text_is_echoed_with_a_completed_read_tool_call() {
         .collect();
 
     assert_eq!(updates[0]["sessionUpdate"], "agent_message_chunk");
-
     assert_eq!(
         updates[0]["content"],
         json!({"type": "text", "text": "echo: hi"})
@@ -127,7 +126,6 @@ fn a_steer_joins_the_running_sleep() {
         .unwrap();
 
     assert!(reply.get("error").is_none(), "{reply}");
-
     assert_eq!(taken["params"]["update"]["messageIndex"], 4);
     assert!(chunks(&all).contains(&"steered: change course".to_owned()));
     assert_eq!(end["result"]["stopReason"], "end_turn");
@@ -198,7 +196,6 @@ fn ask_requests_permission_and_echoes_the_answer() {
         .collect();
 
     assert_eq!(request["method"], "session/request_permission");
-
     assert_eq!(options, ["allow", "always", "reject"]);
 
     agent.send(&json!({"jsonrpc": "2.0", "id": request["id"],

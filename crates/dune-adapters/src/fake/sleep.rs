@@ -11,6 +11,8 @@ use crate::{Done, locked};
 impl Inner {
     /// Starts the sleeping turn on its own thread, so the frame keeps reading steers and cancels.
     pub(super) fn sleep(this: &Arc<Self>, secs: u64, done: Done) {
+        locked(&this.turn).sleeping = true;
+
         // A failed spawn drops the closure, so `done` waits in a slot both sides can reach.
         let slot = Arc::new(Mutex::new(Some(done)));
         let turn = (Arc::clone(this), Arc::clone(&slot));

@@ -22,12 +22,12 @@
 //! `_meta.dune.resume` set announces that token again and echoes `resumed <token>` on its
 //! first prompt.
 
+mod sleep;
+
 use std::collections::VecDeque;
 use std::sync::{Arc, Condvar, Mutex};
 
 use serde_json::{Value, json};
-
-mod sleep;
 
 use crate::fake_script::Script;
 use crate::serve::Started;
@@ -53,6 +53,8 @@ struct Inner {
 #[derive(Default)]
 struct Turn {
     running: bool,
+    /// A `sleep` turn, the only one a steer can join.
+    sleeping: bool,
     cancelled: bool,
     steers: VecDeque<(String, Option<u64>)>,
 }
@@ -63,6 +65,7 @@ impl Fake {
             .resume
             .clone()
             .unwrap_or_else(|| format!("fake-{created}"));
+
         let inner = Inner {
             acp,
             session: session.to_owned(),
@@ -140,16 +143,16 @@ impl Backend for Fake {
             .filter_map(block_text)
             .collect::<Vec<_>>()
             .join("\n");
+
         let mut turn = locked(&self.inner.turn);
 
-        if !turn.running {
+        if !turn.sleeping {
             reply(Err("there is no running turn to steer".to_owned()));
 
             return;
         }
 
         turn.steers.push_back((text, message_index));
-
         self.inner.wake.notify_all();
         reply(Ok(json!({})));
     }

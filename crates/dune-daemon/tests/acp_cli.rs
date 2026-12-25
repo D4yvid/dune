@@ -64,7 +64,6 @@ fn the_log_goes_to_stderr_so_stdout_stays_pure_acp() {
     let mut stdin = child.stdin.take().unwrap();
 
     writeln!(stdin, r#"{{"jsonrpc":"2.0","id":1,"method":"initialize"}}"#).unwrap();
-
     drop(stdin);
 
     let output = child.wait_with_output().unwrap();
@@ -88,7 +87,6 @@ fn claude_and_codex_are_not_implemented_yet() {
             .unwrap();
 
         assert!(!output.status.success());
-
         assert!(String::from_utf8_lossy(&output.stderr).contains("not implemented yet"));
     }
 }
@@ -131,6 +129,7 @@ async fn the_async_client_runs_a_turn_against_the_fake_agent_behind_a_holder() {
     let (client, mut events, _hello) = AcpClient::attach(&dir.path().join("hold.sock"), 0)
         .await
         .unwrap();
+
     let session = client
         .open_session(
             Path::new("/work"),
@@ -140,6 +139,7 @@ async fn the_async_client_runs_a_turn_against_the_fake_agent_behind_a_holder() {
         )
         .await
         .unwrap();
+
     let reply = client
         .prompt(
             &session,
@@ -149,6 +149,7 @@ async fn the_async_client_runs_a_turn_against_the_fake_agent_behind_a_holder() {
         .await
         .unwrap()
         .unwrap();
+
     let mut updates = Vec::new();
 
     while let Ok(Some(event)) =
@@ -165,7 +166,6 @@ async fn the_async_client_runs_a_turn_against_the_fake_agent_behind_a_holder() {
         .collect();
 
     assert_eq!(reply["stopReason"], "end_turn");
-
     assert_eq!(
         kinds,
         [
