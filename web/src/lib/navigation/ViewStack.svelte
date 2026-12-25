@@ -88,6 +88,13 @@ function exitPanel(node: Element) {
 function topDragAttachment() {
   let topEl: HTMLElement | null = null;
   let belowEl: HTMLElement | null = null;
+  // Only the page leaving and the one it uncovers take part; the rest of the stack hides meanwhile.
+  let hidden: HTMLElement[] = [];
+  const restore = () => {
+    for (const el of hidden) el.style.visibility = '';
+    hidden = [];
+  };
+
   let width = 1;
   let height = 1;
   let settling = false;
@@ -107,6 +114,12 @@ function topDragAttachment() {
           ? (panelEls[panelEls.length - 2] ?? null)
           : stackEl.querySelector<HTMLElement>(':scope > [data-view-level]');
 
+      hidden = [...stackEl.children].filter(
+        (el): el is HTMLElement => el instanceof HTMLElement && el !== topEl && el !== belowEl,
+      );
+
+      for (const el of hidden) el.style.visibility = 'hidden';
+
       width = Math.max(1, stackEl.clientWidth);
       height = Math.max(1, stackEl.clientHeight);
     },
@@ -125,6 +138,8 @@ function topDragAttachment() {
       const shouldPop = !cancelled && (frame.raw > 0.35 || velocity > 0.45);
 
       if (!el) {
+        restore();
+
         if (shouldPop) {
           swipedOut = true;
           onPop();
@@ -135,6 +150,8 @@ function topDragAttachment() {
 
       settling = true;
       void settlePredictiveBack(el, under, frame, shouldPop).finally(() => {
+        restore();
+
         if (shouldPop) {
           swipedOut = true;
           onPop();
@@ -202,6 +219,7 @@ $effect(() => {
   .view-panel {
     position: absolute;
     inset: 0;
+    background: var(--bg0);
   }
 
   /* Side by side: the base takes --split-base-w, the top panel the rest. */
