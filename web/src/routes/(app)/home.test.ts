@@ -96,3 +96,38 @@ test('switching conversations clears the draft', async () => {
 
   expect(screen.getByRole('textbox', { name: 'Message' })).toHaveValue('');
 });
+
+test('while a start is opening, Send shows busy', async () => {
+  goto.mockImplementation(() => new Promise(() => {}));
+  const { default: Page } = await import('./+page.svelte');
+  render(Page);
+
+  await userEvent.type(screen.getByRole('textbox', { name: 'Message' }), 'one{Enter}');
+
+  expect(screen.getByRole('button', { name: 'Send' })).toBeDisabled();
+  goto.mockReset();
+});
+
+test('with no agents installed, the picker defaults to Claude Code', async () => {
+  const { default: Page } = await import('./+page.svelte');
+  render(Page);
+
+  expect(screen.getByRole('combobox', { name: 'Agent' })).toHaveValue('claude-code');
+});
+
+test('Home to conversation to reply, end to end', async () => {
+  vi.useFakeTimers({ shouldAdvanceTime: true });
+  goto.mockResolvedValue(undefined);
+  const { default: Home } = await import('./+page.svelte');
+  const home = render(Home);
+  await userEvent.type(screen.getByRole('textbox', { name: 'Message' }), 'Explain flakes{Enter}');
+  const path = String(goto.mock.calls.at(-1)?.[0]);
+  home.unmount();
+
+  const { default: Chat } = await import('./c/[id]/+page.svelte');
+  render(Chat, { data: { id: path.replace('/c/', '') } });
+  await vi.advanceTimersByTimeAsync(700);
+
+  expect(screen.getByText('Explain flakes', { selector: '.text' })).toBeInTheDocument();
+  expect(await screen.findByText(/simulated reply/)).toBeInTheDocument();
+});

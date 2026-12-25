@@ -6,8 +6,16 @@ let {
   name,
   avatar,
   time,
+  datetime,
   children,
-}: { name: string; avatar: string | null; time: string; children: Snippet } = $props();
+}: {
+  name: string;
+  avatar: string | null;
+  time: string;
+  /** Machine-readable time (ISO 8601) behind the shown one. */
+  datetime?: string;
+  children: Snippet;
+} = $props();
 </script>
 
 <article class="message">
@@ -15,7 +23,7 @@ let {
   <div class="content">
     <header class="head">
       <span class="who">{name}</span>
-      <time class="time">{time}</time>
+      <time class="time" {datetime}>{time}</time>
     </header>
     <div class="text">{@render children()}</div>
   </div>

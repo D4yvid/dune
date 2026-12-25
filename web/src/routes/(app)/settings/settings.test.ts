@@ -24,6 +24,16 @@ test('wide /settings goes to Account', async () => {
   expect(goto).toHaveBeenCalledWith('/settings/account', { replaceState: true });
 });
 
+test('narrow /settings stays on the section list', async () => {
+  const { viewport } = await import('#lib/shell/viewport.svelte.ts');
+  const spy = vi.spyOn(viewport, 'narrow', 'get').mockReturnValue(true);
+  const { default: Page } = await import('./+page.svelte');
+  render(Page);
+
+  expect(goto).not.toHaveBeenCalled();
+  spy.mockRestore();
+});
+
 test('Account signs out to the login', async () => {
   const { auth } = await import('#lib/adapters/index.ts');
   await auth.login('dune-demo');

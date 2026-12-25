@@ -6,7 +6,12 @@ import StartScreen from '#lib/home/StartScreen.svelte';
 import { starter } from '#lib/home/start.ts';
 
 const agents = pickerAgents(setup.state().installed);
-const start = starter(conversations, (path) => goto(path));
+let busy = $state(false);
+const start = starter(
+  conversations,
+  (path) => goto(path),
+  (value) => (busy = value),
+);
 </script>
 
-<StartScreen {agents} onstart={start} />
+<StartScreen {agents} {busy} onstart={start} />

@@ -15,3 +15,15 @@ test('shows name, time and body', () => {
   expect(screen.getByText('16:21')).toBeInTheDocument();
   expect(screen.getByText('Plan ready.')).toBeInTheDocument();
 });
+
+test('the time carries its machine-readable datetime', () => {
+  render(ChatMessage, {
+    name: 'Pearl',
+    avatar: null,
+    time: '16:21',
+    datetime: '2026-12-24T16:21:00.000Z',
+    children: text('x'),
+  });
+
+  expect(screen.getByText('16:21')).toHaveAttribute('datetime', '2026-12-24T16:21:00.000Z');
+});

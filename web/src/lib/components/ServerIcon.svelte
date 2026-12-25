@@ -52,7 +52,7 @@ const pip = $derived(pending > 99 ? '99+' : String(pending));
     data-variant={variant}
     aria-label={label}
     title={label}
-    aria-current={active ? 'page' : undefined}
+    aria-current={active ? 'true' : undefined}
     {href}
   >
     {@render face()}
@@ -64,7 +64,7 @@ const pip = $derived(pending > 99 ? '99+' : String(pending));
     data-variant={variant}
     aria-label={label}
     title={label}
-    aria-current={active ? 'page' : undefined}
+    aria-current={active ? 'true' : undefined}
     {onclick}
   >
     {@render face()}
@@ -93,12 +93,12 @@ const pip = $derived(pending > 99 ? '99+' : String(pending));
     color: var(--fg-bright);
   }
 
-  .srv[aria-current='page'] {
+  .srv[aria-current='true'] {
     background: var(--bg-purple);
     color: var(--fg-bright);
   }
 
-  .srv[aria-current='page']::before {
+  .srv[aria-current='true']::before {
     content: '';
     position: absolute;
     left: -10px;

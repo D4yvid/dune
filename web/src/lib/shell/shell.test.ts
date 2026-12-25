@@ -66,7 +66,8 @@ test('the rail links Home, each project, New project and Settings, and marks the
     '/p/club-device',
   );
 
-  expect(screen.getByRole('link', { name: 'dune' })).toHaveAttribute('aria-current', 'page');
+  // The rail marks a section, so the page's own aria-current="page" stays unique.
+  expect(screen.getByRole('link', { name: 'dune' })).toHaveAttribute('aria-current', 'true');
   expect(screen.getByRole('link', { name: 'New project' })).toHaveAttribute('href', '/new');
   expect(screen.getByRole('link', { name: 'Settings' })).toHaveAttribute('href', '/settings');
   expect(screen.getByRole('link', { name: 'Home' })).not.toHaveAttribute('aria-current');
@@ -110,6 +111,8 @@ test('Escape while typing in a pushed level does not go back', async () => {
   });
 
   const field = screen.getByRole('textbox', { name: 'draft' });
+  // Pushing moves focus into the level first; then the owner clicks the field.
+  await vi.waitFor(() => expect(document.activeElement).toBe(screen.getByRole('main')));
   field.focus();
 
   await userEvent.keyboard('{Escape}');
@@ -118,4 +121,24 @@ test('Escape while typing in a pushed level does not go back', async () => {
   field.blur();
   await userEvent.keyboard('{Escape}');
   expect(onback).toHaveBeenCalledOnce();
+});
+
+test('narrow and not pushed: the sidebar is the main landmark', () => {
+  shell({ narrow: true, pushed: false });
+
+  expect(screen.getByRole('main')).toHaveTextContent('sidebar');
+});
+
+test('wide: the center is the only main landmark', () => {
+  shell({ narrow: false, pushed: true });
+
+  expect(screen.getAllByRole('main')).toHaveLength(1);
+  expect(screen.getByRole('main')).toHaveTextContent('center');
+});
+
+test('pushing on a phone moves focus into the new level', async () => {
+  const view = shell({ narrow: true, pushed: false });
+  await view.rerender({ narrow: true, pushed: true });
+
+  await vi.waitFor(() => expect(document.activeElement).toBe(screen.getByRole('main')));
 });

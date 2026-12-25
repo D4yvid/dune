@@ -51,6 +51,16 @@ test('messages survive a new adapter on the same store', async () => {
   expect(localConversations(store, { now: clock }).list()).toHaveLength(1);
 });
 
+test('sending to an unknown id writes nothing', async () => {
+  const chats = localConversations(localStore(null), { now: clock, seed: false });
+  const seen: string[] = [];
+
+  await chats.send('nope', 'hi', (m) => seen.push(m.body));
+
+  expect(seen).toEqual([]);
+  expect(chats.messages('nope')).toEqual([]);
+});
+
 test('an unknown id gives null and no messages', () => {
   const chats = localConversations(localStore(null), { now: clock });
 

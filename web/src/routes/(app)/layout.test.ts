@@ -43,7 +43,7 @@ test('signed in and onboarded, the shell shows the rail and the page', async () 
   await open();
 
   expect(await screen.findByText('child')).toBeInTheDocument();
-  expect(screen.getByRole('link', { name: 'Home' })).toHaveAttribute('aria-current', 'page');
+  expect(screen.getByRole('link', { name: 'Home' })).toHaveAttribute('aria-current', 'true');
   expect(screen.getByRole('link', { name: 'club-device' })).toBeInTheDocument();
   expect(screen.getByRole('navigation', { name: 'Conversations' })).toBeInTheDocument();
 });

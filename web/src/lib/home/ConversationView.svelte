@@ -57,9 +57,9 @@ async function send(body: string) {
   <div class="feed" bind:this={feed}>
     {#each messages as message (message.id)}
       {#if message.author === 'owner'}
-        <ChatMessage name="You" avatar={null} time={time(message.at)}>{message.body}</ChatMessage>
+        <ChatMessage name="You" avatar={null} time={time(message.at)} datetime={new Date(message.at).toISOString()}>{message.body}</ChatMessage>
       {:else}
-        <ChatMessage name={agent?.name ?? message.author} avatar={agent?.logo ?? null} time={time(message.at)}>
+        <ChatMessage name={agent?.name ?? message.author} avatar={agent?.logo ?? null} time={time(message.at)} datetime={new Date(message.at).toISOString()}>
           {message.body}
         </ChatMessage>
       {/if}

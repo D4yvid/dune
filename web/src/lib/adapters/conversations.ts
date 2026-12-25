@@ -131,6 +131,9 @@ export function localConversations(
     },
     send(id, body, onMessage) {
       const conversation = get(id);
+
+      if (!conversation) return Promise.resolve();
+
       const mine: ChatMessage = {
         id: crypto.randomUUID(),
         conversationId: id,
@@ -141,8 +144,6 @@ export function localConversations(
 
       append(mine);
       onMessage(mine);
-
-      if (!conversation) return Promise.resolve();
 
       return new Promise((resolve) => {
         setTimeout(() => {

@@ -8,6 +8,7 @@ import type { ConversationsAdapter } from '../adapters/conversations.ts';
 export function starter(
   conversations: ConversationsAdapter,
   open: (path: string) => Promise<unknown>,
+  onbusy: (busy: boolean) => void = () => {},
 ) {
   let starting = false;
 
@@ -15,6 +16,7 @@ export function starter(
     if (starting) return;
 
     starting = true;
+    onbusy(true);
     const conversation = conversations.create(agent, body);
     void conversations.send(conversation.id, body, () => {});
 
@@ -22,6 +24,7 @@ export function starter(
       await open(`/c/${conversation.id}`);
     } finally {
       starting = false;
+      onbusy(false);
     }
   };
 }

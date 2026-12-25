@@ -30,7 +30,7 @@ test('shows the working dot and the active state', () => {
   const { container } = render(ServerIcon, { label: 'dune', working: true, active: true });
 
   expect(container.querySelector('.dot')).not.toBeNull();
-  expect(screen.getByRole('button')).toHaveAttribute('aria-current', 'page');
+  expect(screen.getByRole('button')).toHaveAttribute('aria-current', 'true');
 });
 
 test('a project without a picture shows its identicon', () => {
