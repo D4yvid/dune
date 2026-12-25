@@ -1,96 +1,79 @@
 <script lang="ts">
-import { tick } from 'svelte';
+import '@xterm/xterm/css/xterm.css';
+import { onMount } from 'svelte';
+import { projectSettings, workspace } from '../adapters/index.ts';
+import { DemoShell } from './terminal/demo-shell.ts';
+import { gruvboxTheme } from './terminal/theme.ts';
 
-/** A shell in the project, with the owner's nix packages: the orchestrator's own terminal. */
+/** A shell in the project, with the owner's nix packages: xterm.js over a local demo shell for now. */
 let { projectId }: { projectId: string } = $props();
 
-type Line = { kind: 'in' | 'out'; text: string };
+let host = $state<HTMLElement | null>(null);
 
-const prompt = $derived(`owner@${projectId}:/work/${projectId}$`);
-let lines = $state<Line[]>([
-  {
-    kind: 'out',
-    text: 'dune terminal · nix packages from your profile · same shell the orchestrator uses',
-  },
-]);
-let command = $state('');
-let screen = $state<HTMLElement | null>(null);
+onMount(() => {
+  let disposed = false;
+  let cleanup = () => {};
 
-async function run(event: SubmitEvent) {
-  event.preventDefault();
-  const text = command.trim();
-  command = '';
+  void (async () => {
+    const [{ Terminal }, { FitAddon }] = await Promise.all([
+      import('@xterm/xterm'),
+      import('@xterm/addon-fit'),
+    ]);
 
-  if (text === '') return;
+    await document.fonts?.ready;
 
-  if (text === 'clear') {
-    lines = [];
+    if (disposed || !host) return;
 
-    return;
-  }
+    const style = getComputedStyle(host);
+    const token = (name: string) => style.getPropertyValue(name).trim();
+    const term = new Terminal({
+      theme: gruvboxTheme(token),
+      fontFamily: token('--font-mono'),
+      fontSize: Math.round(Number.parseFloat(token('--text')) || 16),
+      cursorBlink: false,
+      cursorStyle: 'block',
+      scrollback: 5000,
+    });
 
-  lines = [
-    ...lines,
-    { kind: 'in', text },
-    {
-      kind: 'out',
-      text: 'local mode: no daemon, so nothing runs. Connect dune to a daemon to use the terminal.',
-    },
-  ];
+    const fit = new FitAddon();
+    const shell = new DemoShell({
+      project: projectId,
+      files: workspace.files(projectId),
+      packages: projectSettings.get(projectId).nixPackages.split(/\s+/).filter(Boolean),
+    });
 
-  await tick();
+    term.loadAddon(fit);
+    term.open(host);
+    fit.fit();
+    term.write(shell.banner());
+    term.onData((data) => term.write(shell.input(data)));
+    term.focus();
 
-  if (screen) screen.scrollTop = screen.scrollHeight;
-}
+    const resize = new ResizeObserver(() => fit.fit());
+    resize.observe(host);
+    cleanup = () => {
+      resize.disconnect();
+      term.dispose();
+    };
+  })();
+
+  return () => {
+    disposed = true;
+    cleanup();
+  };
+});
 </script>
 
-<div class="terminal" bind:this={screen}>
-  {#each lines as line, i (i)}
-    <p class={['line', line.kind]}>{#if line.kind === 'in'}<span class="prompt">{prompt}</span> {/if}{line.text}</p>
-  {/each}
-  <form class="input" onsubmit={run}>
-    <label class="prompt" for="terminal-input">{prompt}</label>
-    <input id="terminal-input" autocomplete="off" spellcheck="false" bind:value={command} />
-  </form>
-</div>
+<div class="terminal" bind:this={host} aria-label="Terminal"></div>
 
 <style>
   .terminal {
-    min-height: 100%;
-    padding: var(--space-5) var(--space-6);
+    height: 100%;
+    padding: var(--space-4) var(--space-5);
     background: var(--bg-rail);
-    color: var(--fg);
-    overflow-y: auto;
   }
 
-  .line {
-    white-space: pre-wrap;
-    overflow-wrap: anywhere;
-  }
-
-  .out {
-    color: var(--grey);
-  }
-
-  .prompt {
-    color: var(--green);
-  }
-
-  .input {
-    display: flex;
-    gap: var(--space-3);
-  }
-
-  /* Inputs stay at 16px or more, so phones do not zoom on focus. */
-  .input input {
-    flex: 1;
-    min-width: 0;
-    padding: 0;
-    border: 0;
-    outline: none;
-    background: transparent;
-    color: var(--fg-bright);
-    font: inherit;
-    font-size: var(--text);
+  .terminal :global(.xterm) {
+    height: 100%;
   }
 </style>

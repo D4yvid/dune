@@ -8,7 +8,7 @@ import MachinesTool from './MachinesTool.svelte';
 import SkillsTool from './SkillsTool.svelte';
 import SymbolsTool from './SymbolsTool.svelte';
 import StateMachinesTool from './StateMachinesTool.svelte';
-import TerminalTool from './TerminalTool.svelte';
+import TerminalTabs from './TerminalTabs.svelte';
 import { toolById } from './tools.ts';
 
 let { projectId, toolId }: { projectId: string; toolId: string } = $props();
@@ -30,8 +30,8 @@ const tool = $derived(toolById(toolId));
   <PaneHeader icon="algorithm" title="State machines" meta="found in the code" />
   <div class="body pad"><StateMachinesTool machines={workspace.stateMachines(projectId)} /></div>
 {:else if toolId === 'terminal'}
-  <PaneHeader icon="terminal" title="Terminal" meta="/work/{projectId}" />
-  <div class="body"><TerminalTool {projectId} /></div>
+  <h1 class="visually-hidden">Terminal</h1>
+  <TerminalTabs {projectId} />
 {:else if tool}
   <PaneHeader icon={tool.icon} title={tool.label} />
   <ComingSoon title={tool.label} />
