@@ -1,5 +1,6 @@
 <script lang="ts">
 import SettingRow from '../../components/SettingRow.svelte';
+import SettingsBody from '../../components/SettingsBody.svelte';
 import SettingsIndex from '../../components/SettingsIndex.svelte';
 import SettingsTree from '../../components/SettingsTree.svelte';
 import Slider from '../../components/Slider.svelte';
@@ -54,5 +55,13 @@ let count = $state(6);
         ],
       }}
     />
+  </div>
+</KitSection>
+
+<KitSection title="SettingsBody">
+  <div style:display="flex" style:height="160px">
+    <SettingsBody>
+      <SettingRow label="Merges need me" description="A merge waits in your inbox."><Toggle label="Merges need me" bind:checked={on} /></SettingRow>
+    </SettingsBody>
   </div>
 </KitSection>

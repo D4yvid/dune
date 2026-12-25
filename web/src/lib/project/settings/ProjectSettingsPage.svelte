@@ -1,4 +1,5 @@
 <script lang="ts">
+import SettingsBody from '../../components/SettingsBody.svelte';
 import { onMount } from 'svelte';
 import { projectSettings, workspace } from '../../adapters/index.ts';
 import type { ProjectSettings } from '../../adapters/project-settings.ts';
@@ -36,8 +37,7 @@ const [section = '', rest = ''] = $derived(path.split('/'));
   <PaneHeader icon={found.page?.icon ?? found.category.icon}
     title={found.page?.title ?? found.category.title}
     meta={found.page ? `${found.category.title} · ${project.name}` : `${project.name} settings`} />
-  <div class="body">
-    <div class="rows">
+  <SettingsBody>
       {#if !found.page}
         <SettingsIndex category={found.category} />
       {:else if section === 'agents'}
@@ -47,22 +47,8 @@ const [section = '', rest = ''] = $derived(path.split('/'));
       {:else}
         <ProjectPages page={rest ? `${section}/${rest}` : section} {s} {put} />
       {/if}
-    </div>
-  </div>
+  </SettingsBody>
 {:else}
   <NotFound title="No such settings page" href="/p/{projectId}/settings" label="Project settings" />
 {/if}
 
-<style>
-  .body {
-    flex: 1;
-    min-height: 0;
-    padding: var(--space-5) var(--space-7) var(--space-8);
-    overflow-y: auto;
-  }
-
-  .rows {
-    display: grid;
-    max-width: 760px;
-  }
-</style>

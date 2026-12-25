@@ -101,7 +101,7 @@ const base = $derived(`/p/${projectId}`);
     display: flex;
     flex: 1;
     min-height: 0;
-    padding: var(--space-8) var(--space-7);
+    padding: calc(2 * var(--space-7)) var(--space-7);
     overflow-x: hidden;
     overflow-y: auto;
   }
@@ -113,7 +113,7 @@ const base = $derived(`/p/${projectId}`);
     flex-direction: column;
     gap: var(--space-7);
     width: 100%;
-    max-width: 720px;
+    max-width: 800px;
     margin: auto;
   }
 

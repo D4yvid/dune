@@ -1,4 +1,5 @@
 <script lang="ts">
+import SettingsBody from '../components/SettingsBody.svelte';
 import { goto } from '$app/navigation';
 import { version } from '$app/env';
 import { auth, setup, workspace } from '../adapters/index.ts';
@@ -40,8 +41,7 @@ async function signOut() {
   <PaneHeader icon={found.page?.icon ?? found.category.icon}
     title={found.page?.title ?? found.category.title}
     meta={found.page ? `${found.category.title} · settings` : 'settings'} />
-  <div class="body">
-    <div class="rows">
+  <SettingsBody>
       {#if !found.page}
         <SettingsIndex category={found.category} />
       {:else if section === 'account'}
@@ -79,24 +79,13 @@ async function signOut() {
         <SettingRow label="Kind"><span>{machine.kind === 'ssh' ? 'SSH' : 'node'}</span></SettingRow>
         <SettingRow label="Remove" description="Agents stop using it in every project."><Button variant="danger">Remove machine</Button></SettingRow>
       {/if}
-    </div>
-  </div>
+  </SettingsBody>
 {:else}
   <NotFound title="No such settings page" href="/settings" label="All settings" />
 {/if}
 
 <style>
-  .body {
-    flex: 1;
-    min-height: 0;
-    padding: var(--space-5) var(--space-7) var(--space-8);
-    overflow-y: auto;
-  }
 
-  .rows {
-    display: grid;
-    max-width: 760px;
-  }
 
   .dim {
     color: var(--grey);
