@@ -1,3 +1,4 @@
+import type { IconName } from '../icons/paths.ts';
 import type { Agent } from '../proto/Agent.ts';
 import type { InboxItem } from '../proto/InboxItem.ts';
 import type { Machine } from '../proto/Machine.ts';
@@ -26,10 +27,17 @@ export type DocEntry = {
   id: string;
   projectId: string;
   title: string;
+  icon: IconName;
   markdown: string;
   approval: string | null;
 };
-export type ViewEntry = { id: string; projectId: string; title: string; html: string };
+export type ViewEntry = {
+  id: string;
+  projectId: string;
+  title: string;
+  icon: IconName;
+  html: string;
+};
 export type Skill = { name: string; scope: 'global' | 'project'; description: string };
 export type CodeSymbol = {
   name: string;

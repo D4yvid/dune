@@ -142,3 +142,34 @@ test('pushing on a phone moves focus into the new level', async () => {
 
   await vi.waitFor(() => expect(document.activeElement).toBe(screen.getByRole('main')));
 });
+
+test('wide with an aside shows it beside the center', () => {
+  render(AppShell, {
+    narrow: false,
+    pushed: true,
+    onback: () => {},
+    rail: box('rail'),
+    sidebar: box('sidebar'),
+    aside: box('people'),
+    children: box('center'),
+  });
+
+  for (const name of ['rail', 'sidebar', 'center', 'people']) {
+    expect(screen.getByRole('region', { name })).toBeInTheDocument();
+  }
+  expect(screen.getByRole('complementary', { name: 'Team and machines' })).toBeInTheDocument();
+});
+
+test('narrow hides the aside', () => {
+  render(AppShell, {
+    narrow: true,
+    pushed: true,
+    onback: () => {},
+    rail: box('rail'),
+    sidebar: box('sidebar'),
+    aside: box('people'),
+    children: box('center'),
+  });
+
+  expect(screen.queryByRole('region', { name: 'people' })).toBeNull();
+});

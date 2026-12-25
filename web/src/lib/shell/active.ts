@@ -11,7 +11,7 @@ export function railActive(
 
   if (routeId.startsWith('/(app)/settings')) return 'settings';
 
-  if (routeId === '/(app)/p/[project]') return params.project ?? null;
+  if (routeId.startsWith('/(app)/p/[project]')) return params.project ?? null;
 
   return routeId === '/(app)/new' ? 'new' : null;
 }

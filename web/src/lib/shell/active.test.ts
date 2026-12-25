@@ -8,6 +8,8 @@ test.each([
   ['/(app)/settings', {}, 'settings'],
   ['/(app)/settings/[section]', { section: 'about' }, 'settings'],
   ['/(app)/p/[project]', { project: 'dune' }, 'dune'],
+  ['/(app)/p/[project]/c/[thread]', { project: 'dune', thread: 't' }, 'dune'],
+  ['/(app)/p/[project]/people', { project: 'infra' }, 'infra'],
   ['/(app)/new', {}, 'new'],
   ['/(app)/open', {}, null],
   [null, {}, null],

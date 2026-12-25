@@ -6,6 +6,8 @@ import { auth, conversations, setup, workspace } from '#lib/adapters/index.ts';
 import { railActive } from '#lib/shell/active.ts';
 import { backTarget } from '#lib/shell/back.ts';
 import AppShell from '#lib/shell/AppShell.svelte';
+import PeoplePanel from '#lib/project/PeoplePanel.svelte';
+import ProjectSidebar from '#lib/project/ProjectSidebar.svelte';
 import ConversationList from '#lib/shell/ConversationList.svelte';
 import SettingsNav from '#lib/shell/SettingsNav.svelte';
 import Rail from '#lib/shell/Rail.svelte';
@@ -66,10 +68,25 @@ const railProjects = $derived.by(() => {
 const chatId = $derived(page.route.id === '/(app)/new-chat' ? 'new' : (page.params.id ?? null));
 
 const active = $derived(railActive(page.route.id, page.params));
+/** The open project, when the route is inside a known one. */
+const projectId = $derived.by(() => {
+  const id = page.params.project;
+
+  return id && workspace.project(id) ? id : null;
+});
 </script>
 
+{#snippet people()}
+  {#if projectId}<PeoplePanel {projectId} />{/if}
+{/snippet}
+
 {#if ready}
-  <AppShell narrow={viewport.narrow} pushed={page.data.pushed === true} onback={back}>
+  <AppShell
+    narrow={viewport.narrow}
+    pushed={page.data.pushed === true}
+    onback={back}
+    aside={projectId ? people : undefined}
+  >
     {#snippet rail()}
       <Rail projects={railProjects} {active} />
     {/snippet}
@@ -78,6 +95,8 @@ const active = $derived(railActive(page.route.id, page.params));
         <ConversationList conversations={chats} activeId={chatId} now={Date.now()} />
       {:else if active === 'settings'}
         <SettingsNav activeId={page.params.section ?? null} />
+      {:else if projectId}
+        <ProjectSidebar {projectId} activePath={page.url.pathname} />
       {:else}
         <p class="none">Nothing here yet.</p>
       {/if}

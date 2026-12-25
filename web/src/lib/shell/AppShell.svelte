@@ -8,6 +8,7 @@ let {
   onback,
   rail,
   sidebar,
+  aside,
   children,
 }: {
   narrow: boolean;
@@ -16,6 +17,8 @@ let {
   onback: () => void;
   rail: Snippet;
   sidebar: Snippet;
+  /** A right column beside the center on wide screens (Team and Machines); phones give it a route. */
+  aside?: Snippet;
   children: Snippet;
 } = $props();
 
@@ -45,7 +48,12 @@ $effect(() => {
 <div class="shell">
   <ViewStack {base} {panels} split={!narrow} onPop={onback}>
     {#snippet renderPanel()}
-      <main class="center" tabindex="-1" bind:this={center}>{@render children()}</main>
+      <div class={['panel', { 'with-aside': aside && !narrow }]}>
+        <main class="center" tabindex="-1" bind:this={center}>{@render children()}</main>
+        {#if aside && !narrow}
+          <aside class="right" aria-label="Team and machines">{@render aside()}</aside>
+        {/if}
+      </div>
     {/snippet}
   </ViewStack>
 </div>
@@ -72,6 +80,25 @@ $effect(() => {
     padding-top: var(--pwa-safe-top, 0px);
     overflow-y: auto;
     border-right: 1px solid var(--bg3);
+    background: var(--bg-dim);
+  }
+
+  .panel {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    height: 100%;
+    min-height: 0;
+  }
+
+  .panel.with-aside {
+    grid-template-columns: minmax(0, 1fr) var(--right-w);
+  }
+
+  .right {
+    min-height: 0;
+    padding-top: var(--pwa-safe-top, 0px);
+    overflow-y: auto;
+    border-left: 1px solid var(--bg3);
     background: var(--bg-dim);
   }
 

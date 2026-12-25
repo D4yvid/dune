@@ -72,3 +72,30 @@ test('approving clears the project pip in the rail', async () => {
 
   await vi.waitFor(() => expect(club.querySelector('.pip')).toBeNull());
 });
+
+test('a project route shows the project sidebar and the Team column', async () => {
+  const { page } = await import('$app/state');
+  Object.assign(page, {
+    route: { id: '/(app)/p/[project]/c/[thread]' },
+    params: { project: 'club-device', thread: 'club-agents' },
+  });
+
+  const { auth, setup } = await import('#lib/adapters/index.ts');
+  await auth.login('dune-demo');
+  setup.save({ ...setup.state(), done: true });
+  await open();
+
+  expect(await screen.findByRole('navigation', { name: 'Project' })).toBeInTheDocument();
+  expect(screen.getByRole('complementary', { name: 'Team and machines' })).toBeInTheDocument();
+  Object.assign(page, { route: { id: '/(app)' }, params: {} });
+});
+
+test('outside a project there is no Team column', async () => {
+  const { auth, setup } = await import('#lib/adapters/index.ts');
+  await auth.login('dune-demo');
+  setup.save({ ...setup.state(), done: true });
+  await open();
+
+  await screen.findByText('child');
+  expect(screen.queryByRole('complementary', { name: 'Team and machines' })).toBeNull();
+});

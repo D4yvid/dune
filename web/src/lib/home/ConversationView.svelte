@@ -1,4 +1,5 @@
 <script lang="ts">
+import NotFound from '../shell/NotFound.svelte';
 import { onMount, tick } from 'svelte';
 import { conversations } from '#lib/adapters/index.ts';
 import ChatInput from '#lib/components/ChatInput.svelte';
@@ -75,10 +76,7 @@ async function send(body: string) {
     />
   </div>
 {:else}
-  <section class="missing">
-    <h1 class="title">Conversation not found</h1>
-    <a href="/">Back to Home</a>
-  </section>
+  <NotFound title="Conversation not found" href="/" label="Back to Home" />
 {/if}
 
 <style>
@@ -117,15 +115,4 @@ async function send(body: string) {
     padding: var(--space-5) var(--space-7) calc(var(--space-5) + var(--pwa-safe-bottom, 0px));
   }
 
-  .missing {
-    display: grid;
-    flex: 1;
-    place-content: center;
-    gap: var(--space-4);
-    text-align: center;
-  }
-
-  .missing a {
-    color: var(--purple);
-  }
 </style>

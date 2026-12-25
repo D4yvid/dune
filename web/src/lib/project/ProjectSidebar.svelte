@@ -1,0 +1,150 @@
+<script lang="ts">
+import { workspace } from '../adapters/index.ts';
+import Badge from '../components/Badge.svelte';
+import SectionHeader from '../components/SectionHeader.svelte';
+import SidebarItem from '../components/SidebarItem.svelte';
+import { liveWorkspace, pendingIn } from './live.svelte.ts';
+
+let { projectId, activePath }: { projectId: string; activePath: string } = $props();
+
+const live = liveWorkspace();
+const TONES = {
+  plan: 'warn',
+  question: 'warn',
+  deploy: 'red',
+  permission: 'red',
+  merge: 'blue',
+} as const;
+
+const data = $derived.by(() => {
+  void live.revision;
+  const threads = workspace.threads(projectId);
+
+  return {
+    project: workspace.project(projectId),
+    inbox: workspace.inbox(),
+    channels: threads.filter((t) => t.parent === null),
+    threads,
+    views: workspace.views(projectId),
+    docs: workspace.docs(projectId),
+    skills: workspace.skills(projectId).length,
+    closed: Object.fromEntries(threads.map((t) => [t.id, workspace.closedCount(t.id)])),
+    pendingThreads: new Set(threads.filter((t) => pendingIn(t.id)).map((t) => t.id)),
+    pendingDocs: new Set(
+      workspace
+        .docs(projectId)
+        .filter((d) => d.approval && workspace.approvalState(d.approval) === 'pending')
+        .map((d) => d.id),
+    ),
+  };
+});
+const base = $derived(`/p/${projectId}`);
+const projectName = (id: string) => workspace.project(id)?.name ?? id;
+</script>
+
+
+<nav class="project" aria-label="Project">
+  <SectionHeader>{data.project?.name ?? projectId}</SectionHeader>
+  <SidebarItem icon="inbox" href="{base}/inbox" active={activePath === `${base}/inbox`}>
+    Inbox
+    {#snippet badge()}{#if data.inbox.length > 0}<Badge tone="red">{data.inbox.length}</Badge>{/if}{/snippet}
+  </SidebarItem>
+  {#each data.inbox as item (item.id)}
+    <a class="note" data-tone={TONES[item.kind]} href="/p/{item.project_id}/c/{item.thread_id}">
+      <span class="sq"></span>{item.title} · {projectName(item.project_id)}
+    </a>
+  {/each}
+
+  <SectionHeader>CHANNELS</SectionHeader>
+  {#each data.channels as channel (channel.id)}
+    <SidebarItem icon="hash" href="{base}/c/{channel.id}" active={activePath === `${base}/c/${channel.id}`}>
+      {channel.title}
+    </SidebarItem>
+    {#each data.threads.filter((t) => t.parent === channel.id) as thread (thread.id)}
+      <SidebarItem sub href="{base}/c/{thread.id}" active={activePath === `${base}/c/${thread.id}`}>
+        {thread.title}
+        {#snippet badge()}{#if data.pendingThreads.has(thread.id)}<Badge tone="warn">plan</Badge>{/if}{/snippet}
+      </SidebarItem>
+    {/each}
+    {#if data.closed[channel.id]}
+      <p class="closed">└ {data.closed[channel.id]} closed</p>
+    {/if}
+  {/each}
+
+  {#if data.views.length > 0}
+    <SectionHeader>VIEWS</SectionHeader>
+    {#each data.views as view (view.id)}
+      <SidebarItem icon={view.icon} href="{base}/v/{view.id}" active={activePath === `${base}/v/${view.id}`}>
+        {view.title}
+      </SidebarItem>
+    {/each}
+  {/if}
+
+  {#if data.docs.length > 0}
+    <SectionHeader>DOCS</SectionHeader>
+    {#each data.docs as doc (doc.id)}
+      <SidebarItem icon={doc.icon} href="{base}/d/{doc.id}" active={activePath === `${base}/d/${doc.id}`}>
+        {doc.title}
+        {#snippet badge()}
+          {#if data.pendingDocs.has(doc.id)}<Badge tone="warn">approve</Badge>{/if}
+        {/snippet}
+      </SidebarItem>
+    {/each}
+  {/if}
+
+  <SectionHeader>PROJECT</SectionHeader>
+  <SidebarItem icon="circuit-board" href="{base}/t/codegraph" active={activePath === `${base}/t/codegraph`}>
+    codegraph
+  </SidebarItem>
+  <SidebarItem icon="wand" href="{base}/t/skills" active={activePath === `${base}/t/skills`}>
+    skills · {data.skills}
+  </SidebarItem>
+  <SidebarItem icon="server" href="{base}/t/machines" active={activePath === `${base}/t/machines`}>
+    machines
+  </SidebarItem>
+</nav>
+
+<style>
+  .project {
+    padding-bottom: var(--space-6);
+  }
+
+  .note {
+    display: flex;
+    align-items: center;
+    gap: var(--space-3);
+    padding: 2px var(--space-6) 2px 26px;
+    overflow: hidden;
+    color: var(--grey);
+    font-size: var(--text-small);
+    text-decoration: none;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+  }
+
+  .note:hover {
+    background: var(--bg1);
+    color: var(--fg);
+  }
+
+  .sq {
+    flex: none;
+    width: 6px;
+    height: 6px;
+    background: var(--yellow);
+  }
+
+  .note[data-tone='red'] .sq {
+    background: var(--red);
+  }
+
+  .note[data-tone='blue'] .sq {
+    background: var(--blue);
+  }
+
+  .closed {
+    padding: 2px var(--space-6) 2px 26px;
+    color: var(--grey-dim);
+    font-size: var(--text-small);
+  }
+</style>

@@ -1,0 +1,49 @@
+import { render, screen, within } from '@testing-library/svelte';
+import { beforeEach, expect, test } from 'vitest';
+import { workspace } from '../adapters/index.ts';
+import ProjectSidebar from './ProjectSidebar.svelte';
+
+beforeEach(() => localStorage.clear());
+
+const link = (name: string | RegExp) => screen.getByRole('link', { name });
+
+test('lists inbox, notifications, channels with threads and closed count, views, docs, tools', () => {
+  render(ProjectSidebar, { projectId: 'club-device', activePath: '' });
+
+  expect(screen.getByText('club-device')).toBeInTheDocument();
+  expect(link(/^Inbox/)).toHaveAttribute('href', '/p/club-device/inbox');
+  expect(within(link(/^Inbox/)).getByText('3')).toBeInTheDocument();
+  expect(link(/Deploy to prod · infra/)).toHaveAttribute('href', '/p/infra/c/infra-nginx');
+  expect(link(/^agents/)).toHaveAttribute('href', '/p/club-device/c/club-agents');
+  expect(link(/WA login flow/)).toHaveAttribute('href', '/p/club-device/c/club-wa-login');
+  expect(within(link(/WA login flow/)).getByText('plan')).toBeInTheDocument();
+  expect(link(/fuzz adb bridge/)).toBeInTheDocument();
+  expect(screen.getByText('└ 14 closed')).toBeInTheDocument();
+  expect(link('device live')).toHaveAttribute('href', '/p/club-device/v/device-live');
+  expect(link(/plan v2: WA login/)).toHaveAttribute('href', '/p/club-device/d/plan-v2');
+  expect(within(link(/plan v2: WA login/)).getByText('approve')).toBeInTheDocument();
+  expect(link('codegraph')).toHaveAttribute('href', '/p/club-device/t/codegraph');
+  expect(link('skills · 7')).toHaveAttribute('href', '/p/club-device/t/skills');
+  expect(link('machines')).toHaveAttribute('href', '/p/club-device/t/machines');
+});
+
+test('marks the active entry', () => {
+  render(ProjectSidebar, {
+    projectId: 'club-device',
+    activePath: '/p/club-device/c/club-wa-login',
+  });
+
+  expect(link(/WA login flow/)).toHaveAttribute('aria-current', 'page');
+  expect(link(/^agents/)).not.toHaveAttribute('aria-current');
+});
+
+test("approving drops the inbox badge and the doc's approve badge", async () => {
+  render(ProjectSidebar, { projectId: 'club-device', activePath: '' });
+
+  workspace.approve('club-m6');
+
+  await screen.findByText('2');
+  expect(within(link(/plan v2: WA login/)).queryByText('approve')).toBeNull();
+  expect(within(link(/WA login flow/)).queryByText('plan')).toBeNull();
+  expect(screen.queryByRole('link', { name: /Plan v2 ready/ })).toBeNull();
+});
