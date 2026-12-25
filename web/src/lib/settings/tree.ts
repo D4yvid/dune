@@ -2,23 +2,45 @@ import { setup, workspace } from '../adapters/index.ts';
 import type { SettingsCategory } from '../components/SettingsTree.svelte';
 import { pickerAgents } from '../home/agents.ts';
 
-/** The app's settings as a tree: General, Agents, Tools, Machines, each with its pages. */
+/** The app's settings as a tree; each category opens on a page that lists its own pages. */
 export function appSettingsTree(): SettingsCategory[] {
   return [
     {
       title: 'General',
       icon: 'settings-cog',
+      href: '/settings/general',
       pages: [
-        { href: '/settings/account', title: 'Account', icon: 'user' },
-        { href: '/settings/appearance', title: 'Appearance', icon: 'sliders' },
-        { href: '/settings/about', title: 'About', icon: 'info-box' },
+        {
+          href: '/settings/account',
+          title: 'Account',
+          icon: 'user',
+          description: 'This device and signing out.',
+        },
+        {
+          href: '/settings/appearance',
+          title: 'Appearance',
+          icon: 'sliders',
+          description: 'Theme.',
+        },
+        {
+          href: '/settings/about',
+          title: 'About',
+          icon: 'info-box',
+          description: 'Version and build.',
+        },
       ],
     },
     {
       title: 'Agents',
       icon: 'robot',
+      href: '/settings/agents',
       pages: [
-        { href: '/settings/agents', title: 'Default engine', icon: 'robot' },
+        {
+          href: '/settings/agents/default',
+          title: 'Default engine',
+          icon: 'robot',
+          description: 'What the orchestrator runs on.',
+        },
         ...pickerAgents(setup.state().installed).map((e) => ({
           href: `/settings/agents/${e.id}`,
           title: e.name,
@@ -27,13 +49,22 @@ export function appSettingsTree(): SettingsCategory[] {
       ],
     },
     {
-      title: 'Tools',
+      title: 'Tools & languages',
       icon: 'tools',
-      pages: [{ href: '/settings/tools', title: 'Tools & languages', icon: 'tools' }],
+      href: '/settings/tools',
+      pages: [
+        {
+          href: '/settings/tools/languages',
+          title: 'Languages',
+          icon: 'code',
+          description: 'Toolchains the agents can build with.',
+        },
+      ],
     },
     {
       title: 'Machines',
       icon: 'server',
+      href: '/settings/machines',
       pages: workspace.machines().map((m) => ({
         href: `/settings/machines/${m.id}`,
         title: m.name,

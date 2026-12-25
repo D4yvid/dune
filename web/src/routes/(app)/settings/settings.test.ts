@@ -52,8 +52,18 @@ test('About shows the build', async () => {
   expect(screen.getByText('Build 1798159000000')).toBeInTheDocument();
 });
 
-test('Agents picks the engine the orchestrator runs on', async () => {
+test('a category opens on its pages, as links', async () => {
   await sectionPage('agents');
+
+  expect(screen.getByText('What do you want to do?')).toBeInTheDocument();
+  expect(screen.getByRole('link', { name: /Default engine/ })).toHaveAttribute(
+    'href',
+    '/settings/agents/default',
+  );
+});
+
+test('Default engine picks the engine the orchestrator runs on', async () => {
+  await sectionPage('agents/default');
 
   expect(screen.getByRole('heading', { name: 'Default engine' })).toBeInTheDocument();
   expect(screen.getByRole('radio', { name: 'Claude Code' })).toBeChecked();

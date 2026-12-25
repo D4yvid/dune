@@ -2,11 +2,13 @@
 import type { IconName } from '../icons/paths.ts';
 
 /** A page of settings in the tree. */
-export type SettingsPage = { href: string; title: string; icon?: IconName };
+export type SettingsPage = { href: string; title: string; icon?: IconName; description?: string };
 /** A category: its pages sit under it on the tree; `add` ends it with a way to make one more. */
 export type SettingsCategory = {
   title: string;
   icon: IconName;
+  /** The category's own page, listing its pages. */
+  href: string;
   pages: SettingsPage[];
   add?: SettingsPage;
 };
@@ -41,7 +43,9 @@ const rowsOf = (category: SettingsCategory) => (category.add ? [...category.page
     <span class="title">{title}</span>
   </header>
   {#each categories as category (category.title)}
-    <SidebarItem icon={category.icon} href={category.pages[0]?.href ?? category.add?.href}>{category.title}</SidebarItem>
+    <div class="category">
+      <SidebarItem icon={category.icon} href={category.href} active={activePath === category.href}>{category.title}</SidebarItem>
+    </div>
     {#each rowsOf(category) as page, i (page.href)}
       <SidebarItem
         sub
@@ -69,6 +73,11 @@ const rowsOf = (category: SettingsCategory) => (category.add ? [...category.page
     margin-bottom: var(--space-3);
     padding: 0 var(--space-6) 0 var(--space-3);
     border-bottom: 1px solid var(--bg3);
+  }
+
+  /* Categories read brighter than the pages beneath them. */
+  .category :global(a) {
+    color: var(--fg-bright);
   }
 
   .back {

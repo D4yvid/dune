@@ -5,7 +5,7 @@ import SettingRow from '../../components/SettingRow.svelte';
 import TextInput from '../../components/TextInput.svelte';
 import Toggle from '../../components/Toggle.svelte';
 
-/** The project's own pages: General, Git, Environment, Approvals and Notifications. */
+/** The project's own pages: General, Git, Nix, what needs the owner, and notifications. */
 let {
   page,
   s,
@@ -41,11 +41,11 @@ const text = (key: TextKey) => (e: Event) => put(key, (e.currentTarget as HTMLIn
   <SettingRow label="Branch prefix" description="Agents open their branches under it.">
     {@render field('branchPrefix', 'Branch prefix')}
   </SettingRow>
-{:else if page === 'environment'}
+{:else if page === 'nix'}
   <SettingRow label="Nix packages" description="In the project's shell: the Terminal and every agent's." stacked>
     {@render field('nixPackages', 'Nix packages', 'git ripgrep jq')}
   </SettingRow>
-{:else if page === 'approvals'}
+{:else if page === 'approvals/rules'}
   <SettingRow label="Plans approve themselves" description="Agents start on a plan without waiting for you.">
     <Toggle label="Plans approve themselves" checked={s.autoApprovePlans} onchange={(v) => put('autoApprovePlans', v)} />
   </SettingRow>

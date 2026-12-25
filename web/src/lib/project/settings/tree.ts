@@ -1,7 +1,7 @@
 import { workspace } from '../../adapters/index.ts';
-import type { SettingsCategory, SettingsPage } from '../../components/SettingsTree.svelte';
+import type { SettingsCategory } from '../../components/SettingsTree.svelte';
 
-/** A project's settings as a tree: Project, Agents, Machines, Approvals, each with its pages. */
+/** A project's settings as a tree; each category opens on a page that lists its own pages. */
 export function projectSettingsTree(projectId: string, orchestrator: string): SettingsCategory[] {
   const base = `/p/${projectId}/settings`;
   const agents = workspace
@@ -12,55 +12,89 @@ export function projectSettingsTree(projectId: string, orchestrator: string): Se
     {
       title: 'Project',
       icon: 'box',
+      href: `${base}/project`,
       pages: [
-        { href: `${base}/general`, title: 'General', icon: 'box' },
-        { href: `${base}/git`, title: 'Git', icon: 'git-branch' },
-        { href: `${base}/environment`, title: 'Environment', icon: 'terminal' },
+        {
+          href: `${base}/general`,
+          title: 'General',
+          icon: 'box',
+          description: 'Name, description and repository.',
+        },
+        {
+          href: `${base}/git`,
+          title: 'Git',
+          icon: 'git-branch',
+          description: 'Branches and commit trailers.',
+        },
+      ],
+    },
+    {
+      title: 'Tools & languages',
+      icon: 'tools',
+      href: `${base}/tools`,
+      pages: [
+        {
+          href: `${base}/nix`,
+          title: 'Nix environment',
+          icon: 'terminal',
+          description: 'Packages in the Terminal and every agent shell.',
+        },
       ],
     },
     {
       title: 'Agents',
       icon: 'robot',
+      href: `${base}/agents`,
       pages: [
-        { href: `${base}/agents`, title: 'Defaults', icon: 'robot' },
+        {
+          href: `${base}/agents/defaults`,
+          title: 'Defaults',
+          icon: 'robot',
+          description: 'The orchestrator, the engine and how many work at once.',
+        },
         ...agents.map((a) => ({
           href: `${base}/agents/${encodeURIComponent(a.name)}`,
           title: a.name === orchestrator ? `${a.name} · orchestrator` : a.name,
           icon: 'user' as const,
+          description: `${a.role} · ${a.engine} · ${a.model}`,
         })),
       ],
     },
     {
       title: 'Machines',
       icon: 'server',
-      pages: workspace
-        .machines()
-        .map((m) => ({ href: `${base}/machines/${m.id}`, title: m.name, icon: 'server' as const })),
-      add: { href: `${base}/machines/new`, title: 'Add machine', icon: 'server' },
+      href: `${base}/machines`,
+      pages: workspace.machines().map((m) => ({
+        href: `${base}/machines/${m.id}`,
+        title: m.name,
+        icon: 'server' as const,
+        description: `${m.kind === 'ssh' ? 'SSH' : 'node'} · ${m.online ? 'online' : 'offline'}`,
+      })),
+      add: {
+        href: `${base}/machines/new`,
+        title: 'Add machine',
+        icon: 'server',
+        description: 'Join a node or reach one over SSH.',
+      },
     },
     {
       title: 'Approvals',
       icon: 'check',
+      href: `${base}/approvals`,
       pages: [
-        { href: `${base}/approvals`, title: 'Approvals', icon: 'check' },
-        { href: `${base}/notifications`, title: 'Notifications', icon: 'inbox' },
+        {
+          href: `${base}/approvals/rules`,
+          title: 'What needs me',
+          icon: 'check',
+          description: 'Plans, deploys, merges and permissions.',
+        },
+        {
+          href: `${base}/notifications`,
+          title: 'Notifications',
+          icon: 'inbox',
+          description: 'What reaches your phone and this browser.',
+        },
       ],
     },
   ];
-}
-
-/** The page at a settings path, with the category it sits in. */
-export function settingsPageAt(
-  tree: SettingsCategory[],
-  href: string,
-): { category: SettingsCategory; page: SettingsPage } | null {
-  for (const category of tree) {
-    const page = [...category.pages, ...(category.add ? [category.add] : [])].find(
-      (p) => p.href === href,
-    );
-
-    if (page) return { category, page };
-  }
-
-  return null;
 }

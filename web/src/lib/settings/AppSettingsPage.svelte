@@ -10,13 +10,14 @@ import Select from '../components/Select.svelte';
 import SettingRow from '../components/SettingRow.svelte';
 import { defaultAgent, pickerAgents } from '../home/agents.ts';
 import NotFound from '../shell/NotFound.svelte';
-import { settingsPageAt } from '../project/settings/tree.ts';
+import SettingsIndex from '../components/SettingsIndex.svelte';
+import { settingsAt } from './find.ts';
 import { appSettingsTree } from './tree.ts';
 
 /** One page of the app's settings: a header with its icon, then its rows. */
 let { path }: { path: string } = $props();
 
-const found = $derived(settingsPageAt(appSettingsTree(), `/settings/${path}`));
+const found = $derived(settingsAt(appSettingsTree(), `/settings/${path}`));
 const [section = '', rest = ''] = $derived(path.split('/'));
 const engines = pickerAgents(setup.state().installed);
 const engine = $derived(engines.find((e) => e.id === rest));
@@ -36,10 +37,14 @@ async function signOut() {
 </script>
 
 {#if found}
-  <PaneHeader icon={found.page.icon ?? found.category.icon} title={found.page.title} meta="{found.category.title} · settings" />
+  <PaneHeader icon={found.page?.icon ?? found.category.icon}
+    title={found.page?.title ?? found.category.title}
+    meta={found.page ? `${found.category.title} · settings` : 'settings'} />
   <div class="body">
     <div class="rows">
-      {#if section === 'account'}
+      {#if !found.page}
+        <SettingsIndex category={found.category} />
+      {:else if section === 'account'}
         <SettingRow label="This device" description="Signed in as the owner.">
           <Button variant="danger" onclick={signOut}>Sign out</Button>
         </SettingRow>
@@ -49,7 +54,7 @@ async function signOut() {
         </SettingRow>
       {:else if section === 'about'}
         <SettingRow label="dune" description="Your own AI harness."><span class="dim">Build {version}</span></SettingRow>
-      {:else if section === 'agents' && !rest}
+      {:else if section === 'agents' && rest === 'default'}
         <SettingRow label="Orchestrator engine" description="The orchestrator runs on this agent in every chat." stacked>
           <RadioGroup
             legend="Orchestrator engine"
@@ -63,7 +68,7 @@ async function signOut() {
         {#if limit}
           <SettingRow label="Session" description="Use of the current window."><span>{limit.session.pct}%</span></SettingRow>
         {/if}
-      {:else if section === 'tools'}
+      {:else if section === 'tools' && rest === 'languages'}
         <SettingRow label="Languages" description="Toolchains the agents can build with; coming soon." />
       {:else if section === 'machines' && rest === 'new'}
         <SettingRow label="Run this on the new machine" description="It joins as a node and shows up here once it connects." stacked>

@@ -1,5 +1,6 @@
 <script lang="ts">
 import SettingRow from '../../components/SettingRow.svelte';
+import SettingsIndex from '../../components/SettingsIndex.svelte';
 import SettingsTree from '../../components/SettingsTree.svelte';
 import Slider from '../../components/Slider.svelte';
 import Toggle from '../../components/Toggle.svelte';
@@ -33,9 +34,25 @@ let count = $state(6);
       backHref="#"
       activePath="#general"
       categories={[
-        { title: 'Project', icon: 'box', pages: [{ href: '#general', title: 'General' }, { href: '#git', title: 'Git' }] },
-        { title: 'Machines', icon: 'server', pages: [{ href: '#devbox', title: 'devbox' }], add: { href: '#new', title: 'Add machine' } },
+        { title: 'Project', icon: 'box', href: '#project', pages: [{ href: '#general', title: 'General' }, { href: '#git', title: 'Git' }] },
+        { title: 'Machines', icon: 'server', href: '#machines', pages: [{ href: '#devbox', title: 'devbox' }], add: { href: '#new', title: 'Add machine' } },
       ]}
+    />
+  </div>
+</KitSection>
+
+<KitSection title="SettingsIndex">
+  <div style:max-width="560px">
+    <SettingsIndex
+      category={{
+        title: 'Project',
+        icon: 'box',
+        href: '#project',
+        pages: [
+          { href: '#general', title: 'General', icon: 'box', description: 'Name, description and repository.' },
+          { href: '#git', title: 'Git', icon: 'git-branch', description: 'Branches and commit trailers.' },
+        ],
+      }}
     />
   </div>
 </KitSection>

@@ -7,7 +7,9 @@ import NotFound from '../../shell/NotFound.svelte';
 import AgentPages from './AgentPages.svelte';
 import MachinePages from './MachinePages.svelte';
 import ProjectPages from './ProjectPages.svelte';
-import { projectSettingsTree, settingsPageAt } from './tree.ts';
+import SettingsIndex from '../../components/SettingsIndex.svelte';
+import { settingsAt } from '../../settings/find.ts';
+import { projectSettingsTree } from './tree.ts';
 
 /** One page of a project's settings: a header with its icon, then its rows. */
 let { projectId, path }: { projectId: string; path: string } = $props();
@@ -25,24 +27,25 @@ const put = <K extends keyof ProjectSettings>(key: K, value: ProjectSettings[K])
   projectSettings.set(projectId, key, value);
 const project = $derived(workspace.project(projectId));
 const found = $derived(
-  settingsPageAt(
-    projectSettingsTree(projectId, s.orchestrator),
-    `/p/${projectId}/settings/${path}`,
-  ),
+  settingsAt(projectSettingsTree(projectId, s.orchestrator), `/p/${projectId}/settings/${path}`),
 );
 const [section = '', rest = ''] = $derived(path.split('/'));
 </script>
 
 {#if project && found}
-  <PaneHeader icon={found.page.icon ?? found.category.icon} title={found.page.title} meta="{found.category.title} · {project.name}" />
+  <PaneHeader icon={found.page?.icon ?? found.category.icon}
+    title={found.page?.title ?? found.category.title}
+    meta={found.page ? `${found.category.title} · ${project.name}` : `${project.name} settings`} />
   <div class="body">
     <div class="rows">
-      {#if section === 'agents'}
-        <AgentPages {projectId} name={rest ? decodeURIComponent(rest) : undefined} {s} {put} />
+      {#if !found.page}
+        <SettingsIndex category={found.category} />
+      {:else if section === 'agents'}
+        <AgentPages {projectId} name={rest === 'defaults' ? undefined : decodeURIComponent(rest)} {s} {put} />
       {:else if section === 'machines'}
         <MachinePages id={rest} {s} {put} />
       {:else}
-        <ProjectPages page={section} {s} {put} />
+        <ProjectPages page={rest ? `${section}/${rest}` : section} {s} {put} />
       {/if}
     </div>
   </div>
