@@ -29,6 +29,7 @@ fn the_hold_subcommand_serves_an_agent_and_exits_with_it() {
         .spawn()
         .unwrap();
     let sock = dir.path().join("hold.sock");
+
     let end = Instant::now() + Duration::from_secs(10);
 
     while UnixStream::connect(&sock).is_err() {
