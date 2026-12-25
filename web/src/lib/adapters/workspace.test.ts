@@ -18,7 +18,7 @@ test('club-device has its v9 team, channel, threads and closed count', () => {
   const ws = fresh();
   const names = ws.agents('club-device').map((a) => a.name);
   const threads = ws.threads('club-device');
-  const channel = threads.find((t) => t.parent === null);
+  const channel = threads.find((t) => t.parent === null && t.kind !== 'direct');
 
   expect(names).toEqual(
     expect.arrayContaining([
@@ -145,4 +145,21 @@ test('club-device has its views, docs, skills and symbols', () => {
   expect(ws.symbols('club-device').map((s) => s.name)).toEqual(
     expect.arrayContaining(['LoginManager', 'TokenStore']),
   );
+});
+
+test('the inbox narrows to one project', () => {
+  const ws = fresh();
+
+  expect(ws.inbox('dune').map((i) => i.project_id)).toEqual(['dune']);
+  expect(ws.inbox()).toHaveLength(3);
+});
+
+test('every project has a Chat with the orchestrator, ahead of its channels', () => {
+  const ws = fresh();
+
+  for (const project of ws.projects()) {
+    const [first] = ws.threads(project.id);
+
+    expect(first).toMatchObject({ title: 'Chat', kind: 'direct', parent: null });
+  }
 });

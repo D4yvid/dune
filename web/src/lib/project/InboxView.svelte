@@ -4,25 +4,31 @@ import PaneHeader from '../components/PaneHeader.svelte';
 import InboxCard from '../components/InboxCard.svelte';
 import { liveWorkspace } from './live.svelte.ts';
 
+/** A project's inbox, or, without one, every project's (Home). */
+let { projectId }: { projectId?: string } = $props();
+
 const live = liveWorkspace();
 
 const items = $derived.by(() => {
   void live.revision;
 
-  return workspace.inbox().map((item) => {
+  return workspace.inbox(projectId).map((item) => {
     const thread = workspace.threads(item.project_id).find((t) => t.id === item.thread_id);
     const channel = workspace.threads(item.project_id).find((t) => t.id === thread?.parent);
     const path = [channel?.title, thread?.title].filter(Boolean).join(' › ');
 
-    return {
-      item,
-      where: `#${path} · ${workspace.project(item.project_id)?.name ?? item.project_id}`,
-    };
+    const project = workspace.project(item.project_id)?.name ?? item.project_id;
+
+    return { item, where: projectId ? `#${path}` : `#${path} · ${project}` };
   });
 });
 </script>
 
-<PaneHeader icon="inbox" title="Inbox" meta="{items.length} pending · across all projects" />
+<PaneHeader
+  icon="inbox"
+  title="Inbox"
+  meta={projectId ? `${items.length} pending` : `${items.length} pending · across all projects`}
+/>
 <div class="list">
   {#each items as { item, where } (item.id)}
     <InboxCard

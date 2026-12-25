@@ -19,7 +19,7 @@ const projectPage = async (project: string) => {
 test('wide goes to the first channel', async () => {
   await projectPage('club-device');
 
-  expect(goto).toHaveBeenCalledWith('/p/club-device/c/club-agents', { replaceState: true });
+  expect(goto).toHaveBeenCalledWith('/p/club-device/c/club-chat', { replaceState: true });
 });
 
 test('narrow stays on the sidebar level', async () => {
@@ -64,13 +64,13 @@ test('a channel route is a pushed level showing the thread', async () => {
   expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent('agents › WA login flow');
 });
 
-test('the inbox is a pushed level across projects', async () => {
+test("the inbox is a pushed level with only the project's items", async () => {
   const { load } = await import('./[project]/inbox/+page.ts');
   const { default: Page } = await import('./[project]/inbox/+page.svelte');
   render(Page, { data: { project: 'club-device' } });
 
   expect(load({ params: { project: 'club-device' } }).pushed).toBe(true);
-  expect(screen.getByText('3 pending · across all projects')).toBeInTheDocument();
+  expect(screen.getByText('1 pending')).toBeInTheDocument();
 });
 
 test('a doc is a pushed level showing the doc', async () => {
@@ -134,7 +134,7 @@ test('widening a phone on /p/<id> opens the first channel', async () => {
   narrow = false;
 
   await vi.waitFor(() =>
-    expect(goto).toHaveBeenCalledWith('/p/club-device/c/club-agents', { replaceState: true }),
+    expect(goto).toHaveBeenCalledWith('/p/club-device/c/club-chat', { replaceState: true }),
   );
 
   spy.mockRestore();
@@ -145,6 +145,6 @@ test('people on a wide screen goes to the first channel, where the column alread
   render(Page, { data: { project: 'club-device' } });
 
   await vi.waitFor(() =>
-    expect(goto).toHaveBeenCalledWith('/p/club-device/c/club-agents', { replaceState: true }),
+    expect(goto).toHaveBeenCalledWith('/p/club-device/c/club-chat', { replaceState: true }),
   );
 });

@@ -1,4 +1,4 @@
-import { render, screen, within } from '@testing-library/svelte';
+import { render, screen, waitFor, within } from '@testing-library/svelte';
 import { beforeEach, expect, test } from 'vitest';
 import { workspace } from '../adapters/index.ts';
 import ProjectSidebar from './ProjectSidebar.svelte';
@@ -11,9 +11,11 @@ test('lists inbox, notifications, channels with threads and closed count, views,
   render(ProjectSidebar, { projectId: 'club-device', activePath: '' });
 
   expect(screen.getByText('club-device')).toBeInTheDocument();
+  expect(link(/^Chat/)).toHaveAttribute('href', '/p/club-device/c/club-chat');
   expect(link(/^Inbox/)).toHaveAttribute('href', '/p/club-device/inbox');
-  expect(within(link(/^Inbox/)).getByText('3')).toBeInTheDocument();
-  expect(link(/Deploy to prod · infra/)).toHaveAttribute('href', '/p/infra/c/infra-nginx');
+  expect(within(link(/^Inbox/)).getByText('1')).toBeInTheDocument();
+  expect(link(/^Plan v2 ready/)).toHaveAttribute('href', '/p/club-device/c/club-wa-login');
+  expect(screen.queryByRole('link', { name: /Deploy to prod/ })).toBeNull();
   expect(link(/^agents/)).toHaveAttribute('href', '/p/club-device/c/club-agents');
   expect(link(/WA login flow/)).toHaveAttribute('href', '/p/club-device/c/club-wa-login');
   expect(within(link(/WA login flow/)).getByText('plan')).toBeInTheDocument();
@@ -44,7 +46,7 @@ test("approving drops the inbox badge and the doc's approve badge", async () => 
 
   workspace.approve('club-m6');
 
-  await screen.findByText('2');
+  await waitFor(() => expect(within(link(/^Inbox/)).queryByText('1')).toBeNull());
   expect(within(link(/plan v2: WA login/)).queryByText('approve')).toBeNull();
   expect(within(link(/WA login flow/)).queryByText('plan')).toBeNull();
   expect(screen.queryByRole('link', { name: /Plan v2 ready/ })).toBeNull();

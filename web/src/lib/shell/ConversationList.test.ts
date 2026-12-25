@@ -37,3 +37,12 @@ test('marks the active one', () => {
     'page',
   );
 });
+
+test('Inbox sits under New chat with its count', () => {
+  render(ConversationList, { conversations, activeId: null, now, inbox: 3 });
+  const inbox = screen.getByRole('link', { name: /^Inbox/ });
+
+  expect(screen.getAllByRole('link')[1]).toBe(inbox);
+  expect(inbox).toHaveAttribute('href', '/inbox');
+  expect(within(inbox).getByText('3')).toBeInTheDocument();
+});

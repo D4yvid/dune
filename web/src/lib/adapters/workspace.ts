@@ -9,6 +9,7 @@ import type { Team } from '../proto/Team.ts';
 import type { Thread } from '../proto/Thread.ts';
 import type { LocalStore } from './local-store.ts';
 import { clubAgents, clubMessages, clubTeams, clubThreads } from './workspace-seed.ts';
+import { chatMessages, chatThreads } from './workspace-seed-chat.ts';
 import { clubDocs, clubSkills, clubSymbols, clubViews } from './workspace-seed-extras.ts';
 import {
   moreAgents,
@@ -55,8 +56,8 @@ export type WorkspaceAdapter = {
   threads(projectId: string): Thread[];
   closedCount(threadId: string): number;
   messages(threadId: string): Message[];
-  /** Open items for the owner, newest first, across projects. */
-  inbox(): InboxItem[];
+  /** Open items for the owner, newest first: one project's, or every project's. */
+  inbox(projectId?: string): InboxItem[];
   machines(): Machine[];
   docs(projectId: string): DocEntry[];
   views(projectId: string): ViewEntry[];
@@ -77,8 +78,15 @@ type Changes = { posted: Message[]; approved: string[] };
 
 const teams = [...clubTeams, ...moreTeams];
 const agents = [...clubAgents, ...moreAgents];
-const threads = [...clubThreads, ...moreThreads];
-const seedMessages = [...clubMessages, ...moreMessages];
+/** The Chat first, then channels, then their threads. */
+const rank = (thread: Thread) => {
+  if (thread.kind === 'direct') return 0;
+
+  return thread.parent === null ? 1 : 2;
+};
+
+const threads = [...chatThreads, ...clubThreads, ...moreThreads];
+const seedMessages = [...chatMessages, ...clubMessages, ...moreMessages];
 
 const byProject = <T extends { projectId: string }>(items: T[], projectId: string) =>
   items.filter((item) => item.projectId === projectId);
@@ -101,11 +109,12 @@ export function localWorkspace(
     for (const listener of listeners) listener();
   };
 
-  const inbox = () => {
+  const inbox = (projectId?: string) => {
     const approved = new Set(changes().approved);
 
     return seedInbox
       .filter((item) => !approved.has(item.message_id))
+      .filter((item) => projectId === undefined || item.project_id === projectId)
       .sort((a, b) => b.created_at - a.created_at);
   };
 
@@ -120,7 +129,7 @@ export function localWorkspace(
       id: found.id,
       name: found.name,
       icon: null,
-      pending_for_owner: inbox().filter((item) => item.project_id === id).length,
+      pending_for_owner: inbox(id).length,
       agents_working: agents.filter((a) => teamIds.has(a.team_id) && a.status === 'working').length,
     };
   };
@@ -135,9 +144,7 @@ export function localWorkspace(
       return agents.filter((a) => teamIds.has(a.team_id));
     },
     threads: (projectId) =>
-      threads
-        .filter((t) => t.project_id === projectId)
-        .sort((a, b) => Number(a.parent !== null) - Number(b.parent !== null)),
+      threads.filter((t) => t.project_id === projectId).sort((a, b) => rank(a) - rank(b)),
     closedCount: (threadId) => CLOSED[threadId] ?? 0,
     messages: (threadId) =>
       [...seedMessages, ...changes().posted]

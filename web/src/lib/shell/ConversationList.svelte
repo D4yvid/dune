@@ -1,6 +1,7 @@
 <script lang="ts">
 import type { Conversation } from '../adapters/conversations.ts';
 import { groupByDate } from '../adapters/date-groups.ts';
+import Badge from '../components/Badge.svelte';
 import SectionHeader from '../components/SectionHeader.svelte';
 import SidebarItem from '../components/SidebarItem.svelte';
 
@@ -8,13 +9,25 @@ let {
   conversations,
   activeId,
   now,
-}: { conversations: Conversation[]; activeId: string | null; now: number } = $props();
+  inbox = 0,
+}: {
+  conversations: Conversation[];
+  /** A conversation id, 'new' or 'inbox'. */
+  activeId: string | null;
+  now: number;
+  /** Open inbox items across every project. */
+  inbox?: number;
+} = $props();
 
 const groups = $derived(groupByDate(conversations, now));
 </script>
 
 <nav class="list" aria-label="Conversations">
   <SidebarItem icon="message" href="/new-chat" active={activeId === 'new'}>New chat</SidebarItem>
+  <SidebarItem icon="inbox" href="/inbox" active={activeId === 'inbox'}>
+    Inbox
+    {#snippet badge()}{#if inbox > 0}<Badge tone="red">{inbox}</Badge>{/if}{/snippet}
+  </SidebarItem>
   {#each groups as group (group.label)}
     <SectionHeader>{group.label}</SectionHeader>
     {#each group.items as conversation (conversation.id)}

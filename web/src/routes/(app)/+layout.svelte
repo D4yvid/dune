@@ -65,7 +65,13 @@ const railProjects = $derived.by(() => {
 
   return workspace.projects();
 });
-const chatId = $derived(page.route.id === '/(app)/new-chat' ? 'new' : (page.params.id ?? null));
+const HOME_PAGES: Record<string, string> = { '/(app)/new-chat': 'new', '/(app)/inbox': 'inbox' };
+const chatId = $derived(HOME_PAGES[page.route.id ?? ''] ?? page.params.id ?? null);
+const inboxCount = $derived.by(() => {
+  void revision;
+
+  return workspace.inbox().length;
+});
 
 const active = $derived(railActive(page.route.id, page.params));
 /** The open project, when the route is inside a known one. */
@@ -92,7 +98,7 @@ const projectId = $derived.by(() => {
     {/snippet}
     {#snippet sidebar()}
       {#if active === 'home'}
-        <ConversationList conversations={chats} activeId={chatId} now={Date.now()} />
+        <ConversationList conversations={chats} activeId={chatId} now={Date.now()} inbox={inboxCount} />
       {:else if active === 'settings'}
         <SettingsNav activeId={page.params.section ?? null} />
       {:else if projectId}

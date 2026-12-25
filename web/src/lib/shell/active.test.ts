@@ -4,6 +4,7 @@ import { railActive } from './active';
 test.each([
   ['/(app)', {}, 'home'],
   ['/(app)/new-chat', {}, 'home'],
+  ['/(app)/inbox', {}, 'home'],
   ['/(app)/c/[id]', { id: 'x' }, 'home'],
   ['/(app)/settings', {}, 'settings'],
   ['/(app)/settings/[section]', { section: 'about' }, 'settings'],

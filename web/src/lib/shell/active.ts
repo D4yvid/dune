@@ -1,4 +1,4 @@
-const HOME = new Set(['/(app)', '/(app)/new-chat', '/(app)/c/[id]']);
+const HOME = new Set(['/(app)', '/(app)/new-chat', '/(app)/inbox', '/(app)/c/[id]']);
 
 /** Which rail entry a route belongs to: 'home', 'settings', 'new', a project id, or null. */
 export function railActive(

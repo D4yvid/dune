@@ -41,3 +41,13 @@ test('empty says nothing needs you', async () => {
 
   expect(screen.getByText('Nothing needs you right now.')).toBeInTheDocument();
 });
+
+test('in a project it lists only that project', () => {
+  render(InboxView, { projectId: 'dune' });
+  const links = screen.getAllByRole('link');
+
+  expect(screen.getByText('1 pending')).toBeInTheDocument();
+  expect(links.map((l) => l.getAttribute('href'))).toEqual(['/p/dune/c/dune-fuzz-adb']);
+  expect(links[0]).toHaveTextContent('#agents › fuzz adb bridge');
+  expect(links[0]).not.toHaveTextContent('· dune');
+});

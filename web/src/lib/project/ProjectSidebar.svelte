@@ -23,8 +23,9 @@ const data = $derived.by(() => {
 
   return {
     project: workspace.project(projectId),
-    inbox: workspace.inbox(),
-    channels: threads.filter((t) => t.parent === null),
+    inbox: workspace.inbox(projectId),
+    chat: threads.find((t) => t.kind === 'direct'),
+    channels: threads.filter((t) => t.parent === null && t.kind !== 'direct'),
     threads,
     views: workspace.views(projectId),
     docs: workspace.docs(projectId),
@@ -40,18 +41,22 @@ const data = $derived.by(() => {
   };
 });
 const base = $derived(`/p/${projectId}`);
-const projectName = (id: string) => workspace.project(id)?.name ?? id;
 </script>
 
 <nav class="project" aria-label="Project">
   <SectionHeader>{data.project?.name ?? projectId}</SectionHeader>
+  {#if data.chat}
+    <SidebarItem icon="message" href="{base}/c/{data.chat.id}" active={activePath === `${base}/c/${data.chat.id}`}>
+      Chat
+    </SidebarItem>
+  {/if}
   <SidebarItem icon="inbox" href="{base}/inbox" active={activePath === `${base}/inbox`}>
     Inbox
     {#snippet badge()}{#if data.inbox.length > 0}<Badge tone="red">{data.inbox.length}</Badge>{/if}{/snippet}
   </SidebarItem>
   {#each data.inbox as item (item.id)}
     <a class="note" data-tone={TONES[item.kind]} href="/p/{item.project_id}/c/{item.thread_id}">
-      <span class="sq"></span>{item.title} · {projectName(item.project_id)}
+      <span class="sq"></span>{item.title}
     </a>
   {/each}
 

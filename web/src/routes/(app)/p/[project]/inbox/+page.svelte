@@ -5,4 +5,4 @@ import ProjectGate from '#lib/project/ProjectGate.svelte';
 let { data }: { data: { project: string } } = $props();
 </script>
 
-<ProjectGate projectId={data.project}><InboxView /></ProjectGate>
+<ProjectGate projectId={data.project}><InboxView projectId={data.project} /></ProjectGate>
