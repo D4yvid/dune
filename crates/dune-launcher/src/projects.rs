@@ -6,11 +6,12 @@ use std::path::{Path, PathBuf};
 use std::process::Stdio;
 use std::time::Duration;
 
-use tokio::io::{AsyncRead, AsyncReadExt};
+use tokio::io::AsyncRead;
 
 use crate::Context;
 use crate::policy::{check_clone_url, check_import_path, check_name};
 use crate::protocol::{ErrorCode, Reply};
+use crate::tail::{last_lines, read_capped};
 
 const CREATE_TIMEOUT: Duration = Duration::from_secs(60);
 const CLONE_TIMEOUT: Duration = Duration::from_secs(600);
@@ -231,29 +232,5 @@ fn kill_group(pid: Option<u32>) {
 async fn read_tail(stream: Option<impl AsyncRead + Unpin>) -> String {
     let kept = read_capped(stream, STDERR_BYTES).await;
 
-    crate::fsdirs::last_lines(&String::from_utf8_lossy(&kept), STDERR_LINES)
-}
-
-/// The last `cap` bytes of a stream, never holding more than `cap` of it in memory.
-pub async fn read_capped(stream: Option<impl AsyncRead + Unpin>, cap: usize) -> Vec<u8> {
-    let Some(mut stream) = stream else {
-        return Vec::new();
-    };
-
-    let mut kept: Vec<u8> = Vec::new();
-    let mut buffer = [0u8; 8192];
-
-    while let Ok(read) = stream.read(&mut buffer).await {
-        let Some(chunk) = buffer.get(..read).filter(|chunk| !chunk.is_empty()) else {
-            break;
-        };
-
-        kept.extend_from_slice(chunk);
-
-        if kept.len() > cap {
-            kept.drain(..kept.len() - cap);
-        }
-    }
-
-    kept
+    last_lines(&String::from_utf8_lossy(&kept), STDERR_LINES)
 }

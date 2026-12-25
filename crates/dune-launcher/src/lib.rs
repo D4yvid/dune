@@ -15,6 +15,7 @@ pub mod sandbox;
 pub mod server;
 pub mod spawn;
 pub mod supervise;
+pub mod tail;
 pub mod users;
 
 mod fsdirs;

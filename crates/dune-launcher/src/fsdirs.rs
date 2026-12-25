@@ -3,11 +3,13 @@
 //! through directory file descriptors and never follows a link.
 
 use std::fs::File;
-use std::io::{self, Read, Seek, SeekFrom};
+use std::io;
 use std::os::fd::{AsFd, OwnedFd};
 use std::path::Path;
 
 use rustix::fs::{AtFlags, FileType, Gid, Mode, OFlags, Uid};
+
+use crate::tail::file_tail;
 
 /// Who owns a directory and its mode bits.
 #[derive(Clone, Copy, Debug)]
@@ -21,9 +23,6 @@ const DIR_FLAGS: OFlags = OFlags::DIRECTORY
     .union(OFlags::NOFOLLOW)
     .union(OFlags::CLOEXEC)
     .union(OFlags::RDONLY);
-
-/// The bytes of a log tail worth reading.
-const TAIL_BYTES: u64 = 64 << 10;
 
 /// Opens `base/parts…`, creating what is missing. Directories it creates on the way get
 /// `inner`; the last one gets `leaf` every time, whoever made it. A symlink anywhere on the way
@@ -80,28 +79,10 @@ pub fn open_log(dir: &OwnedFd, name: &str, owner: Owner) -> io::Result<File> {
 
 /// The last `lines` lines of `name` in `dir`, or an empty string when it cannot be read.
 pub fn read_tail(dir: &OwnedFd, name: &str, lines: usize) -> String {
-    let Ok(mut file) = open_regular(dir, name, OFlags::RDONLY, Mode::empty()) else {
-        return String::new();
-    };
-
-    let mut bytes = Vec::new();
-    let read = file
-        .seek(SeekFrom::End(0))
-        .and_then(|end| file.seek(SeekFrom::Start(end.saturating_sub(TAIL_BYTES))))
-        .and_then(|_| file.take(TAIL_BYTES).read_to_end(&mut bytes));
-
-    if read.is_err() {
-        return String::new();
+    match open_regular(dir, name, OFlags::RDONLY, Mode::empty()) {
+        Ok(mut file) => file_tail(&mut file, lines),
+        Err(_) => String::new(),
     }
-
-    last_lines(&String::from_utf8_lossy(&bytes), lines)
-}
-
-/// The last `count` lines of `text`, joined by newlines.
-pub fn last_lines(text: &str, count: usize) -> String {
-    let all: Vec<&str> = text.lines().collect();
-
-    all[all.len().saturating_sub(count)..].join("\n")
 }
 
 /// Whether `name` in `dir` is a socket (not a symlink to one).

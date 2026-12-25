@@ -6,7 +6,7 @@ use std::path::{Path, PathBuf};
 use std::process::Stdio;
 use std::time::{Duration, Instant};
 
-pub use dune_launcher::projects::read_capped;
+use dune_launcher::tail::{byte_tail, file_tail, read_capped};
 
 use super::SpawnError;
 use super::holder_pids::{HolderPids, reap_after_forgetting};
@@ -78,7 +78,10 @@ pub async fn run(argv: &[&OsStr], limit: Duration) -> Result<(), RunFailure> {
 
     match waited {
         Ok(Ok(status)) if status.success() => Ok(()),
-        Ok(Ok(status)) => Err(RunFailure::Other(format!("{status}: {}", tail(&kept)))),
+        Ok(Ok(status)) => Err(RunFailure::Other(format!(
+            "{status}: {}",
+            byte_tail(&kept, TAIL_BYTES)
+        ))),
         Ok(Err(error)) => Err(RunFailure::Other(error.to_string())),
         Err(_) => Err(RunFailure::TimedOut(limit)),
     }
@@ -102,22 +105,17 @@ impl RunFailure {
     }
 }
 
-fn tail(bytes: &[u8]) -> String {
-    let start = bytes.len().saturating_sub(TAIL_BYTES);
-
-    String::from_utf8_lossy(bytes.get(start..).unwrap_or_default())
-        .trim()
-        .to_owned()
-}
-
-/// The last `lines` lines of a file, empty when it cannot be read.
+/// The last `lines` lines of a file, empty when it cannot be read; reads only its end.
 async fn log_tail(path: &Path, lines: usize) -> String {
-    let text = tokio::fs::read_to_string(path).await.unwrap_or_default();
-    let all: Vec<&str> = text.lines().collect();
+    let path = path.to_owned();
+    let read = tokio::task::spawn_blocking(move || {
+        std::fs::File::open(path).map(|mut file| file_tail(&mut file, lines))
+    });
 
-    all.get(all.len().saturating_sub(lines)..)
-        .unwrap_or_default()
-        .join("\n")
+    match read.await {
+        Ok(Ok(tail)) => tail,
+        _ => String::new(),
+    }
 }
 
 /// Kills a holder's process group when dropped while armed.
@@ -224,17 +222,6 @@ pub async fn start_holder(
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[tokio::test]
-    async fn a_capped_reader_keeps_only_the_last_bytes() {
-        let data: Vec<u8> = (0..200_000u32)
-            .map(|n| u8::try_from(n % 251).unwrap())
-            .collect();
-        let kept = read_capped(Some(&data[..]), 1000).await;
-
-        assert_eq!(kept.len(), 1000);
-        assert_eq!(kept, data[data.len() - 1000..]);
-    }
 
     #[tokio::test]
     async fn a_grandchild_holding_stderr_does_not_hang_the_command() {
