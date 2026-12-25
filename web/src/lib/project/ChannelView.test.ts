@@ -128,7 +128,7 @@ test('the Chat is with the orchestrator and links the channels it names', async 
 
   expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent('Chat');
   expect(screen.getByText('chat with Pearl · orchestrator')).toBeInTheDocument();
-  expect(screen.getByRole('link', { name: '#agents' })).toHaveAttribute(
+  expect(screen.getByRole('link', { name: 'agents' })).toHaveAttribute(
     'href',
     '/p/club-device/c/club-agents',
   );

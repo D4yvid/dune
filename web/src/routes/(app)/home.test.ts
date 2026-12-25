@@ -63,7 +63,7 @@ test('a conversation shows its messages and the agent reply arrives', async () =
   await vi.advanceTimersByTimeAsync(700);
 
   expect(await screen.findByText(/simulated reply/)).toBeInTheDocument();
-  expect(screen.getAllByText('Codex').length).toBeGreaterThan(0);
+  expect(screen.getAllByText('Orchestrator').length).toBeGreaterThan(0);
 });
 
 test('an unknown conversation shows not found with a way Home', async () => {
@@ -102,17 +102,19 @@ test('while a start is opening, Send shows busy', async () => {
   const { default: Page } = await import('./+page.svelte');
   render(Page);
 
-  await userEvent.type(screen.getByRole('textbox', { name: 'Message' }), 'one{Enter}');
+  await userEvent.type(screen.getByRole('textbox', { name: 'Message' }), 'one{Enter}two');
 
   expect(screen.getByRole('button', { name: 'Send' })).toBeDisabled();
   goto.mockReset();
 });
 
-test('with no agents installed, the picker defaults to Claude Code', async () => {
+test('with no agents installed, the orchestrator runs on Claude Code', async () => {
+  const { conversations } = await import('#lib/adapters/index.ts');
   const { default: Page } = await import('./+page.svelte');
   render(Page);
 
-  expect(screen.getByRole('combobox', { name: 'Agent' })).toHaveValue('claude-code');
+  await userEvent.type(screen.getByRole('textbox', { name: 'Message' }), 'hi{Enter}');
+  expect(conversations.list()[0]?.agent).toBe('claude-code');
 });
 
 test('Home to conversation to reply, end to end', async () => {

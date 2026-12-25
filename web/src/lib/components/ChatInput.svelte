@@ -1,33 +1,30 @@
 <script lang="ts">
+import FileChips from './FileChips.svelte';
 import Icon from './Icon.svelte';
-
-type Agent = { id: string; name: string; logo: string };
 
 let {
   placeholder,
-  agents,
-  agent = $bindable(),
   onsend,
   busy = false,
 }: {
   placeholder: string;
-  agents: Agent[];
-  agent: string;
-  onsend: (body: string, agent: string) => void;
+  /** The trimmed text and any attached files. */
+  onsend: (body: string, files: File[]) => void;
   busy?: boolean;
 } = $props();
 
 const id = $props.id();
 let body = $state('');
-const current = $derived(agents.find((a) => a.id === agent) ?? agents[0]);
+let files = $state<File[]>([]);
+let picker = $state<HTMLInputElement | null>(null);
+const ready = $derived(body.trim() !== '' || files.length > 0);
 
 function send() {
-  const text = body.trim();
+  if (busy || !ready) return;
 
-  if (busy || text === '') return;
-
-  onsend(text, current?.id ?? agent);
+  onsend(body.trim(), files);
   body = '';
+  files = [];
 }
 
 function onkeydown(event: KeyboardEvent) {
@@ -35,6 +32,11 @@ function onkeydown(event: KeyboardEvent) {
 
   event.preventDefault();
   send();
+}
+
+function onpick(event: Event & { currentTarget: HTMLInputElement }) {
+  files = [...files, ...(event.currentTarget.files ?? [])];
+  event.currentTarget.value = '';
 }
 </script>
 
@@ -45,78 +47,37 @@ function onkeydown(event: KeyboardEvent) {
     send();
   }}
 >
-  <label class="visually-hidden" for="{id}-body">Message</label>
-  <textarea id="{id}-body" class="grow" rows="1" {placeholder} bind:value={body} {onkeydown}></textarea>
-  <div class="bar">
-    {#if agents.length > 1}
-      <label class="agent">
-        {#if current}<img src={current.logo} alt="" width="16" height="16" />{/if}
-        <span class="visually-hidden">Agent</span>
-        <select bind:value={agent} aria-label="Agent">
-          {#each agents as option (option.id)}
-            <option value={option.id}>{option.name}</option>
-          {/each}
-        </select>
-      </label>
-    {:else if current}
-      <span class="agent"><img src={current.logo} alt="" width="16" height="16" /> {current.name}</span>
-    {/if}
-    <button class="send" type="submit" aria-label="Send" disabled={busy}>
-      <Icon name="send" />
+  <FileChips bind:files />
+  <div class="row">
+    <button type="button" class="composer-button" aria-label="Attach files" onclick={() => picker?.click()}>
+      <Icon name="plus" />
     </button>
+    <input class="visually-hidden" type="file" multiple tabindex="-1" bind:this={picker} onchange={onpick} />
+    <label class="visually-hidden" for="{id}-body">Message</label>
+    <textarea id="{id}-body" class="grow" rows="1" {placeholder} bind:value={body} {onkeydown}></textarea>
+    {#if ready}
+      <button class="composer-button" type="submit" aria-label="Send" disabled={busy}><Icon name="send" /></button>
+    {/if}
   </div>
 </form>
 
 <style>
   .composer {
     display: grid;
-    gap: var(--space-4);
+    gap: var(--space-3);
     width: 100%;
-    padding: var(--space-5);
+    padding: var(--space-3) var(--space-4);
     border: 1px solid var(--bg3);
-    border-left: var(--accent-w) solid var(--purple);
-    background: var(--bg0);
+    background: var(--bg1);
   }
 
-  .bar {
+  .row {
     display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: var(--space-4);
-  }
-
-  .agent {
-    display: inline-flex;
     align-items: center;
     gap: var(--space-3);
-    color: var(--grey);
-    font-size: var(--text-small);
   }
 
-  /* Inputs stay at 16px or more, so phones do not zoom on focus. */
-  .agent select {
-    border: 0;
-    background: transparent;
-    color: var(--fg);
-    font: inherit;
-    font-size: var(--text);
-  }
-
-  .send {
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    width: 32px;
-    height: 32px;
-    border: 0;
-    background: var(--bg-purple);
-    color: var(--fg-bright);
-    cursor: pointer;
-  }
-
-  .send:disabled {
-    background: var(--bg1);
-    color: var(--grey-dim);
-    cursor: default;
+  .row textarea {
+    flex: 1;
   }
 </style>

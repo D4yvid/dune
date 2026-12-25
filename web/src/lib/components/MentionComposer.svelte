@@ -3,6 +3,7 @@ import { tick } from 'svelte';
 import type { Agent } from '../proto/Agent.ts';
 import type { MessagePart } from '../proto/MessagePart.ts';
 import Avatar from './Avatar.svelte';
+import FileChips from './FileChips.svelte';
 import Icon from './Icon.svelte';
 import { findQuery, matching, toParts } from './mentions.ts';
 
@@ -14,6 +15,8 @@ let {
 
 const id = $props.id();
 let body = $state('');
+let files = $state<File[]>([]);
+let picker = $state<HTMLInputElement | null>(null);
 let caret = $state(0);
 let chosen = $state(0);
 let dismissed = $state(false);
@@ -67,6 +70,7 @@ function send() {
 
   onsend(toParts(text, agents));
   body = '';
+  files = [];
 }
 
 function pick(event: KeyboardEvent): boolean {
@@ -127,7 +131,21 @@ function onkeydown(event: KeyboardEvent) {
       {/each}
     </ul>
   {/if}
-  <span class="prompt" aria-hidden="true">›</span>
+  <FileChips bind:files />
+  <button type="button" class="composer-button" aria-label="Attach files" onclick={() => picker?.click()}>
+    <Icon name="plus" />
+  </button>
+  <input
+    class="visually-hidden"
+    type="file"
+    multiple
+    tabindex="-1"
+    bind:this={picker}
+    onchange={(event) => {
+      files = [...files, ...(event.currentTarget.files ?? [])];
+      event.currentTarget.value = '';
+    }}
+  />
   <label class="visually-hidden" for="{id}-body">Message</label>
   <textarea
     id="{id}-body"
@@ -147,41 +165,25 @@ function onkeydown(event: KeyboardEvent) {
     {onkeyup}
     {onkeydown}
   ></textarea>
-  <button class="send" type="submit" aria-label="Send"><Icon name="send" /></button>
+  {#if body.trim() !== ''}
+    <button class="composer-button" type="submit" aria-label="Send"><Icon name="send" /></button>
+  {/if}
 </form>
 
 <style>
   .composer {
     position: relative;
     display: flex;
+    flex-wrap: wrap;
     align-items: center;
-    gap: var(--space-4);
-    padding: var(--space-4) var(--space-5);
+    gap: var(--space-3);
+    padding: var(--space-3) var(--space-4);
     border: 1px solid var(--bg3);
     background: var(--bg1);
   }
 
-  .prompt {
-    color: var(--purple);
-  }
-
   .body {
     flex: 1;
-  }
-
-  .send {
-    display: grid;
-    place-items: center;
-    width: 32px;
-    height: 32px;
-    border: 0;
-    background: transparent;
-    color: var(--grey);
-    cursor: pointer;
-  }
-
-  .send:hover {
-    color: var(--fg-bright);
   }
 
   .options {

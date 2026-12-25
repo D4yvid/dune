@@ -2,23 +2,15 @@
 import ChatInput from '../components/ChatInput.svelte';
 import Logo from '../components/Logo.svelte';
 import QuickTile from '../components/QuickTile.svelte';
-import type { CatalogItem } from '../onboarding/catalog.ts';
 
 let {
-  agents,
   busy = false,
   onstart,
 }: {
-  agents: CatalogItem[];
   busy?: boolean;
-  onstart: (body: string, agent: string) => void;
+  /** The first prompt, for the orchestrator. */
+  onstart: (body: string) => void;
 } = $props();
-
-let agent = $state('');
-
-$effect.pre(() => {
-  if (!agents.some((a) => a.id === agent)) agent = agents[0]?.id ?? '';
-});
 </script>
 
 <section class="start">
@@ -37,7 +29,7 @@ $effect.pre(() => {
     />
   </div>
   <div class="ask">
-    <ChatInput placeholder="Ask anything…" {agents} bind:agent {busy} onsend={onstart} />
+    <ChatInput placeholder="Ask anything…" {busy} onsend={(body) => onstart(body)} />
   </div>
 </section>
 

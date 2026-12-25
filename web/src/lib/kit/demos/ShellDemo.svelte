@@ -5,12 +5,6 @@ import QuickTile from '../../components/QuickTile.svelte';
 import ServerIcon from '../../components/ServerIcon.svelte';
 import KitSection from '../KitSection.svelte';
 
-const agents = [
-  { id: 'claude-code', name: 'Claude Code', logo: '/brands/agents/claude-code.svg' },
-  { id: 'codex', name: 'Codex', logo: '/brands/agents/codex.svg' },
-  { id: 'antigravity', name: 'Antigravity', logo: '/brands/agents/antigravity.svg' },
-];
-let agent = $state('claude-code');
 let sent = $state<string[]>([]);
 </script>
 
@@ -35,7 +29,7 @@ let sent = $state<string[]>([]);
 </KitSection>
 
 <KitSection title="ChatInput">
-  <ChatInput placeholder="Ask anything…" {agents} bind:agent onsend={(body) => (sent = [...sent, body])} />
+  <ChatInput placeholder="Ask anything…" onsend={(body) => (sent = [...sent, body])} />
   {#each sent as line, i (i)}<p class="sent">{line}</p>{/each}
 </KitSection>
 

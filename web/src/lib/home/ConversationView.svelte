@@ -25,7 +25,6 @@ const messages = $derived.by(() => {
   return conversations.messages(id);
 });
 const agent = $derived(conversation ? agentById(conversation.agent) : undefined);
-const choices = $derived(agent ? [{ id: agent.id, name: agent.name, logo: agent.logo }] : []);
 
 const time = (at: number) =>
   new Date(at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
@@ -53,27 +52,21 @@ async function send(body: string) {
   <header class="head">
     {#if agent}<img src={agent.logo} alt="" width="16" height="16" />{/if}
     <h1 class="title">{conversation.title}</h1>
-    <span class="who">{agent?.name ?? conversation.agent}</span>
+    <span class="who">orchestrator · on {agent?.name ?? conversation.agent}</span>
   </header>
   <div class="feed" bind:this={feed}>
     {#each messages as message (message.id)}
       {#if message.author === 'owner'}
         <ChatMessage name="You" avatar={null} time={time(message.at)} datetime={new Date(message.at).toISOString()}>{message.body}</ChatMessage>
       {:else}
-        <ChatMessage name={agent?.name ?? message.author} avatar={agent?.logo ?? null} time={time(message.at)} datetime={new Date(message.at).toISOString()}>
+        <ChatMessage name="Orchestrator" avatar={agent?.logo ?? null} time={time(message.at)} datetime={new Date(message.at).toISOString()}>
           {message.body}
         </ChatMessage>
       {/if}
     {/each}
   </div>
   <div class="compose">
-    <ChatInput
-      placeholder="Message {agent?.name ?? 'the agent'}"
-      agents={choices}
-      agent={conversation.agent}
-      busy={waiting}
-      onsend={send}
-    />
+    <ChatInput placeholder="Message the orchestrator" busy={waiting} onsend={(body) => send(body)} />
   </div>
 {:else}
   <NotFound title="Conversation not found" href="/" label="Back to Home" />

@@ -27,10 +27,11 @@ const picture = (name: string) => agents.find((a) => a.name === name)?.picture ?
 <div class="parts">
   <p class="line">
     {#each parts as part, i (i)}
-      {#if part.kind === 'text'}{#each linkChannels(part.text, channels) as segment, j (j)}{#if 'channel' in segment}<a
-              class="channel"
-              href={segment.channel.href}>#{segment.channel.title}</a
-            >{:else}{segment.text}{/if}{/each}{:else if part.kind === 'mention'}<Mention
+      {#if part.kind === 'text'}{#each linkChannels(part.text, channels) as segment, j (j)}{#if 'channel' in segment}<Mention
+              agent={segment.channel.title}
+              icon="hash"
+              href={segment.channel.href}
+            />{:else}{segment.text}{/if}{/each}{:else if part.kind === 'mention'}<Mention
           agent={part.agent}
           src={picture(part.agent)}
         />{:else if part.kind === 'team_mention'}<span class="team">{part.team}</span>{/if}
@@ -53,15 +54,6 @@ const picture = (name: string) => agents.find((a) => a.name === name)?.picture ?
 
   .line:empty {
     display: none;
-  }
-
-  .channel {
-    color: var(--purple);
-    text-decoration: none;
-  }
-
-  .channel:hover {
-    text-decoration: underline;
   }
 
   .team {

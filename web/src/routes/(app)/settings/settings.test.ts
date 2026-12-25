@@ -52,11 +52,11 @@ test('About shows the build', async () => {
   expect(screen.getByText('Build 1798159000000')).toBeInTheDocument();
 });
 
-test('Agents says Coming soon', async () => {
+test('Agents picks the engine the orchestrator runs on', async () => {
   await sectionPage('agents');
 
   expect(screen.getByRole('heading', { name: 'Agents' })).toBeInTheDocument();
-  expect(screen.getByText('Coming soon.')).toBeInTheDocument();
+  expect(screen.getByRole('radio', { name: 'Claude Code' })).toBeChecked();
 });
 
 test('an unknown section offers the way back', async () => {

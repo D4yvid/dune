@@ -36,7 +36,7 @@ test('a #channel in the text links to the channel', () => {
     channels: [{ title: 'agents', href: '/p/club-device/c/club-agents' }],
   });
 
-  expect(screen.getByRole('link', { name: '#agents' })).toHaveAttribute(
+  expect(screen.getByRole('link', { name: 'agents' })).toHaveAttribute(
     'href',
     '/p/club-device/c/club-agents',
   );

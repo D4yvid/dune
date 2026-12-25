@@ -3,32 +3,20 @@ import userEvent from '@testing-library/user-event';
 import { expect, test, vi } from 'vitest';
 import ChatInput from './ChatInput.svelte';
 
-const agents = [
-  { id: 'claude-code', name: 'Claude Code', logo: '/brands/agents/claude-code.svg' },
-  { id: 'codex', name: 'Codex', logo: '/brands/agents/codex.svg' },
-];
-
-const setup = (props: Partial<{ busy: boolean; agents: typeof agents }> = {}) => {
+const setup = (props: Partial<{ busy: boolean }> = {}) => {
   const onsend = vi.fn();
-  render(ChatInput, {
-    placeholder: 'Ask anything…',
-    agents,
-    agent: 'claude-code',
-    onsend,
-    ...props,
-  });
+  render(ChatInput, { placeholder: 'Ask anything…', onsend, ...props });
 
   return { onsend, field: screen.getByRole('textbox', { name: 'Message' }) };
 };
 
-test('Enter sends the trimmed text with the chosen agent and clears', async () => {
+test('Enter sends the trimmed text and clears', async () => {
   const user = userEvent.setup();
   const { onsend, field } = setup();
 
-  await user.selectOptions(screen.getByRole('combobox', { name: 'Agent' }), 'codex');
   await user.type(field, '  hello  {Enter}');
 
-  expect(onsend).toHaveBeenCalledWith('hello', 'codex');
+  expect(onsend).toHaveBeenCalledWith('hello', []);
   expect(field).toHaveValue('');
 });
 
@@ -42,27 +30,36 @@ test('Shift+Enter adds a newline', async () => {
   expect(onsend).not.toHaveBeenCalled();
 });
 
-test('whitespace is not sent', async () => {
+test('Send shows only once there is something to send', async () => {
   const user = userEvent.setup();
-  const { onsend, field } = setup();
+  const { field } = setup();
 
-  await user.type(field, '   {Enter}');
-  await user.click(screen.getByRole('button', { name: 'Send' }));
-
-  expect(onsend).not.toHaveBeenCalled();
+  expect(screen.queryByRole('button', { name: 'Send' })).toBeNull();
+  await user.type(field, '   ');
+  expect(screen.queryByRole('button', { name: 'Send' })).toBeNull();
+  await user.type(field, 'hi');
+  expect(screen.getByRole('button', { name: 'Send' })).toBeInTheDocument();
 });
 
-test('busy disables Send and Enter', async () => {
+test('busy blocks sending', async () => {
   const user = userEvent.setup();
   const { onsend, field } = setup({ busy: true });
 
-  expect(screen.getByRole('button', { name: 'Send' })).toBeDisabled();
   await user.type(field, 'hi{Enter}');
   expect(onsend).not.toHaveBeenCalled();
 });
 
-test('the agent select appears only with more than one agent', () => {
-  setup({ agents: agents.slice(0, 1) });
+test('attached files show as removable chips and go out with the message', async () => {
+  const user = userEvent.setup();
+  const { onsend, field } = setup();
+  const file = new File(['x'], 'notes.txt', { type: 'text/plain' });
+  const picker = document.querySelector<HTMLInputElement>('input[type="file"]');
 
-  expect(screen.queryByRole('combobox', { name: 'Agent' })).toBeNull();
+  if (!picker) throw new Error('no file input');
+
+  expect(screen.getByRole('button', { name: 'Attach files' })).toBeInTheDocument();
+  await user.upload(picker, file);
+  expect(screen.getByText('notes.txt')).toBeInTheDocument();
+  await user.type(field, 'see file{Enter}');
+  expect(onsend).toHaveBeenCalledWith('see file', [file]);
 });

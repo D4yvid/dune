@@ -11,6 +11,8 @@ export type OnboardingState = {
   installing: string[];
   tools: string[];
   languages: string[];
+  /** The engine the orchestrator runs on, chosen in Settings › Agents. */
+  defaultAgent?: string;
 };
 
 export type InstallResult = 'installed' | 'failed';

@@ -170,3 +170,29 @@ textarea.grow {
 textarea.grow::placeholder {
   color: var(--grey-dim);
 }
+
+/* The square icon buttons of a message composer: attach and send. */
+.composer-button {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  border: 0;
+  background: transparent;
+  color: var(--grey);
+  cursor: pointer;
+}
+
+.composer-button:hover {
+  color: var(--fg-bright);
+}
+
+.composer-button[type="submit"] {
+  color: var(--purple);
+}
+
+.composer-button:disabled {
+  color: var(--grey-dim);
+  cursor: default;
+}
