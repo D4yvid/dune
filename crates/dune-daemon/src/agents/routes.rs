@@ -17,6 +17,7 @@ pub(crate) async fn handle(state: &SharedState, command: Command) -> Result<Repl
             project_id,
             title,
             prompt,
+            ..
         } => start(state, profile_id, project_id, title, prompt).await,
         Command::SessionPrompt { session_id, text } => {
             let op = |text: &str| {

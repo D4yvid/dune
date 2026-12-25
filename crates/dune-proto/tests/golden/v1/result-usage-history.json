@@ -1,0 +1,1 @@
+{"v":1,"seq":46,"ts":1735000000036,"type":"result","data":{"id":"c33","reply":{"kind":"usage.history","points":[{"minute":28916666,"cpu_avg":12.5,"rss_avg":1048576,"rss_max":2097152,"read_bytes":4096,"write_bytes":null}]}}}

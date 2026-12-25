@@ -127,6 +127,8 @@ pub fn start_command(prompt: Option<&str>, project: Option<&str>) -> Command {
         project_id: project.map(str::to_owned),
         title: None,
         prompt: prompt.map(str::to_owned),
+        mode: None,
+        base: None,
     }
 }
 

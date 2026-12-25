@@ -103,6 +103,19 @@ async fn execute(state: &SharedState, command: Command) -> Result<Reply, Failure
             Some(_) => manager::handle(state, command).await,
             None => Err(projects::unavailable()),
         },
+        Command::SessionDelete { .. }
+        | Command::SessionMerge { .. }
+        | Command::SessionSwitchProfile { .. }
+        | Command::ProjectInit { .. }
+        | Command::ProjectEnvBuild { .. }
+        | Command::EngineAvailable
+        | Command::EngineInstall { .. }
+        | Command::EngineUpdate { .. }
+        | Command::EngineRemove { .. }
+        | Command::ProcessList { .. }
+        | Command::UsageSubscribe { .. }
+        | Command::UsageUnsubscribe { .. }
+        | Command::UsageHistory { .. } => Err(Failure::new(ErrorCode::NotAvailable, NOT_YET)),
         Command::Unknown => Err(Failure::new(ErrorCode::UnknownCommand, "unknown command")),
     }
 }

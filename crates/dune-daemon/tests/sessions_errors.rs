@@ -99,6 +99,8 @@ async fn unknown_ids_are_bad_requests() {
         project_id: None,
         title: None,
         prompt: None,
+        mode: None,
+        base: None,
     };
 
     let unknown_session = Command::SessionPrompt {

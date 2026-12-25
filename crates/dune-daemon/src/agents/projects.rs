@@ -18,8 +18,10 @@ const NO_AGENTS: &str = "agents need the launcher (see docs/install/docker.md)";
 /// Handles the project commands that touch the filesystem or the store.
 pub(crate) async fn handle(state: &SharedState, command: Command) -> Result<Reply, Failure> {
     match command {
-        Command::ProjectCreate { name } => provision(state, name, Source::Create).await,
-        Command::ProjectImport { name, path, url } => import(state, name, path, url).await,
+        Command::ProjectCreate { name, .. } => provision(state, name, Source::Create).await,
+        Command::ProjectImport {
+            name, path, url, ..
+        } => import(state, name, path, url).await,
         _ => list(state).await,
     }
 }

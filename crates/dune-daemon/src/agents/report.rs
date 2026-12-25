@@ -1,7 +1,7 @@
 //! What a session shows: its state changes, its items and its wire form.
 
 use dune_core::transcript::Changes;
-use dune_proto::model::session::{EngineKind, Session, SessionState};
+use dune_proto::model::session::{EngineKind, Session, SessionState, WorkMode};
 use dune_proto::model::transcript::SessionItem;
 use dune_proto::{Event, Reply};
 use dune_store::sessions::{self, SessionRow};
@@ -124,6 +124,7 @@ pub(crate) fn state_name(state: SessionState) -> &'static str {
         SessionState::Idle => "idle",
         SessionState::Working => "working",
         SessionState::WaitingOwner => "waiting_owner",
+        SessionState::Sleeping => "sleeping",
         SessionState::Closed => "closed",
         SessionState::Error => "error",
         SessionState::Unknown => "unknown",
@@ -136,6 +137,7 @@ fn parse_state(name: &str) -> SessionState {
         "idle" => SessionState::Idle,
         "working" => SessionState::Working,
         "waiting_owner" => SessionState::WaitingOwner,
+        "sleeping" => SessionState::Sleeping,
         "closed" => SessionState::Closed,
         "error" => SessionState::Error,
         _ => SessionState::Unknown,
@@ -154,5 +156,10 @@ pub(crate) fn wire(row: &SessionRow, engine: EngineKind) -> Session {
         error: row.error.clone(),
         created_at: row.created_at,
         updated_at: row.updated_at,
+        mode: WorkMode::ProjectRoot,
+        workdir: None,
+        branch: None,
+        base: None,
+        sleep_until: None,
     }
 }

@@ -37,6 +37,7 @@ async fn importing_a_path_outside_the_root_is_a_bad_request() {
         name: "x".to_owned(),
         path: None,
         url: None,
+        init_profile_id: None,
     };
 
     assert_eq!(
@@ -48,6 +49,7 @@ async fn importing_a_path_outside_the_root_is_a_bad_request() {
         name: "x".to_owned(),
         path: Some("/work/x".to_owned()),
         url: Some("https://example.com/x.git".to_owned()),
+        init_profile_id: None,
     };
 
     assert_eq!(
@@ -110,6 +112,8 @@ async fn without_a_spawner_session_commands_are_not_available() {
         project_id: None,
         title: None,
         prompt: None,
+        mode: None,
+        base: None,
     };
     let (code, message) = failure(&mut env.client, start).await;
 

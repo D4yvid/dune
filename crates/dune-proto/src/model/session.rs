@@ -9,6 +9,7 @@ pub enum EngineKind {
     Codex,
     /// Any command that speaks ACP over stdio.
     AcpCommand,
+    Antigravity,
     /// Decode-only sentinel for a value this build does not know; render it
     /// generically. Never sent on purpose.
     #[serde(other)]
@@ -36,6 +37,8 @@ pub enum SessionState {
     Idle,
     Working,
     WaitingOwner,
+    /// Waiting for an account's quota to reset.
+    Sleeping,
     Closed,
     Error,
     /// Decode-only sentinel for a value this build does not know; render it
@@ -57,4 +60,37 @@ pub struct Session {
     pub error: Option<String>,
     pub created_at: u64,
     pub updated_at: u64,
+    #[serde(default)]
+    pub mode: WorkMode,
+    #[serde(default)]
+    pub workdir: Option<String>,
+    #[serde(default)]
+    pub branch: Option<String>,
+    #[serde(default)]
+    pub base: Option<String>,
+    /// Unix ms at which a sleeping session wakes.
+    #[serde(default)]
+    pub sleep_until: Option<u64>,
+}
+
+/// Where a session works: the project folder itself or its own worktree.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "kebab-case")]
+pub enum WorkMode {
+    #[default]
+    ProjectRoot,
+    Worktree,
+    /// Decode-only sentinel for a value this build does not know; render it
+    /// generically. Never sent on purpose.
+    #[serde(other)]
+    #[ts(skip)]
+    Unknown,
+}
+
+/// The outcome of merging a worktree session back.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+pub struct MergeResult {
+    pub commit: Option<String>,
+    pub conflicts: Vec<String>,
+    pub uncommitted: u32,
 }

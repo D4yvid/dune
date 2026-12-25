@@ -1,7 +1,8 @@
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 
-use crate::model::session::EngineKind;
+use crate::model::process::{ProcessView, UsageScope};
+use crate::model::session::{EngineKind, WorkMode};
 
 /// A client request, tagged by `kind`.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
@@ -32,12 +33,52 @@ pub enum Command {
     #[serde(rename = "machine.list")]
     MachineList,
     #[serde(rename = "project.create")]
-    ProjectCreate { name: String },
+    ProjectCreate {
+        name: String,
+        #[serde(default)]
+        #[ts(optional = nullable)]
+        init_profile_id: Option<String>,
+    },
     #[serde(rename = "project.import")]
     ProjectImport {
         name: String,
         path: Option<String>,
         url: Option<String>,
+        #[serde(default)]
+        #[ts(optional = nullable)]
+        init_profile_id: Option<String>,
+    },
+    #[serde(rename = "project.init")]
+    ProjectInit {
+        project_id: String,
+        profile_id: String,
+    },
+    #[serde(rename = "project.env.build")]
+    ProjectEnvBuild { project_id: String },
+    #[serde(rename = "engine.available")]
+    EngineAvailable,
+    #[serde(rename = "engine.install")]
+    EngineInstall { engine: EngineKind },
+    #[serde(rename = "engine.update")]
+    EngineUpdate { engine: EngineKind },
+    #[serde(rename = "engine.remove")]
+    EngineRemove { engine: EngineKind },
+    #[serde(rename = "process.list")]
+    ProcessList { view: ProcessView },
+    #[serde(rename = "usage.subscribe")]
+    UsageSubscribe {
+        scope: UsageScope,
+        id: Option<String>,
+        interval_ms: Option<u32>,
+    },
+    #[serde(rename = "usage.unsubscribe")]
+    UsageUnsubscribe { subscription_id: String },
+    #[serde(rename = "usage.history")]
+    UsageHistory {
+        scope: UsageScope,
+        id: Option<String>,
+        from: u64,
+        to: u64,
     },
     #[serde(rename = "engine.profile.add")]
     EngineProfileAdd {
@@ -55,6 +96,12 @@ pub enum Command {
         project_id: Option<String>,
         title: Option<String>,
         prompt: Option<String>,
+        #[serde(default)]
+        #[ts(optional = nullable)]
+        mode: Option<WorkMode>,
+        #[serde(default)]
+        #[ts(optional = nullable)]
+        base: Option<String>,
     },
     #[serde(rename = "session.prompt")]
     SessionPrompt { session_id: String, text: String },
@@ -64,6 +111,15 @@ pub enum Command {
     SessionStop { session_id: String },
     #[serde(rename = "session.close")]
     SessionClose { session_id: String },
+    #[serde(rename = "session.delete")]
+    SessionDelete { session_id: String },
+    #[serde(rename = "session.merge")]
+    SessionMerge { session_id: String },
+    #[serde(rename = "session.switch_profile")]
+    SessionSwitchProfile {
+        session_id: String,
+        profile_id: String,
+    },
     #[serde(rename = "session.list")]
     SessionList { project_id: Option<String> },
     #[serde(rename = "session.transcript")]

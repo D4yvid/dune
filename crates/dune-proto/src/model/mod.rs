@@ -2,8 +2,10 @@
 
 pub mod channel;
 pub mod device;
+pub mod engine;
 pub mod inbox;
 pub mod machine;
+pub mod process;
 pub mod project;
 pub mod session;
 pub mod team;

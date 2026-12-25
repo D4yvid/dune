@@ -161,6 +161,7 @@ fn engine_name(engine: EngineKind) -> Result<&'static str, Failure> {
         EngineKind::ClaudeCode => Ok(CLAUDE),
         EngineKind::Codex => Ok(CODEX),
         EngineKind::AcpCommand => Ok(ACP),
+        EngineKind::Antigravity => Err(bad("antigravity profiles arrive later")),
         EngineKind::Unknown => Err(bad("unknown engine")),
     }
 }

@@ -3,4 +3,4 @@
 /**
  * Which kind of agent engine a profile runs.
  */
-export type EngineKind = "claude-code" | "codex" | "acp-command";
+export type EngineKind = "claude-code" | "codex" | "acp-command" | "antigravity";

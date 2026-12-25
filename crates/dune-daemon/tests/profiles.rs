@@ -240,3 +240,37 @@ async fn inputs_are_bounded() {
         Reply::EngineProfile { .. }
     ));
 }
+
+#[tokio::test]
+async fn an_antigravity_profile_is_refused_until_it_lands() {
+    let mut env = env().await;
+    let (code, message) = failure(
+        &mut env.client,
+        add("ag", EngineKind::Antigravity, "work", None),
+    )
+    .await;
+
+    assert_eq!(code, ErrorCode::BadRequest);
+    assert_eq!(message, "antigravity profiles arrive later");
+}
+
+#[tokio::test]
+async fn the_new_commands_are_not_available_yet() {
+    let mut env = env().await;
+    let commands = [
+        Command::SessionDelete {
+            session_id: "s".to_owned(),
+        },
+        Command::EngineAvailable,
+        Command::ProcessList {
+            view: dune_proto::model::process::ProcessView::Live,
+        },
+    ];
+
+    for command in commands {
+        assert_eq!(
+            failure(&mut env.client, command).await.0,
+            ErrorCode::NotAvailable
+        );
+    }
+}

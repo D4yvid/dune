@@ -3,10 +3,12 @@ use ts_rs::TS;
 
 use crate::model::channel::{Message, Thread};
 use crate::model::device::Device;
+use crate::model::engine::EngineInfo;
 use crate::model::inbox::InboxItem;
 use crate::model::machine::Machine;
+use crate::model::process::{ProcessInfo, UsagePoint};
 use crate::model::project::Project;
-use crate::model::session::{EngineProfile, Session};
+use crate::model::session::{EngineProfile, MergeResult, Session};
 use crate::model::team::{Agent, Team};
 use crate::model::transcript::SessionItem;
 use crate::model::work_item::WorkItem;
@@ -57,6 +59,20 @@ pub enum Reply {
         from: u32,
         total: u32,
     },
+    #[serde(rename = "session.merged")]
+    SessionMerged { result: MergeResult },
+    #[serde(rename = "project.env")]
+    ProjectEnv { path: String },
+    #[serde(rename = "engine.available")]
+    EngineAvailable { engines: Vec<EngineInfo> },
+    #[serde(rename = "engine")]
+    Engine { engine: EngineInfo },
+    #[serde(rename = "process.list")]
+    ProcessList { processes: Vec<ProcessInfo> },
+    #[serde(rename = "usage.subscribed")]
+    UsageSubscribed { subscription_id: String },
+    #[serde(rename = "usage.history")]
+    UsageHistory { points: Vec<UsagePoint> },
     /// Decode-only sentinel for a kind this build does not know; never sent
     /// on purpose (it serializes as `{"kind":"unknown"}`).
     #[serde(other, rename = "unknown")]

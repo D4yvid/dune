@@ -1,7 +1,8 @@
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
 use dune_proto::model::channel::ToolStatus;
-use dune_proto::model::session::{EngineKind, SessionState};
+use dune_proto::model::process::ProcessRole;
+use dune_proto::model::session::{EngineKind, Session, SessionState, WorkMode};
 use dune_proto::model::transcript::{PlanStatus, SessionItem, ToolKind};
 use dune_proto::{ClientFrame, Command, Envelope, Event, decode_client};
 
@@ -96,4 +97,61 @@ fn a_user_item_without_dropped_was_not_dropped() {
     let item: SessionItem = serde_json::from_str(text).unwrap();
 
     assert!(matches!(item, SessionItem::User { dropped: false, .. }));
+}
+
+#[test]
+fn the_sleeping_state_decodes() {
+    let state: SessionState = serde_json::from_str(r#""sleeping""#).unwrap();
+
+    assert_eq!(state, SessionState::Sleeping);
+}
+
+#[test]
+fn an_unknown_work_mode_decodes_to_unknown() {
+    let mode: WorkMode = serde_json::from_str(r#""hologram""#).unwrap();
+
+    assert_eq!(mode, WorkMode::Unknown);
+}
+
+#[test]
+fn a_session_from_an_older_daemon_gets_default_new_fields() {
+    let text = r#"{"id":"s1","project_id":null,"profile_id":"p1","engine":"claude-code","title":"t","state":"idle","error":null,"created_at":1,"updated_at":2}"#;
+    let session: Session = serde_json::from_str(text).unwrap();
+
+    assert_eq!(session.mode, WorkMode::ProjectRoot);
+    assert_eq!(session.workdir, None);
+    assert_eq!(session.branch, None);
+    assert_eq!(session.base, None);
+    assert_eq!(session.sleep_until, None);
+}
+
+#[test]
+fn a_session_start_without_the_new_fields_decodes() {
+    let text =
+        r#"{"kind":"session.start","profile_id":"p","project_id":null,"title":null,"prompt":null}"#;
+    let command: Command = serde_json::from_str(text).unwrap();
+
+    assert!(matches!(
+        command,
+        Command::SessionStart {
+            mode: None,
+            base: None,
+            ..
+        }
+    ));
+}
+
+#[test]
+fn an_unknown_process_role_decodes_to_unknown() {
+    let role: ProcessRole = serde_json::from_str(r#""daemon-x""#).unwrap();
+
+    assert_eq!(role, ProcessRole::Unknown);
+}
+
+#[test]
+fn a_usage_sample_with_an_extra_field_decodes() {
+    let text = r#"{"v":1,"seq":1,"ts":1,"type":"usage.sample","data":{"subscription_id":"u","at":1,"gpu":1,"total":{"cpu_percent":1.0,"rss_bytes":2,"read_bytes_per_sec":null,"write_bytes_per_sec":null,"open_files":null},"processes":[]}}"#;
+    let env: Envelope = serde_json::from_str(text).unwrap();
+
+    assert!(matches!(env.event, Event::UsageSample { .. }));
 }

@@ -3,4 +3,4 @@
 /**
  * Where a session is in its life.
  */
-export type SessionState = "starting" | "idle" | "working" | "waiting_owner" | "closed" | "error";
+export type SessionState = "starting" | "idle" | "working" | "waiting_owner" | "sleeping" | "closed" | "error";

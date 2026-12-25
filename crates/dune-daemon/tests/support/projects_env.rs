@@ -102,6 +102,7 @@ pub fn import_url(name: &str, url: &str) -> Command {
         name: name.to_owned(),
         path: None,
         url: Some(url.to_owned()),
+        init_profile_id: None,
     }
 }
 
@@ -145,6 +146,7 @@ pub async fn failure(client: &mut WsClient, command: Command) -> (ErrorCode, Str
 pub fn create(name: &str) -> Command {
     Command::ProjectCreate {
         name: name.to_owned(),
+        init_profile_id: None,
     }
 }
 
@@ -153,5 +155,6 @@ pub fn import_path(name: &str, path: &Path) -> Command {
         name: name.to_owned(),
         path: Some(path.display().to_string()),
         url: None,
+        init_profile_id: None,
     }
 }

@@ -1,6 +1,7 @@
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
 use dune_proto::model::channel::ToolStatus;
+use dune_proto::model::session::{EngineKind, Session, SessionState, WorkMode};
 use dune_proto::model::transcript::{
     Diff, PermissionOption, PlanStatus, PlanStep, SessionItem, ToolKind,
 };
@@ -146,5 +147,51 @@ proptest! {
         let text = serde_json::to_string(&item).unwrap();
 
         prop_assert_eq!(serde_json::from_str::<SessionItem>(&text).unwrap(), item);
+    }
+}
+
+fn arb_mode() -> impl Strategy<Value = WorkMode> {
+    prop_oneof![Just(WorkMode::ProjectRoot), Just(WorkMode::Worktree)]
+}
+
+fn arb_state() -> impl Strategy<Value = SessionState> {
+    prop_oneof![
+        Just(SessionState::Starting),
+        Just(SessionState::Idle),
+        Just(SessionState::Working),
+        Just(SessionState::WaitingOwner),
+        Just(SessionState::Sleeping),
+        Just(SessionState::Closed),
+        Just(SessionState::Error),
+    ]
+}
+
+proptest! {
+    #[test]
+    fn session_roundtrip(
+        mode in arb_mode(),
+        state in arb_state(),
+        workdir in proptest::option::of(arb_text()),
+        sleep_until in proptest::option::of(any::<u64>()),
+    ) {
+        let session = Session {
+            id: "s".into(),
+            project_id: None,
+            profile_id: "p".into(),
+            engine: EngineKind::Antigravity,
+            title: "t".into(),
+            state,
+            error: None,
+            created_at: 1,
+            updated_at: 2,
+            mode,
+            workdir,
+            branch: None,
+            base: None,
+            sleep_until,
+        };
+        let text = serde_json::to_string(&session).unwrap();
+
+        prop_assert_eq!(serde_json::from_str::<Session>(&text).unwrap(), session);
     }
 }
