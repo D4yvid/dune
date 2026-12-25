@@ -36,23 +36,21 @@ pub struct Choice {
 }
 
 impl Choice {
+    /// `"default"` means "no choice" for the model only: it is a real Claude permission mode.
     pub fn from_meta(params: &Value) -> Self {
         let meta = &params["_meta"]["dune"];
         let text = |key: &str| {
             meta[key]
                 .as_str()
-                .filter(|value| !value.is_empty() && *value != "default")
+                .filter(|value| !value.is_empty())
                 .map(str::to_owned)
         };
 
         Self {
-            model: text("model"),
+            model: text("model").filter(|model| model != "default"),
             resume: text("resume"),
             permission_mode: text("permission_mode"),
-            instructions: meta["instructions"]
-                .as_str()
-                .filter(|value| !value.is_empty())
-                .map(str::to_owned),
+            instructions: text("instructions"),
         }
     }
 }
@@ -107,5 +105,15 @@ mod tests {
         assert_eq!(choice.permission_mode.as_deref(), Some("plan"));
         assert_eq!(choice.instructions.as_deref(), Some("be brief"));
         assert_eq!(Choice::from_meta(&json!({})), Choice::default());
+    }
+
+    #[test]
+    fn default_is_a_permission_mode_and_only_the_model_sentinel() {
+        let params = json!({"_meta": {"dune": {"model": "default", "permission_mode": "default"}}});
+
+        let choice = Choice::from_meta(&params);
+
+        assert_eq!(choice.model, None);
+        assert_eq!(choice.permission_mode.as_deref(), Some("default"));
     }
 }

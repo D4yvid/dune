@@ -226,7 +226,7 @@ impl Server {
                 let launch = Launch {
                     program,
                     cwd,
-                    on_exit: self.on_engine_exit.clone(),
+                    on_exit: self.engine_exit(),
                 };
 
                 Claude::start(self.acp.clone(), session, launch, choice)
@@ -234,6 +234,15 @@ impl Server {
             (AdapterKind::Claude, None) => Err(AdapterError::NotFound("claude-code")),
             (AdapterKind::Codex, _) => Err(AdapterError::NotImplemented("codex")),
         }
+    }
+
+    /// The engine-exit hook, run with the client output locked: a reply being written when
+    /// the engine exits is finished first.
+    fn engine_exit(&self) -> Option<EngineExit> {
+        let hook = self.on_engine_exit.clone()?;
+        let acp = self.acp.clone();
+
+        Some(Arc::new(move |status| acp.finally(|| hook(status))))
     }
 
     fn prompt(&self, id: &Value, params: &Value) {

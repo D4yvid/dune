@@ -19,6 +19,7 @@ use std::path::Path;
 use std::process::{Child, ChildStdin, Command, Stdio};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, Weak};
+use std::time::{Duration, Instant};
 
 use serde_json::{Value, json};
 
@@ -27,6 +28,10 @@ use self::translate::{OnEnd, Translate};
 use self::turn::{Turn, end_turn};
 use crate::serve::{EngineExit, Started};
 use crate::{AcpOut, AdapterError, Backend, Choice, Done, locked};
+
+/// How long `claude` may outlive its stdout before it is killed.
+const EXIT_GRACE: Duration = Duration::from_secs(5);
+const EXIT_POLL: Duration = Duration::from_millis(50);
 
 /// How a session's `claude` is started and watched.
 pub(crate) struct Launch<'a> {
@@ -46,6 +51,8 @@ pub(crate) struct Claude {
     turn: Arc<Mutex<Turn>>,
     /// Set when the adapter itself stops `claude`: its exit is then no failure.
     closing: Arc<AtomicBool>,
+    /// Set when `claude`'s stdout closed: a later prompt fails at once.
+    ended: Arc<AtomicBool>,
 }
 
 impl Claude {
@@ -82,6 +89,7 @@ impl Claude {
             child: Mutex::new(child),
             turn: Arc::new(Mutex::new(Turn::default())),
             closing: Arc::new(AtomicBool::new(false)),
+            ended: Arc::new(AtomicBool::new(false)),
         });
 
         let on_end = me.on_end(launch.on_exit);
@@ -105,9 +113,12 @@ impl Claude {
         let weak = Arc::downgrade(self);
         let turn = Arc::clone(&self.turn);
         let closing = Arc::clone(&self.closing);
+        let ended = Arc::clone(&self.ended);
 
         Box::new(move || {
             tracing::warn!("claude exited");
+            // Before failing the turn: a prompt that begins after this sees it.
+            ended.store(true, Ordering::SeqCst);
             end_turn(&turn);
 
             if closing.load(Ordering::SeqCst) {
@@ -147,18 +158,46 @@ impl Claude {
     }
 }
 
-/// `claude`'s exit status; 1 when it died by a signal or cannot be read.
+/// `claude`'s exit status; 1 when it died by a signal or cannot be read. One that outlives its
+/// stdout by `EXIT_GRACE` is killed. The `child` lock is never held across a wait.
 fn exit_code(claude: &Weak<Claude>) -> i32 {
-    claude
-        .upgrade()
-        .and_then(|me| locked(&me.child).wait().ok())
-        .and_then(|status| status.code())
-        .unwrap_or(1)
+    let Some(me) = claude.upgrade() else {
+        return 1;
+    };
+
+    let deadline = Instant::now() + EXIT_GRACE;
+
+    loop {
+        let polled = locked(&me.child).try_wait();
+
+        match polled {
+            Ok(Some(status)) => return status.code().unwrap_or(1),
+            Ok(None) if Instant::now() < deadline => std::thread::sleep(EXIT_POLL),
+            Ok(None) => break,
+            Err(error) => {
+                tracing::warn!(%error, "cannot read claude's exit status");
+
+                return 1;
+            }
+        }
+    }
+
+    tracing::warn!("claude closed its stdout but lingers: killing it");
+
+    let mut child = locked(&me.child);
+
+    // Reaping a killed child returns at once.
+    if child.kill().is_ok() {
+        let _reaped = child.wait();
+    }
+
+    1
 }
 
 impl Backend for Claude {
     fn prompt(&self, blocks: &[Value], choice: &Choice, done: Done) {
-        let refused = locked(&self.turn).begin(done).err();
+        let uuid = steer::uuid4();
+        let refused = locked(&self.turn).begin(done, &uuid).err();
 
         if let Some((done, reason)) = refused {
             done(Err(reason.to_owned()));
@@ -168,10 +207,11 @@ impl Backend for Claude {
 
         self.apply_choice(choice);
 
-        let written = try_write_line(&self.stdin, &steer::prompt_line(blocks));
+        let written = try_write_line(&self.stdin, &steer::prompt_line(&uuid, blocks));
         // A dead claude never answers, and the write only fails with EPIPE when nobody else
         // holds the pipe's read end, so ask the child too.
-        let exited = matches!(locked(&self.child).try_wait(), Ok(Some(_)));
+        let exited = self.ended.load(Ordering::SeqCst)
+            || matches!(locked(&self.child).try_wait(), Ok(Some(_)));
 
         if written.is_err() || exited {
             tracing::warn!(error = ?written.err(), exited, "prompt to claude failed: it is gone");

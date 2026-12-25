@@ -27,8 +27,9 @@ pub(super) fn content(blocks: &[Value]) -> Vec<Value> {
         .collect()
 }
 
-pub(super) fn prompt_line(blocks: &[Value]) -> Value {
-    json!({"type": "user", "message": {"role": "user", "content": content(blocks)}})
+/// The prompt's user line; the CLI echoes it with `uuid` when it takes the prompt in.
+pub(super) fn prompt_line(uuid: &str, blocks: &[Value]) -> Value {
+    json!({"type": "user", "uuid": uuid, "message": {"role": "user", "content": content(blocks)}})
 }
 
 /// A user message that joins the running turn: a plain stream-json user message with
@@ -43,8 +44,8 @@ fn steer_line(uuid: &str, blocks: &[Value]) -> Value {
     })
 }
 
-/// A random v4-shaped uuid, for the steer's echo.
-fn uuid4() -> String {
+/// A random v4-shaped uuid, for the echo of a prompt or a steer.
+pub(super) fn uuid4() -> String {
     let half = || {
         let mut hasher = std::collections::hash_map::RandomState::new().build_hasher();
 
@@ -79,10 +80,7 @@ impl Claude {
         let (running, shells) = {
             let turn = locked(&self.turn);
 
-            (
-                turn.done.is_some() && !turn.cancelled,
-                !turn.fg_bash.is_empty(),
-            )
+            (turn.steerable(), !turn.fg_bash.is_empty())
         };
 
         if !running {
@@ -133,6 +131,8 @@ impl Claude {
             if let Some(result) = &mut turn.result {
                 result["stopReason"] = json!("cancelled");
             }
+
+            turn.cancel_untaken();
 
             turn.take_finish()
         };

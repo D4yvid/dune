@@ -9,6 +9,7 @@ use std::sync::{Arc, Mutex, Weak};
 use serde_json::{Value, json};
 
 use super::Claude;
+use super::turn::Echo;
 use crate::{AcpOut, locked};
 
 pub(super) struct Translate {
@@ -126,26 +127,18 @@ impl Translate {
     }
 
     fn steer_taken(&self, me: &Claude, uuid: &str) {
-        let taken = {
-            let mut turn = locked(&me.turn);
-            let taken = turn.steers.remove(uuid);
+        let echo = locked(&me.turn).echoed(uuid);
 
-            // The steer started another turn: the prompt ends with that turn's result.
-            if taken.is_some() {
-                turn.result = None;
+        match echo {
+            Echo::Steer(index) => {
+                tracing::info!(uuid, "claude took the steer in");
+
+                if let Some(index) = index {
+                    self.up(json!({"sessionUpdate": "_dune_steer_taken", "messageIndex": index}));
+                }
             }
-
-            taken
-        };
-
-        let Some(index) = taken else {
-            return;
-        };
-
-        tracing::info!(uuid, "claude took the steer in");
-
-        if let Some(index) = index {
-            self.up(json!({"sessionUpdate": "_dune_steer_taken", "messageIndex": index}));
+            Echo::Prompt => tracing::debug!(uuid, "claude took the prompt in"),
+            Echo::Other => {}
         }
     }
 }

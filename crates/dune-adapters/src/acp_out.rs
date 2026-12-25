@@ -39,6 +39,13 @@ impl AcpOut {
         }
     }
 
+    /// Runs `last` with the output locked, so no line is cut short when it ends the process.
+    pub(crate) fn finally<R>(&self, last: impl FnOnce() -> R) -> R {
+        let _out = locked(&self.out);
+
+        last()
+    }
+
     /// Tells dune how to resume this session after a restart.
     pub fn resume_token(&self, session: &str, token: &str) {
         self.update(

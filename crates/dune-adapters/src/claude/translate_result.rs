@@ -8,7 +8,7 @@ use serde_json::{Value, json};
 use super::Claude;
 use super::translate::Translate;
 use super::translate_stream::context_tokens;
-use crate::locked;
+use crate::{Done, locked};
 
 /// What fills a context window when the CLI names none.
 const DEFAULT_WINDOW: u64 = 200_000;
@@ -36,28 +36,28 @@ fn response(stop: &str, message: &Value) -> Value {
     })
 }
 
+/// Ends the turn `message` closes, under the `turn` lock: the prompt's `Done` and response when
+/// it answers the prompt, and whether it is an error to show.
+fn close_turn(me: &Claude, message: &Value) -> (Option<(Done, Value)>, bool) {
+    let mut turn = locked(&me.turn);
+    let stop = stop_reason(turn.cancelled, message);
+    let failed = message["is_error"] == true && stop == "end_turn";
+
+    // A result before the prompt's echo ends a turn Claude started on its own, and answers
+    // nobody. One while a steer is pending is held until the steer's own turn ends.
+    let answers = turn.record(response(stop, message));
+    let pending_steers = turn.steers.len();
+
+    tracing::info!(subtype = %message["subtype"], stop, answers, pending_steers, "claude turn ended");
+
+    (turn.take_finish(), failed)
+}
+
 impl Translate {
     pub(super) fn result(&mut self, me: &Arc<Claude>, message: &Value) {
         self.usage(message);
 
-        let (finished, error) = {
-            let mut turn = locked(&me.turn);
-            let stop = stop_reason(turn.cancelled, message);
-            let failed = message["is_error"] == true && stop == "end_turn";
-
-            tracing::info!(subtype = %message["subtype"], stop, "claude turn ended");
-
-            // A result with no prompt of dune's (the CLI woke on its own) answers nobody.
-            if turn.done.is_some() {
-                turn.result = Some(response(stop, message));
-            }
-
-            if !turn.steers.is_empty() {
-                tracing::info!("the turn ended before a steer was read; waiting for its turn");
-            }
-
-            (turn.take_finish(), failed)
-        };
+        let (finished, error) = close_turn(me, message);
 
         if error {
             let text = message["result"].as_str().unwrap_or("Claude Code failed");

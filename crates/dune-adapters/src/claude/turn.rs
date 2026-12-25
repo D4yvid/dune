@@ -5,7 +5,7 @@
 use std::collections::{HashMap, HashSet};
 use std::sync::Mutex;
 
-use serde_json::Value;
+use serde_json::{Value, json};
 
 use crate::{Done, locked};
 
@@ -24,11 +24,31 @@ pub(super) struct Turn {
     pub(super) fg_bash: HashSet<String>,
     /// The prompt response, held while a steer is pending.
     pub(super) result: Option<Value>,
+    /// The uuid of the running prompt's user line.
+    pub(super) prompt: Option<String>,
+    /// The CLI echoed that line: it took the prompt in, and the next `result` answers it. A
+    /// `result` before the echo ends a turn Claude started on its own.
+    pub(super) taken: bool,
+    /// Claude runs a turn with no prompt of dune's (a background task ended between turns),
+    /// until that turn's prompt-less `result`.
+    pub(super) awake: bool,
+}
+
+/// What a user line the CLI echoed was.
+#[derive(Debug, PartialEq)]
+pub(super) enum Echo {
+    /// A steer, with the message index dune sent it with.
+    Steer(Option<u64>),
+    /// The running prompt.
+    Prompt,
+    Other,
 }
 
 impl Turn {
     /// Takes `done` as the running prompt's; hands it back when a turn already runs.
-    pub(super) fn begin(&mut self, done: Done) -> Result<(), (Done, &'static str)> {
+    /// Takes `done` as the running prompt's, whose line carries `uuid`; hands it back when a
+    /// turn already runs.
+    pub(super) fn begin(&mut self, done: Done, uuid: &str) -> Result<(), (Done, &'static str)> {
         if self.done.is_some() {
             return Err((done, BUSY));
         }
@@ -36,8 +56,56 @@ impl Turn {
         self.done = Some(done);
         self.cancelled = false;
         self.result = None;
+        self.prompt = Some(uuid.to_owned());
+        self.taken = false;
 
         Ok(())
+    }
+
+    /// Whether a steer can join: the prompt's own turn runs and was not cancelled.
+    pub(super) fn steerable(&self) -> bool {
+        self.done.is_some() && self.taken && !self.cancelled
+    }
+
+    /// The CLI echoed the user line `uuid`. A steer starts another turn, so a held result no
+    /// longer answers the prompt.
+    pub(super) fn echoed(&mut self, uuid: &str) -> Echo {
+        if let Some(index) = self.steers.remove(uuid) {
+            self.result = None;
+
+            return Echo::Steer(index);
+        }
+
+        if self.prompt.as_deref() == Some(uuid) {
+            self.taken = true;
+            self.awake = false;
+
+            return Echo::Prompt;
+        }
+
+        Echo::Other
+    }
+
+    /// Records the response for a `result`; `false` when the result ends a turn with no prompt
+    /// of dune's (Claude's own, or one the prompt waits behind), which answers nobody.
+    pub(super) fn record(&mut self, response: Value) -> bool {
+        if self.done.is_none() || !self.taken {
+            self.awake = false;
+
+            return false;
+        }
+
+        self.result = Some(response);
+
+        true
+    }
+
+    /// A cancel before the CLI took the prompt in: `cancel_queued` drops the queued line, so
+    /// no turn will answer it, and it ends here as cancelled.
+    pub(super) fn cancel_untaken(&mut self) {
+        if self.done.is_some() && !self.taken {
+            self.result = Some(json!({"stopReason": "cancelled"}));
+        }
     }
 
     /// `claude` is gone: the state change, handing the prompt's `Done` back to run after the
@@ -46,6 +114,9 @@ impl Turn {
         self.steers.clear();
         self.fg_bash.clear();
         self.result = None;
+        self.prompt = None;
+        self.taken = false;
+        self.awake = false;
 
         self.done.take()
     }
@@ -67,6 +138,11 @@ impl Turn {
             }
             Some("task_notification") => {
                 self.fg_bash.remove(id);
+
+                // A task that ends with no prompt's turn running wakes the CLI into its own.
+                if !self.taken {
+                    self.awake = true;
+                }
             }
             _ => {}
         }
@@ -80,6 +156,9 @@ impl Turn {
         }
 
         let result = self.result.take()?;
+
+        self.prompt = None;
+        self.taken = false;
 
         self.done.take().map(|done| (done, result))
     }
@@ -131,11 +210,12 @@ mod tests {
         let mut turn = Turn::default();
 
         assert!(
-            turn.begin(Box::new(move |result| sender.send(result).unwrap()))
+            turn.begin(Box::new(move |result| sender.send(result).unwrap()), "p")
                 .is_ok()
         );
+        assert_eq!(turn.echoed("p"), Echo::Prompt);
         turn.steers.insert("u-1".to_owned(), Some(1));
-        turn.result = Some(json!({"stopReason": "end_turn"}));
+        assert!(turn.record(json!({"stopReason": "end_turn"})));
         assert!(
             turn.take_finish().is_none(),
             "a late steer starts another turn"
@@ -157,11 +237,11 @@ mod tests {
 
         assert!(
             locked(&turn)
-                .begin(Box::new(move |result| sender.send(result).unwrap()))
+                .begin(Box::new(move |result| sender.send(result).unwrap()), "p")
                 .is_ok()
         );
 
-        let refused = locked(&turn).begin(Box::new(|_| {}));
+        let refused = locked(&turn).begin(Box::new(|_| {}), "q");
 
         assert_eq!(refused.err().map(|(_, reason)| reason), Some(BUSY));
 
@@ -170,5 +250,35 @@ mod tests {
 
         assert_eq!(results.recv().unwrap(), Err("claude exited".to_owned()));
         assert!(locked(&turn).steers.is_empty() && locked(&turn).done.is_none());
+    }
+
+    #[test]
+    fn a_result_before_the_echo_answers_nobody_and_ends_the_own_turn() {
+        let mut turn = Turn::default();
+
+        turn.track_shell(&json!({"subtype": "task_notification", "task_id": "b1"}));
+        assert!(turn.awake, "a task ending between turns wakes claude");
+        assert!(turn.begin(Box::new(|_| {}), "p").is_ok());
+        assert!(!turn.steerable(), "a steer would join claude's own turn");
+        assert!(!turn.record(json!({"stopReason": "end_turn"})));
+        assert!(!turn.awake && turn.take_finish().is_none());
+
+        assert_eq!(turn.echoed("other"), Echo::Other);
+        assert_eq!(turn.echoed("p"), Echo::Prompt);
+        assert!(turn.steerable());
+        assert!(turn.record(json!({"stopReason": "end_turn"})));
+        assert!(turn.take_finish().is_some());
+    }
+
+    #[test]
+    fn a_cancel_before_the_echo_ends_the_prompt_as_cancelled() {
+        let mut turn = Turn::default();
+
+        assert!(turn.begin(Box::new(|_| {}), "p").is_ok());
+        turn.cancel_untaken();
+
+        let (_, result) = turn.take_finish().unwrap();
+
+        assert_eq!(result, json!({"stopReason": "cancelled"}));
     }
 }
