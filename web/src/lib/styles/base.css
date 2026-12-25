@@ -425,10 +425,10 @@ textarea.grow::placeholder {
 .mention-ref img,
 .mention-ref canvas {
   display: inline-block;
-  width: 1em;
-  height: 1em;
+  width: 18px;
+  height: 18px;
   margin-right: 0.25em;
-  vertical-align: -0.125em;
+  vertical-align: -3px;
   shape-rendering: crispEdges;
 }
 

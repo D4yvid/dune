@@ -1,17 +1,14 @@
 <script lang="ts">
 import { goto } from '$app/navigation';
-import { firstChannelPath } from '#lib/project/live.svelte.ts';
 import PeoplePanel from '#lib/project/PeoplePanel.svelte';
 import ProjectGate from '#lib/project/ProjectGate.svelte';
 import { viewport } from '#lib/shell/viewport.svelte.ts';
 
 let { data }: { data: { project: string } } = $props();
 
-// Wide screens already show Team and Machines beside the channel: go there instead.
+// Wide screens show Team and Machines beside a channel: the project's overview stands in.
 $effect(() => {
-  const path = firstChannelPath(data.project);
-
-  if (path && !viewport.narrow) void goto(path, { replaceState: true });
+  if (!viewport.narrow) void goto(`/p/${data.project}`, { replaceState: true });
 });
 </script>
 

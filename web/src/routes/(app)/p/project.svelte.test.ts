@@ -16,10 +16,12 @@ const projectPage = async (project: string) => {
   return render(Page, { data: load({ params: { project } }) });
 };
 
-test('wide goes to the first channel', async () => {
+test('opening a project opens no view: wide screens show its overview', async () => {
   await projectPage('club-device');
 
-  expect(goto).toHaveBeenCalledWith('/p/club-device/c/club-chat', { replaceState: true });
+  expect(goto).not.toHaveBeenCalled();
+  expect(screen.getByRole('heading', { name: 'club-device' })).toBeInTheDocument();
+  expect(screen.getByText('Waiting on you', { selector: 'dt' })).toBeInTheDocument();
 });
 
 test('narrow stays on the sidebar level', async () => {
@@ -124,27 +126,11 @@ test('/p/<unknown>/t/machines shows Project not found, not every machine', async
   expect(screen.queryByText('build-box')).toBeNull();
 });
 
-test('widening a phone on /p/<id> opens the first channel', async () => {
-  const { viewport } = await import('#lib/shell/viewport.svelte.ts');
-  let narrow = $state(true);
-  const spy = vi.spyOn(viewport, 'narrow', 'get').mockImplementation(() => narrow);
-  await projectPage('club-device');
-  expect(goto).not.toHaveBeenCalled();
-
-  narrow = false;
-
-  await vi.waitFor(() =>
-    expect(goto).toHaveBeenCalledWith('/p/club-device/c/club-chat', { replaceState: true }),
-  );
-
-  spy.mockRestore();
-});
-
-test('people on a wide screen goes to the first channel, where the column already shows it', async () => {
+test('people on a wide screen goes to the overview, whose views show it in their column', async () => {
   const { default: Page } = await import('./[project]/people/+page.svelte');
   render(Page, { data: { project: 'club-device' } });
 
   await vi.waitFor(() =>
-    expect(goto).toHaveBeenCalledWith('/p/club-device/c/club-chat', { replaceState: true }),
+    expect(goto).toHaveBeenCalledWith('/p/club-device', { replaceState: true }),
   );
 });

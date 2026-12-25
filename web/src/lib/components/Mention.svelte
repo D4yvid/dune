@@ -2,7 +2,6 @@
 import type { IconName } from '../icons/paths.ts';
 import Avatar from './Avatar.svelte';
 import Icon from './Icon.svelte';
-import { TEXT_PX } from './pixel-grid.svelte.ts';
 import type { TextSize } from './text-size.ts';
 
 let {
@@ -29,11 +28,8 @@ let {
 </script>
 
 {#snippet face()}
-  {#if icon}<Icon name={icon} size={TEXT_PX[size]} snap={false} />{:else}<Avatar
-      name={agent}
-      {src}
-      size={TEXT_PX[size]}
-    />{/if}
+  <!-- Chip faces are always the 18px icon grid, whatever the text size. -->
+  {#if icon}<Icon name={icon} />{:else}<Avatar name={agent} {src} size={18} />{/if}
 {/snippet}
 
 {#if href}

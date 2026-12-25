@@ -8,6 +8,7 @@ import SidebarItem from '../components/SidebarItem.svelte';
 import DocFolderList from './DocFolderList.svelte';
 import { docTree, folderOf } from './doc-tree.ts';
 import { liveWorkspace, pendingIn } from './live.svelte.ts';
+import { navHistory } from '../shell/nav-history.svelte.ts';
 import { sidebarFolds } from './sidebar-folds.svelte.ts';
 import { terminalsOf } from './terminal/sessions.svelte.ts';
 import { CODEBASE, PROJECT } from './tools.ts';
@@ -63,6 +64,12 @@ const toggle = (path: string) => {
   <header class="segment">
     <Avatar name={data.project?.name ?? projectId} src={data.project?.icon ?? null} size={22} />
     <span class="name">{data.project?.name ?? projectId}</span>
+    <button type="button" class="step" aria-label="Back" disabled={!navHistory.canBack} onclick={navHistory.back}
+      ><Icon name="chevron-left" /></button
+    >
+    <button type="button" class="step" aria-label="Forward" disabled={!navHistory.canForward} onclick={navHistory.forward}
+      ><Icon name="chevron-right" /></button
+    >
     <a
       class={['cog', { active: activePath === `${base}/settings` }]}
       href="{base}/settings"
@@ -166,6 +173,7 @@ const toggle = (path: string) => {
     white-space: nowrap;
   }
 
+  .step,
   .cog {
     display: grid;
     place-items: center;
@@ -174,6 +182,20 @@ const toggle = (path: string) => {
     color: var(--grey);
   }
 
+  .step {
+    padding: 0;
+    border: 0;
+    background: none;
+    color: var(--grey);
+    cursor: pointer;
+  }
+
+  .step:disabled {
+    color: var(--grey-dim);
+    cursor: default;
+  }
+
+  .step:hover:not(:disabled),
   .cog:hover {
     background: var(--bg1);
     color: var(--fg-bright);

@@ -5,6 +5,7 @@ import { page } from '$app/state';
 import { auth, conversations, setup, workspace } from '#lib/adapters/index.ts';
 import { railActive } from '#lib/shell/active.ts';
 import { backTarget } from '#lib/shell/back.ts';
+import { navHistory } from '#lib/shell/nav-history.svelte.ts';
 import AppShell from '#lib/shell/AppShell.svelte';
 import { asideFor } from '#lib/project/aside.ts';
 import DocInfoPanel from '#lib/project/DocInfoPanel.svelte';
@@ -52,8 +53,10 @@ let revision = $state(0);
 /** Whether an in-app page is behind this one (false when the app opened here). */
 let hasHistory = false;
 
-afterNavigate(({ from }) => {
+afterNavigate(({ from, type }) => {
   if (from) hasHistory = true;
+
+  navHistory.track(type);
 });
 
 function back() {
@@ -62,6 +65,34 @@ function back() {
   if (target === 'history') history.back();
   else void goto(target, { replaceState: true });
 }
+/** An open menu, select, popover or dialog takes Escape for itself. */
+const OVERLAY =
+  '[data-popover-content], [data-menu-content], [data-select-content], [data-dialog-content]';
+const typing = (target: EventTarget | null) =>
+  target instanceof HTMLElement &&
+  (target.isContentEditable || ['INPUT', 'TEXTAREA', 'SELECT'].includes(target.tagName));
+
+// On wide screens Escape leaves the open view for the project's overview (phones pop their level).
+$effect(() => {
+  const onKeyDown = (event: KeyboardEvent) => {
+    const id = page.params.project;
+    const inView =
+      id &&
+      page.route.id !== '/(app)/p/[project]' &&
+      page.route.id?.startsWith('/(app)/p/[project]/');
+
+    if (event.key !== 'Escape' || viewport.narrow || !inView || event.defaultPrevented) return;
+
+    if (typing(event.target) || document.querySelector(OVERLAY)) return;
+
+    void goto(`/p/${id}`);
+  };
+
+  window.addEventListener('keydown', onKeyDown);
+
+  return () => window.removeEventListener('keydown', onKeyDown);
+});
+
 const chats = $derived.by(() => {
   void revision;
 

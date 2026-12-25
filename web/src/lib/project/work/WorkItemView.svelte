@@ -1,6 +1,4 @@
 <script lang="ts">
-import { goto } from '$app/navigation';
-import { onMount } from 'svelte';
 import { workItems, workspace } from '../../adapters/index.ts';
 import Icon from '../../components/Icon.svelte';
 import PaneHeader from '../../components/PaneHeader.svelte';
@@ -10,7 +8,6 @@ import { projectMentionables } from '../mentionables.ts';
 import PriorityGlyph from './PriorityGlyph.svelte';
 import StateGlyph from './StateGlyph.svelte';
 import WorkActivityFeed from './WorkActivityFeed.svelte';
-import { workHistory } from './work-history.svelte.ts';
 import { workVersion } from './work-live.svelte.ts';
 import { STATE_LABEL } from './work-tone.ts';
 
@@ -35,13 +32,6 @@ const activity = $derived.by(() => {
 
   return workItems.activity(itemId);
 });
-onMount(() => workHistory.visit(itemId));
-
-const step = (by: -1 | 1) => {
-  const id = workHistory.step(by);
-
-  if (id) void goto(`/p/${projectId}/w/${id}`);
-};
 </script>
 
 {#if item}
@@ -50,21 +40,6 @@ const step = (by: -1 | 1) => {
       <a class="back" href="/p/{projectId}/t/work-items" aria-label="Back to the work items" title="Work items"
         ><Icon name="chevron-left" /></a
       >
-    {/snippet}
-    {#snippet trailing()}
-      <span class="nav">
-        <button type="button" class="step" aria-label="Back" title={workHistory.back} disabled={!workHistory.back} onclick={() => step(-1)}
-          ><Icon name="chevron-left" /></button
-        >
-        <button
-          type="button"
-          class="step"
-          aria-label="Forward"
-          title={workHistory.forward}
-          disabled={!workHistory.forward}
-          onclick={() => step(1)}><Icon name="chevron-right" /></button
-        >
-      </span>
     {/snippet}
   </PaneHeader>
   <div class="body">
@@ -91,11 +66,6 @@ const step = (by: -1 | 1) => {
 {/if}
 
 <style>
-  .nav {
-    display: flex;
-    align-items: center;
-    gap: var(--space-2);
-  }
 
   .back {
     display: grid;
@@ -113,27 +83,7 @@ const step = (by: -1 | 1) => {
     color: var(--fg-bright);
   }
 
-  .step {
-    display: grid;
-    place-items: center;
-    width: 28px;
-    height: 28px;
-    padding: 0;
-    border: 0;
-    background: none;
-    color: var(--fg);
-    cursor: pointer;
-  }
 
-  .step:hover:not(:disabled) {
-    background: var(--bg1);
-    color: var(--fg-bright);
-  }
-
-  .step:disabled {
-    color: var(--grey-dim);
-    cursor: default;
-  }
 
   .body {
     flex: 1;
