@@ -422,13 +422,19 @@ textarea.grow::placeholder {
 }
 
 .mention-ref svg,
-.mention-ref img {
+.mention-ref img,
+.mention-ref canvas {
   display: inline-block;
   width: 1em;
   height: 1em;
   margin-right: 0.25em;
   vertical-align: -0.125em;
   shape-rendering: crispEdges;
+}
+
+.mention-ref canvas {
+  background: color-mix(in srgb, var(--face) 20%, var(--bg-dim));
+  image-rendering: pixelated;
 }
 
 .mention-ref:hover {

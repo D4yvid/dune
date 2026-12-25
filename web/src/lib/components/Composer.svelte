@@ -1,10 +1,10 @@
 <script lang="ts">
 import { tick } from 'svelte';
 import AttachMenu from './AttachMenu.svelte';
-import Avatar from './Avatar.svelte';
 import FileChips from './FileChips.svelte';
 import Icon from './Icon.svelte';
-import { KIND_TITLE, type Mentionable, searchMentionables } from './mentionables.ts';
+import MentionOptions from './MentionOptions.svelte';
+import { type Mentionable, searchMentionables } from './mentionables.ts';
 import {
   caretToEnd,
   insertChip,
@@ -139,32 +139,7 @@ function onkeydown(event: KeyboardEvent) {
     send();
   }}
 >
-  {#if open}
-    <ul class="options" id="{id}-list" role="listbox" aria-label="Mention">
-      {#each options as mention, i (`${mention.kind}:${mention.id}`)}
-        {#if mention.kind !== options[i - 1]?.kind}<li class="group" role="presentation">{KIND_TITLE[mention.kind]}</li>{/if}
-        <!-- The field keeps focus (aria-activedescendant); a click still picks. -->
-        <li
-          id="{id}-{i}"
-          role="option"
-          aria-selected={i === chosen}
-          aria-label={mention.label}
-          onpointerdown={(event) => {
-            event.preventDefault();
-            insert(mention);
-          }}
-        >
-          <span class="lead" aria-hidden="true">
-            {#if mention.kind === 'agent'}<Avatar name={mention.label} src={mention.picture ?? null} size={18} />{:else}<Icon
-                name={mention.icon}
-              />{/if}
-          </span>
-          <span class="label">{mention.label}</span>
-          {#if mention.detail}<span class="detail">{mention.detail}</span>{/if}
-        </li>
-      {/each}
-    </ul>
-  {/if}
+  {#if open}<MentionOptions listId="{id}-list" {options} {chosen} onpick={insert} />{/if}
   <FileChips bind:files />
   <div class="row">
     <AttachMenu onfiles={(picked) => (files = [...files, ...picked])} />
@@ -179,9 +154,9 @@ function onkeydown(event: KeyboardEvent) {
       aria-labelledby="{id}-label"
       aria-controls="{id}-list"
       aria-autocomplete="list"
-      aria-activedescendant={open ? `${id}-${chosen}` : undefined}
+      aria-activedescendant={open ? `${id}-list-${chosen}` : undefined}
       aria-placeholder={placeholder}
-      data-empty={body === ''}
+      data-empty={body.trim() === ''}
       bind:this={field}
       oninput={track}
       onclick={track}
@@ -230,6 +205,16 @@ function onkeydown(event: KeyboardEvent) {
     cursor: text;
   }
 
+  /* The field is the composer's text area: no ring of its own, even on Tab (which picks a mention). */
+  .rich:focus-visible,
+  :global(html[data-focus-ring]) .rich:focus-visible {
+    outline: none;
+  }
+
+  .composer:focus-within {
+    border-color: var(--purple);
+  }
+
   .rich[data-empty='true']::before {
     color: var(--grey-dim);
     content: attr(aria-placeholder);
@@ -240,58 +225,4 @@ function onkeydown(event: KeyboardEvent) {
     cursor: default;
   }
 
-  .options {
-    position: absolute;
-    bottom: 100%;
-    left: 0;
-    z-index: 2;
-    width: min(420px, 100%);
-    max-height: 320px;
-    margin: 0 0 var(--space-2);
-    padding: var(--space-2) 0;
-    overflow-y: auto;
-    border: 1px solid var(--bg3);
-    background: var(--bg-dim);
-    list-style: none;
-  }
-
-  .group {
-    padding: var(--space-3) var(--space-5) var(--space-2);
-    color: var(--grey);
-    text-transform: uppercase;
-  }
-
-  [role='option'] {
-    display: flex;
-    align-items: center;
-    gap: var(--icon-gap);
-    min-height: 32px;
-    padding: 0 var(--space-5);
-    cursor: pointer;
-  }
-
-  [role='option'][aria-selected='true'] {
-    background: var(--bg-purple);
-    color: var(--fg-bright);
-  }
-
-  .lead {
-    display: grid;
-    flex: none;
-    place-items: center;
-    width: 18px;
-    height: 18px;
-  }
-
-  .label {
-    flex: none;
-  }
-
-  .detail {
-    min-width: 0;
-    overflow: hidden;
-    color: var(--grey);
-    text-overflow: ellipsis;
-    white-space: nowrap;
-  }
 </style>

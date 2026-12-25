@@ -1,4 +1,5 @@
 import { iconPaths } from '../icons/paths.ts';
+import { identicon, paintIdenticon } from './identicon.ts';
 import { type Mentionable, tokenOf } from './mentionables.ts';
 
 const face = (m: Mentionable) => {
@@ -8,6 +9,18 @@ const face = (m: Mentionable) => {
     img.alt = '';
 
     return img;
+  }
+
+  if (m.kind === 'agent') {
+    // No picture: the agent's identicon, on a dark shade of its colour, as Avatar draws it.
+    const canvas = document.createElement('canvas');
+    canvas.width = 8;
+    canvas.height = 8;
+    canvas.className = 'mention-face';
+    canvas.style.setProperty('--face', identicon(m.id).color);
+    paintIdenticon(canvas, m.id);
+
+    return canvas;
   }
 
   const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
