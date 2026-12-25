@@ -1,0 +1,93 @@
+<script lang="ts">
+import { clubAgents, clubMessages } from '../../adapters/workspace-seed.ts';
+import { seedMachines } from '../../adapters/workspace-seed-more.ts';
+import AgentHoverCard from '../../components/AgentHoverCard.svelte';
+import ApprovalCard from '../../components/ApprovalCard.svelte';
+import Avatar from '../../components/Avatar.svelte';
+import InboxCard from '../../components/InboxCard.svelte';
+import MachineRow from '../../components/MachineRow.svelte';
+import MemberRow from '../../components/MemberRow.svelte';
+import MessageParts from '../../components/MessageParts.svelte';
+import SeenLine from '../../components/SeenLine.svelte';
+import TeamGroup from '../../components/TeamGroup.svelte';
+import KitSection from '../KitSection.svelte';
+
+let approval = $state<'pending' | 'approved'>('pending');
+const tony = clubAgents.find((a) => a.name === 'Tony') ?? clubAgents[0];
+const devs = clubAgents.filter((a) => a.team_id === 'club-devs');
+const busy = seedMachines.filter((m) => m.used_by.length > 0);
+</script>
+
+<KitSection title="MessageParts">
+  <MessageParts parts={clubMessages[0]?.parts ?? []} agents={clubAgents} />
+  <MessageParts parts={clubMessages[3]?.parts ?? []} agents={clubAgents} />
+  <SeenLine names={clubMessages[0]?.seen_by ?? []} />
+</KitSection>
+
+<KitSection title="ApprovalCard">
+  <ApprovalCard
+    title="plan v2: WA login flow"
+    summary={'4 devs · 4 pentesters · est. 2 days\nCEO ok · CTO ok (Keystore) · Saul ok · improver: 2 notes'}
+    state={approval}
+    onapprove={() => (approval = 'approved')}
+    onopen={() => {}}
+    oncomment={() => {}}
+  />
+</KitSection>
+
+<KitSection title="InboxCard">
+  <div class="stack">
+    <InboxCard
+      kind="plan"
+      title="Plan v2 ready"
+      summary="Pearl wants to start the WA login flow: 4 devs, Keystore for tokens, ~2 days."
+      href="#plan"
+      where="#agents › WA login flow · club-device"
+    />
+    <InboxCard
+      kind="deploy"
+      title="Deploy to prod"
+      summary="Pearl wants to reload nginx on prod with the new rate-limit config."
+      href="#deploy"
+      where="#agents › nginx rate limit · infra"
+    />
+    <InboxCard
+      kind="merge"
+      title="Merge ready"
+      summary="fuzz adb bridge: tests green, pentest 0 findings, improver 1 note."
+      href="#merge"
+      where="#agents › fuzz adb bridge · dune"
+    />
+  </div>
+</KitSection>
+
+<KitSection title="Team and machines">
+  <div class="column">
+    <TeamGroup name="Devs" icon="code" count={devs.length}>
+      {#each devs as agent (agent.name)}<MemberRow {agent} />{/each}
+    </TeamGroup>
+    {#each busy as machine (machine.id)}
+      <MachineRow {machine} users={clubAgents.filter((a) => machine.used_by.includes(a.name))} />
+    {/each}
+  </div>
+</KitSection>
+
+<KitSection title="AgentHoverCard">
+  {#if tony}
+    <AgentHoverCard agent={tony}>
+      <Avatar name={tony.name} src={tony.picture} size={32} status={tony.status} />
+    </AgentHoverCard>
+  {/if}
+</KitSection>
+
+<style>
+  .stack {
+    display: grid;
+    gap: var(--space-4);
+  }
+
+  .column {
+    max-width: var(--right-w);
+    background: var(--bg-dim);
+  }
+</style>

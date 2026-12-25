@@ -7,6 +7,7 @@ import MentionDemo from '#lib/kit/demos/MentionDemo.svelte';
 import LoginDemo from '#lib/kit/demos/LoginDemo.svelte';
 import NavDemo from '#lib/kit/demos/NavDemo.svelte';
 import OnboardingDemo from '#lib/kit/demos/OnboardingDemo.svelte';
+import ProjectDemo from '#lib/kit/demos/ProjectDemo.svelte';
 import ShellDemo from '#lib/kit/demos/ShellDemo.svelte';
 import StatusDemo from '#lib/kit/demos/StatusDemo.svelte';
 import TextSizeDemo from '#lib/kit/demos/TextSizeDemo.svelte';
@@ -52,6 +53,7 @@ import TypeSpecimen from '#lib/kit/TypeSpecimen.svelte';
     <LoginDemo />
     <OnboardingDemo />
     <ShellDemo />
+    <ProjectDemo />
   </main>
 </div>
 

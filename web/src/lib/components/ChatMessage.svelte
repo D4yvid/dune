@@ -1,5 +1,6 @@
 <script lang="ts">
 import type { Snippet } from 'svelte';
+import type { AgentStatus } from '../proto/AgentStatus.ts';
 import Avatar from './Avatar.svelte';
 
 let {
@@ -7,6 +8,8 @@ let {
   avatar,
   time,
   datetime,
+  status,
+  hover,
   children,
 }: {
   name: string;
@@ -14,12 +17,18 @@ let {
   time: string;
   /** Machine-readable time (ISO 8601) behind the shown one. */
   datetime?: string;
+  status?: AgentStatus;
+  /** Wraps the picture, e.g. in an agent hover card; receives the picture. */
+  hover?: Snippet<[Snippet]>;
   children: Snippet;
 } = $props();
 </script>
 
 <article class="message">
-  <span class="pic"><Avatar {name} src={avatar} size={32} /></span>
+  {#snippet picture()}
+    <Avatar {name} src={avatar} size={32} {status} />
+  {/snippet}
+  <span class="pic">{#if hover}{@render hover(picture)}{:else}{@render picture()}{/if}</span>
   <div class="content">
     <header class="head">
       <span class="who">{name}</span>

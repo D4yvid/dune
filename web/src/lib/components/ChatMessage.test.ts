@@ -1,4 +1,5 @@
 import { render, screen } from '@testing-library/svelte';
+import { createRawSnippet } from 'svelte';
 import { expect, test } from 'vitest';
 import ChatMessage from './ChatMessage.svelte';
 import { text } from './test-snippets';
@@ -26,4 +27,23 @@ test('the time carries its machine-readable datetime', () => {
   });
 
   expect(screen.getByText('16:21')).toHaveAttribute('datetime', '2026-12-24T16:21:00.000Z');
+});
+
+test('the picture can be wrapped (hover card) and shows the status square', () => {
+  const wrap = createRawSnippet((picture: () => import('svelte').Snippet) => ({
+    render: () => '<span data-testid="wrap"></span>',
+    setup: () => void picture,
+  }));
+
+  const { container } = render(ChatMessage, {
+    name: 'Tony',
+    avatar: null,
+    time: '16:30',
+    status: 'working',
+    hover: wrap,
+    children: text('Found it.'),
+  });
+
+  expect(screen.getByTestId('wrap')).toBeInTheDocument();
+  expect(container.querySelector('.pic canvas')).toBeNull();
 });
