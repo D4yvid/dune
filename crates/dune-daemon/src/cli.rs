@@ -287,10 +287,14 @@ mod tests {
 
     #[test]
     fn an_empty_projects_root_is_refused() {
-        for launcher in [Some(PathBuf::from("/run/l.sock")), None] {
-            let refused = spawner(launcher, true, Some(PathBuf::new()), Path::new("/d"));
+        for (launcher, unsandboxed) in [(Some(PathBuf::from("/run/l.sock")), false), (None, true)] {
+            let refused = spawner(launcher, unsandboxed, Some(PathBuf::new()), Path::new("/d"));
+            let message = refused
+                .err()
+                .map(|error| error.to_string())
+                .unwrap_or_default();
 
-            assert!(refused.is_err());
+            assert!(message.contains("must not be empty"), "{message}");
         }
     }
 }
