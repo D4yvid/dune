@@ -3,7 +3,7 @@ import type { Snippet } from 'svelte';
 import type { TextSize } from './text-size.ts';
 
 let {
-  size = 'small',
+  size = 'default',
   children,
   trailing,
 }: { size?: TextSize; children: Snippet; trailing?: Snippet } = $props();

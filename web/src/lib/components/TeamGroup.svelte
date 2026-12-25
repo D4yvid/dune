@@ -30,7 +30,7 @@ const id = $props.id();
   .head {
     display: flex;
     align-items: center;
-    gap: var(--space-3);
+    gap: var(--icon-gap);
     width: 100%;
     padding: var(--space-3) var(--space-6);
     border: 0;

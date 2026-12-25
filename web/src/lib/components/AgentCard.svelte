@@ -87,7 +87,7 @@ let {
   .done {
     display: inline-flex;
     align-items: center;
-    gap: var(--space-2);
+    gap: var(--icon-gap);
     color: var(--green);
   }
 

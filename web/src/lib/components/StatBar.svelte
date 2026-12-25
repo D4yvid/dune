@@ -56,7 +56,7 @@ const ICONS: Record<StatTone, IconName> = { cpu: 'cpu', mem: 'memory-stick', dis
     font-size: var(--size);
     display: flex;
     align-items: center;
-    gap: var(--space-3);
+    gap: var(--icon-gap);
     color: var(--grey);
   }
 
@@ -86,6 +86,12 @@ const ICONS: Record<StatTone, IconName> = { cpu: 'cpu', mem: 'memory-stick', dis
     width: 4ch;
   }
 
+  /* The icon sits 4px from its label; the rest keeps 6px. */
+  .track,
+  .pct {
+    margin-left: var(--space-1);
+  }
+
   .track {
     flex: 1;
     height: 4px;
@@ -105,5 +111,6 @@ const ICONS: Record<StatTone, IconName> = { cpu: 'cpu', mem: 'memory-stick', dis
 
   .compact .pct {
     min-width: 0;
+    margin-left: 0;
   }
 </style>

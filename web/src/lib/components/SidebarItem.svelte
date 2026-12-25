@@ -5,7 +5,7 @@ import Icon from './Icon.svelte';
 import type { TextSize } from './text-size.ts';
 
 let {
-  size = 'small',
+  size = 'default',
   icon,
   active = false,
   sub = false,
@@ -33,7 +33,7 @@ const current = $derived(active ? 'page' : undefined);
 
 {#snippet body()}
   {#if sub}<span class="branch" aria-hidden="true"><Icon name="indent-branch" /></span>{/if}
-  {#if icon}<Icon name={icon} />{/if}
+  {#if icon}<Icon name={icon} size={18} snap={false} />{/if}
   <span class="label">{@render children()}</span>
   {#if badge}<span class="badge">{@render badge()}</span>{/if}
 {/snippet}
@@ -51,7 +51,7 @@ const current = $derived(active ? 'page' : undefined);
     font-size: var(--size);
     display: flex;
     align-items: center;
-    gap: var(--space-3);
+    gap: var(--icon-gap);
     width: 100%;
     padding: 3px var(--space-6);
     border: 0;

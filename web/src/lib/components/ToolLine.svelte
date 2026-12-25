@@ -34,7 +34,7 @@ const display = $derived(toolDisplay(name));
     font-size: var(--size);
     display: flex;
     align-items: baseline;
-    gap: var(--space-3);
+    gap: var(--icon-gap);
     margin-top: var(--space-2);
     padding: var(--space-2) var(--space-4);
     border-left: var(--accent-w) solid var(--bg3);

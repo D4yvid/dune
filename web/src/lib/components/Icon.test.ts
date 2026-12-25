@@ -35,3 +35,9 @@ test('draws the icon paths', () => {
 
   expect(container.querySelector('svg path')).not.toBeNull();
 });
+
+test('snap off keeps the exact pixel size', () => {
+  const { container } = render(Icon, { name: 'server', size: 18, snap: false });
+
+  expect(container.querySelector('svg')).toHaveAttribute('width', '18');
+});

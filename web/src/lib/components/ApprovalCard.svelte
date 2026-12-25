@@ -50,7 +50,7 @@ let {
   .title {
     display: flex;
     align-items: center;
-    gap: var(--space-3);
+    gap: var(--icon-gap);
     color: var(--fg-bright);
   }
 
@@ -68,7 +68,7 @@ let {
   .done {
     display: flex;
     align-items: center;
-    gap: var(--space-3);
+    gap: var(--icon-gap);
     color: var(--green);
   }
 </style>

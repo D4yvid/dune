@@ -57,6 +57,6 @@ let { agent, hover }: { agent: Agent; hover?: Snippet<[Snippet]> } = $props();
   .machine {
     display: inline-flex;
     align-items: center;
-    gap: var(--space-2);
+    gap: var(--icon-gap);
   }
 </style>

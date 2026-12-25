@@ -14,8 +14,6 @@ import ToolLine from './ToolLine.svelte';
 type Mount = (size?: TextSize) => { container: HTMLElement };
 
 const DEFAULTS: Record<string, TextSize> = {
-  SectionHeader: 'small',
-  SidebarItem: 'small',
   ToolLine: 'small',
 };
 

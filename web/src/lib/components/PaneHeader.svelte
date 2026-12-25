@@ -24,7 +24,7 @@ let {
     display: flex;
     flex: none;
     align-items: center;
-    gap: var(--space-4);
+    gap: var(--icon-gap);
     height: var(--head-h);
     padding: 0 var(--space-7);
     border-bottom: 1px solid var(--bg3);
@@ -40,7 +40,9 @@ let {
     white-space: nowrap;
   }
 
+  /* The icon sits 4px from the title; the meta keeps 8px. */
   .meta {
+    margin-left: var(--space-2);
     overflow: hidden;
     font-size: var(--text-small);
     white-space: nowrap;

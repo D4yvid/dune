@@ -65,7 +65,7 @@ const ICONS: Record<InboxKind, IconName> = {
   .title {
     display: flex;
     align-items: center;
-    gap: var(--space-3);
+    gap: var(--icon-gap);
     color: var(--fg-bright);
   }
 
@@ -84,7 +84,7 @@ const ICONS: Record<InboxKind, IconName> = {
   .where {
     display: flex;
     align-items: center;
-    gap: var(--space-2);
+    gap: var(--icon-gap);
     color: var(--grey);
     font-size: var(--text-small);
   }

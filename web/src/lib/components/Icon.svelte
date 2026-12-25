@@ -6,17 +6,19 @@ import type { TextSize } from './text-size.ts';
 let {
   name,
   size = 12,
+  snap = true,
   label,
 }: {
   name: IconName;
   /** A text size to sit beside, or a pixel target; snapped to whole device pixels. */
   size?: TextSize | number;
+  /** Off: keep the exact size, for a size chosen by eye that the grid would round away. */
+  snap?: boolean;
   label?: string;
 } = $props();
 
-const px = $derived(
-  snapIconSize(typeof size === 'number' ? size : TEXT_PX[size], devicePixels.ratio),
-);
+const target = $derived(typeof size === 'number' ? size : TEXT_PX[size]);
+const px = $derived(snap ? snapIconSize(target, devicePixels.ratio) : target);
 </script>
 
 <svg
