@@ -1,4 +1,4 @@
-export type Aside = 'people' | 'files' | 'worktrees' | 'view-options' | 'doc-info';
+export type Aside = 'people' | 'files' | 'worktrees' | 'view-options' | 'doc-info' | 'machine';
 
 /** What the right column shows on a project route: it follows the page, or nothing. */
 export function asideFor(
@@ -13,7 +13,11 @@ export function asideFor(
 
   if (routeId !== '/(app)/p/[project]/t/[tool]') return null;
 
-  const byTool: Record<string, Aside> = { source: 'files', worktrees: 'worktrees' };
+  const byTool: Record<string, Aside> = {
+    source: 'files',
+    worktrees: 'worktrees',
+    'state-machines': 'machine',
+  };
 
   return byTool[params.tool ?? ''] ?? null;
 }

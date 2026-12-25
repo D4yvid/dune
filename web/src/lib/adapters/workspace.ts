@@ -8,9 +8,11 @@ import type { Project } from '../proto/Project.ts';
 import type { Team } from '../proto/Team.ts';
 import type { Thread } from '../proto/Thread.ts';
 import type { LocalStore } from './local-store.ts';
+import type { StateMachine } from './state-machines.ts';
 import { clubAgents, clubMessages, clubTeams, clubThreads } from './workspace-seed.ts';
 import { chatMessages, chatThreads } from './workspace-seed-chat.ts';
-import { clubFiles, clubStateMachines, clubWorktrees } from './workspace-seed-code.ts';
+import { clubStateMachines } from './state-machines-seed.ts';
+import { clubFiles, clubWorktrees } from './workspace-seed-code.ts';
 import { docHistory, withSnapshots } from './workspace-seed-history.ts';
 import {
   clubDocs,
@@ -76,15 +78,7 @@ export type DocCommit = {
 };
 /** A file or, with children, a folder of the project's checkout. */
 export type FileNode = { name: string; path: string; children?: FileNode[] };
-/** A state machine found in the code: its states and what moves it between them. */
-export type StateMachine = {
-  id: string;
-  projectId: string;
-  name: string;
-  file: string;
-  states: string[];
-  transitions: { from: string; to: string; on: string }[];
-};
+export type { StateMachine } from './state-machines.ts';
 /** A git worktree and the agent working in it, if any. */
 export type Worktree = {
   id: string;

@@ -27,8 +27,7 @@ const tool = $derived(toolById(toolId));
   <PaneHeader icon="server" title="Machines" meta="every machine dune can use" />
   <div class="body"><MachinesTool machines={workspace.machines()} agents={workspace.agents(projectId)} /></div>
 {:else if toolId === 'state-machines'}
-  <PaneHeader icon="algorithm" title="State machines" meta="found in the code" />
-  <div class="body pad"><StateMachinesTool machines={workspace.stateMachines(projectId)} /></div>
+  <StateMachinesTool machines={workspace.stateMachines(projectId)} />
 {:else if toolId === 'terminal'}
   <h1 class="visually-hidden">Terminal</h1>
   <TerminalTabs {projectId} />
@@ -51,7 +50,4 @@ const tool = $derived(toolById(toolId));
     overflow-y: auto;
   }
 
-  .pad {
-    padding: 0 var(--space-6);
-  }
 </style>

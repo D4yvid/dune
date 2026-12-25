@@ -1,4 +1,4 @@
-import type { FileNode, StateMachine, Worktree } from './workspace.ts';
+import type { FileNode, Worktree } from './workspace.ts';
 
 /** club-device's checkout and the worktrees its agents work in (invented). */
 
@@ -69,34 +69,5 @@ export const clubWorktrees: Worktree[] = [
     path: '/work/.worktrees/club-device/fuzz-adb',
     agent: 'Leo',
     machine: 'build-box',
-  },
-];
-
-export const clubStateMachines: StateMachine[] = [
-  {
-    id: 'wa-link',
-    projectId: 'club-device',
-    name: 'WA link',
-    file: 'app/src/main/java/club/device/login/LinkState.kt',
-    states: ['idle', 'linking', 'linked', 'expired'],
-    transitions: [
-      { from: 'idle', to: 'linking', on: 'scan QR' },
-      { from: 'linking', to: 'linked', on: 'session token' },
-      { from: 'linking', to: 'idle', on: 'timeout' },
-      { from: 'linked', to: 'expired', on: 'token revoked' },
-      { from: 'expired', to: 'linking', on: 'scan QR' },
-    ],
-  },
-  {
-    id: 'adb-bridge',
-    projectId: 'club-device',
-    name: 'adb bridge',
-    file: 'app/src/main/java/club/device/adb/AdbBridge.kt',
-    states: ['offline', 'connecting', 'online'],
-    transitions: [
-      { from: 'offline', to: 'connecting', on: 'device found' },
-      { from: 'connecting', to: 'online', on: 'auth ok' },
-      { from: 'online', to: 'offline', on: 'unplugged' },
-    ],
   },
 ];

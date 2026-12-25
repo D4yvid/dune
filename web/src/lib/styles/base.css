@@ -248,6 +248,27 @@ textarea.grow::placeholder {
   transform: none;
 }
 
+/* A state machine role sets --tone: the start, a state on the way, a good end, a failure. */
+.role-tone {
+  --tone: var(--fg);
+}
+
+.role-tone[data-role="initial"] {
+  --tone: var(--aqua);
+}
+
+.role-tone[data-role="state"] {
+  --tone: var(--yellow);
+}
+
+.role-tone[data-role="done"] {
+  --tone: var(--green);
+}
+
+.role-tone[data-role="failed"] {
+  --tone: var(--red);
+}
+
 /* A highlighted card in a side panel: limits, machines. */
 .side-card {
   margin: var(--space-2) var(--space-6);

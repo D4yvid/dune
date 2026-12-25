@@ -11,6 +11,7 @@ import DocInfoPanel from '#lib/project/DocInfoPanel.svelte';
 import FileTreePanel from '#lib/project/FileTreePanel.svelte';
 import PeoplePanel from '#lib/project/PeoplePanel.svelte';
 import ViewOptionsPanel from '#lib/project/ViewOptionsPanel.svelte';
+import MachinePanel from '#lib/project/MachinePanel.svelte';
 import WorktreesPanel from '#lib/project/WorktreesPanel.svelte';
 import ProjectSidebar from '#lib/project/ProjectSidebar.svelte';
 import ConversationList from '#lib/shell/ConversationList.svelte';
@@ -105,6 +106,8 @@ const rightPanel = $derived.by(() => {
     <FileTreePanel {projectId} activeFile={page.url.searchParams.get('file') ?? undefined} />
   {:else if projectId && rightPanel === 'worktrees'}
     <WorktreesPanel {projectId} />
+  {:else if projectId && rightPanel === 'machine'}
+    <MachinePanel {projectId} />
   {:else if projectId && rightPanel === 'doc-info' && page.params.doc}
     <DocInfoPanel {projectId} docId={page.params.doc} rev={page.url.searchParams.get('rev') ?? undefined} />
   {:else if rightPanel === 'view-options' && page.params.view}

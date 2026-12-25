@@ -1,0 +1,59 @@
+<script lang="ts">
+import { Handle, type NodeProps, Position } from '@xyflow/svelte';
+import { ROLE_LABEL, type StateRole } from './machine-tone.ts';
+
+/** A state in the flow: a square box, its role in the rim and a tag under the name. */
+let { data, selected }: NodeProps & { data: { name: string; role: StateRole; lit: boolean } } =
+  $props();
+</script>
+
+<div class="state role-tone" data-role={data.role} data-lit={data.lit || selected}>
+  <Handle type="target" position={Position.Left} />
+  <span class="name">{data.name}</span>
+  <span class="role">{ROLE_LABEL[data.role]}</span>
+  <Handle type="source" position={Position.Right} />
+</div>
+
+<style>
+  .state {
+    display: grid;
+    justify-items: center;
+    min-width: 132px;
+    padding: var(--space-4) var(--space-6);
+    border: 2px solid var(--tone);
+    background: var(--bg0);
+    color: var(--fg-bright);
+    font-family: var(--font-mono);
+    font-size: var(--text);
+  }
+
+
+
+
+
+  /* An end state draws a second rim inside the first. */
+  .state[data-role='done'],
+  .state[data-role='failed'] {
+    outline: 2px solid var(--tone);
+    outline-offset: -6px;
+  }
+
+  .state[data-lit='true'] {
+    background: var(--bg-purple);
+  }
+
+  .role {
+    color: var(--tone);
+  }
+
+  /* Handles only anchor the edges; nobody drags new ones here. */
+  .state :global(.svelte-flow__handle) {
+    width: 6px;
+    min-width: 0;
+    height: 6px;
+    min-height: 0;
+    border: 0;
+    border-radius: 0;
+    background: var(--tone);
+  }
+</style>
