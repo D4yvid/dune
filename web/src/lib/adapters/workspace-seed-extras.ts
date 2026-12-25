@@ -1,3 +1,4 @@
+import { clubSources, lineOf } from './source-files.ts';
 import type {
   AgentLimit,
   CodeSymbol,
@@ -140,86 +141,73 @@ export const clubSkills: Skill[] = [
   { name: 'release-notes', scope: 'global', description: 'Write notes from merged work' },
 ];
 
-const LM = 'app/src/main/java/club/login/LoginManager.java';
-const TS = 'app/src/main/java/club/login/TokenStore.java';
-const LS = 'app/src/main/java/club/device/login/LinkState.kt';
-const DL = 'app/src/main/java/club/device/DeviceLink.java';
-const AB = 'tools/adb/AdbBridge.kt';
+const D = 'app/src/main/java/club/device';
+const LM = `${D}/login/LoginManager.kt`;
+const TS = `${D}/login/TokenStore.kt`;
+const LS = `${D}/login/LinkState.kt`;
+const PH = `${D}/login/Phones.kt`;
+const DL = `${D}/DeviceLink.kt`;
+const AB = `${D}/adb/AdbBridge.kt`;
+const ADB = `${D}/adb/Adb.kt`;
+const MA = `${D}/MainActivity.kt`;
 
+/** A symbol at the first line of its file that holds `needle`. */
 const sym = (
   name: string,
   kind: SymbolKind,
   file: string,
-  line: number,
+  needle: string,
   signature?: string,
 ): CodeSymbol => ({
   name,
   kind,
   file,
-  line,
+  line: lineOf(clubSources, file, needle),
   ...(signature ? { signature } : {}),
 });
 
 export const clubSymbols: CodeSymbol[] = [
-  sym('LoginManager', 'class', LM, 12),
-  sym('LoginManager.TIMEOUT_MS', 'constant', LM, 14, 'TIMEOUT_MS = 60_000'),
-  sym('LoginManager.store', 'field', LM, 16, 'store: TokenStore'),
-  sym('LoginManager.start', 'method', LM, 40, 'start(phone: String): Boolean'),
-  sym('LoginManager.link', 'method', LM, 88, 'link(code: String): LinkState'),
-  sym('LoginManager.cancel', 'method', LM, 120, 'cancel()'),
-  sym('TokenStore', 'class', TS, 9),
-  sym('TokenStore.token', 'field', TS, 14, 'token: String?'),
-  sym('TokenStore.save', 'method', TS, 31, 'save(token: String)'),
-  sym('TokenStore.load', 'method', TS, 52, 'load(): String?'),
-  sym('LinkState', 'enum', LS, 3),
-  sym('LinkState.IDLE', 'constant', LS, 4),
-  sym('LinkState.LINKING', 'constant', LS, 5),
-  sym('LinkState.LINKED', 'constant', LS, 6),
-  sym('LinkState.EXPIRED', 'constant', LS, 7),
-  sym('Session', 'struct', LS, 12),
-  sym('Session.phone', 'field', LS, 13, 'phone: String'),
-  sym('Session.expiresAt', 'field', LS, 14, 'expiresAt: Long'),
-  sym('Linkable', 'interface', DL, 5),
-  sym('Linkable.pair', 'method', DL, 6, 'pair(device: Device): Boolean'),
-  sym('DeviceLink', 'class', DL, 12),
-  sym('DeviceLink.pair', 'method', DL, 25, 'pair(device: Device): Boolean'),
-  sym('AdbBridge', 'class', AB, 5),
-  sym('AdbBridge.send', 'method', AB, 30, 'send(cmd: String): Result'),
+  sym('LoginManager', 'class', LM, 'class LoginManager'),
+  sym('LoginManager.TIMEOUT_MS', 'constant', LM, 'TIMEOUT_MS =', 'TIMEOUT_MS = 60_000'),
+  sym('LoginManager.store', 'field', LM, 'val store', 'store: TokenStore'),
+  sym('LoginManager.start', 'method', LM, 'fun start', 'start(phone: String): Boolean'),
+  sym('LoginManager.link', 'method', LM, 'fun link', 'link(code: String): LinkState'),
+  sym('LoginManager.cancel', 'method', LM, 'fun cancel', 'cancel()'),
+  sym('TokenStore', 'class', TS, 'class TokenStore'),
+  sym('TokenStore.token', 'field', TS, 'var token', 'token: String?'),
+  sym('TokenStore.save', 'method', TS, 'fun save', 'save(token: String)'),
+  sym('TokenStore.load', 'method', TS, 'fun load', 'load(): String?'),
+  sym('LinkState', 'enum', LS, 'enum class'),
+  sym('LinkState.IDLE', 'constant', LS, 'IDLE'),
+  sym('LinkState.LINKING', 'constant', LS, 'LINKING'),
+  sym('LinkState.LINKED', 'constant', LS, 'LINKED'),
+  sym('LinkState.EXPIRED', 'constant', LS, 'EXPIRED'),
+  sym('Session', 'struct', LS, 'class Session'),
+  sym('Session.phone', 'field', LS, 'val phone', 'phone: String'),
+  sym('Session.expiresAt', 'field', LS, 'val expiresAt', 'expiresAt: Long'),
+  sym('Linkable', 'interface', DL, 'interface Linkable'),
+  sym('Linkable.pair', 'method', DL, 'fun pair', 'pair(device: Device): Boolean'),
+  sym('DeviceLink', 'class', DL, 'class DeviceLink'),
+  sym('DeviceLink.pair', 'method', DL, 'override fun pair', 'pair(device: Device): Boolean'),
+  sym('AdbBridge', 'class', AB, 'class AdbBridge'),
+  sym('AdbBridge.send', 'method', AB, 'fun send', 'send(cmd: String): Result'),
   {
-    ...sym('connectAll', 'function', AB, 80, 'connectAll(hosts: List<String>)'),
+    ...sym('connectAll', 'function', AB, 'fun connectAll', 'connectAll(hosts: List<String>)'),
     namespace: 'club.tools.adb',
   },
   {
-    ...sym(
-      'formatPhone',
-      'function',
-      'app/src/main/java/club/login/Phones.kt',
-      6,
-      'formatPhone(raw: String): String',
-    ),
+    ...sym('formatPhone', 'function', PH, 'fun formatPhone', 'formatPhone(raw: String): String'),
     namespace: 'club.login',
   },
   {
-    ...sym(
-      'MAX_DIGITS',
-      'constant',
-      'app/src/main/java/club/login/Phones.kt',
-      3,
-      'MAX_DIGITS = 15',
-    ),
+    ...sym('MAX_DIGITS', 'constant', PH, 'MAX_DIGITS =', 'MAX_DIGITS = 15'),
     namespace: 'club.login',
   },
-  sym('Adb', 'module', 'tools/adb/Adb.kt', 1),
-  sym('Adb.DEFAULT_PORT', 'constant', 'tools/adb/Adb.kt', 3, 'DEFAULT_PORT = 5037'),
-  sym('Adb.devices', 'function', 'tools/adb/Adb.kt', 8, 'devices(): List<Device>'),
-  sym('MainActivity', 'class', 'app/src/main/java/club/MainActivity.java', 10),
-  sym(
-    'MainActivity.onCreate',
-    'method',
-    'app/src/main/java/club/MainActivity.java',
-    18,
-    'onCreate(state: Bundle?)',
-  ),
+  sym('Adb', 'module', ADB, 'package'),
+  sym('Adb.DEFAULT_PORT', 'constant', ADB, 'DEFAULT_PORT =', 'DEFAULT_PORT = 5037'),
+  sym('Adb.devices', 'function', ADB, 'fun devices', 'devices(): List<Device>'),
+  sym('MainActivity', 'class', MA, 'class MainActivity'),
+  sym('MainActivity.onCreate', 'method', MA, 'fun onCreate', 'onCreate(state: Bundle?)'),
 ];
 
 const HOUR = 3_600_000;

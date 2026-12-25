@@ -9,21 +9,30 @@ const dir = (path: string, children: FileNode[]): FileNode => ({
   children,
 });
 
+const D = 'app/src/main/java/club';
+const kids = (folder: string, names: string[]) => names.map((n) => file(`${folder}/${n}`));
+
 export const clubFiles: FileNode[] = [
   dir('app', [
     dir('app/src', [
       dir('app/src/main', [
-        dir('app/src/main/java/club/device', [
-          dir('app/src/main/java/club/device/login', [
-            file('app/src/main/java/club/device/login/LoginManager.kt'),
-            file('app/src/main/java/club/device/login/TokenStore.kt'),
-            file('app/src/main/java/club/device/login/LinkState.kt'),
-          ]),
-          dir('app/src/main/java/club/device/adb', [
-            file('app/src/main/java/club/device/adb/AdbBridge.kt'),
-            file('app/src/main/java/club/device/adb/Shell.kt'),
-          ]),
-          file('app/src/main/java/club/device/MainActivity.kt'),
+        dir(`${D}/chat`, kids(`${D}/chat`, ['WhatsappMessage.kt'])),
+        dir(`${D}/device`, [
+          dir(
+            `${D}/device/login`,
+            kids(`${D}/device/login`, [
+              'DeviceLogin.kt',
+              'LinkState.kt',
+              'LoginManager.kt',
+              'Phones.kt',
+              'TokenStore.kt',
+            ]),
+          ),
+          dir(
+            `${D}/device/adb`,
+            kids(`${D}/device/adb`, ['Adb.kt', 'AdbBridge.kt', 'BridgeState.kt', 'Shell.kt']),
+          ),
+          ...kids(`${D}/device`, ['DeviceLink.kt', 'MainActivity.kt']),
         ]),
         file('app/src/main/AndroidManifest.xml'),
       ]),
@@ -32,7 +41,6 @@ export const clubFiles: FileNode[] = [
     file('app/build.gradle.kts'),
   ]),
   dir('fuzz', [file('fuzz/harness.c'), file('fuzz/corpora.txt')]),
-  dir('docs', [file('docs/spec-wa-login.md'), file('docs/plan-v2.md')]),
   file('settings.gradle.kts'),
   file('README.md'),
 ];

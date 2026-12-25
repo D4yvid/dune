@@ -6,6 +6,7 @@ import NotFound from '../shell/NotFound.svelte';
 import ProjectGate from './ProjectGate.svelte';
 import MachinesTool from './MachinesTool.svelte';
 import SkillsTool from './SkillsTool.svelte';
+import SourceTool from './source/SourceTool.svelte';
 import SymbolsTool from './SymbolsTool.svelte';
 import StateMachinesTool from './StateMachinesTool.svelte';
 import TerminalTabs from './TerminalTabs.svelte';
@@ -18,7 +19,9 @@ const tool = $derived(toolById(toolId));
 </script>
 
 <ProjectGate {projectId}>
-{#if toolId === 'symbols'}
+{#if toolId === 'source'}
+  <SourceTool {projectId} />
+{:else if toolId === 'symbols'}
   <SymbolsTool {projectId} symbols={workspace.symbols(projectId)} />
 {:else if toolId === 'skills'}
   <PaneHeader icon="wand" title="Skills · {skills.length}" meta="global and project skills" />

@@ -103,7 +103,7 @@ const rightPanel = $derived.by(() => {
   {#if projectId && rightPanel === 'people'}
     <PeoplePanel {projectId} threadId={page.params.thread} />
   {:else if projectId && rightPanel === 'files'}
-    <FileTreePanel {projectId} activeFile={page.url.searchParams.get('file') ?? undefined} />
+    <FileTreePanel {projectId} activeFile={page.url.searchParams.get('file') ?? 'README.md'} />
   {:else if projectId && rightPanel === 'worktrees'}
     <WorktreesPanel {projectId} />
   {:else if projectId && rightPanel === 'machine'}

@@ -50,7 +50,7 @@ const machine = (
 export const clubStateMachines: StateMachine[] = [
   machine(
     'whatsapp-message-status',
-    { file: 'app/src/main/java/club/chat/WhatsappMessage.kt', line: 8 },
+    { file: 'app/src/main/java/club/chat/WhatsappMessage.kt', line: 3 },
     'WhatsappMessage',
     'StatusState',
     'status',
@@ -66,7 +66,7 @@ export const clubStateMachines: StateMachine[] = [
   ),
   machine(
     'wa-link',
-    { file: 'app/src/main/java/club/device/login/LinkState.kt', line: 3 },
+    { file: 'app/src/main/java/club/device/login/DeviceLogin.kt', line: 3 },
     'DeviceLogin',
     'LinkState',
     'link',
@@ -80,7 +80,7 @@ export const clubStateMachines: StateMachine[] = [
   ),
   machine(
     'adb-bridge',
-    { file: 'tools/adb/AdbBridge.kt', line: 12 },
+    { file: 'app/src/main/java/club/device/adb/BridgeState.kt', line: 3 },
     'AdbBridge',
     'BridgeState',
     'state',

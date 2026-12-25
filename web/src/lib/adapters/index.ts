@@ -3,6 +3,7 @@ import { browserStorage, localStore } from './local-store.ts';
 import { type ConversationsAdapter, localConversations } from './conversations.ts';
 import { localProjectSettings, type ProjectSettingsAdapter } from './project-settings.ts';
 import { localSetup, type SetupAdapter } from './setup.ts';
+import { localSourceFiles, type SourceFilesAdapter } from './source-files.ts';
 import { localWorkspace, type WorkspaceAdapter } from './workspace.ts';
 
 /**
@@ -30,3 +31,6 @@ export const conversations: ConversationsAdapter = localConversations(store);
 
 /** Per-project settings: local until the daemon has them. */
 export const projectSettings: ProjectSettingsAdapter = localProjectSettings(store);
+
+/** The project's files: local until the daemon serves the checkout. */
+export const sourceFiles: SourceFilesAdapter = localSourceFiles();
