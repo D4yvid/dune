@@ -86,6 +86,18 @@ export function projectMentionables(projectId: string): Mentionable[] {
         href: `${p}/t/state-machines?m=${encodeURIComponent(m.id)}`,
       }),
     ),
+    ...workspace.stateMachines(projectId).flatMap((m) =>
+      m.states.map(
+        (st): Mentionable => ({
+          kind: 'state',
+          id: `${m.typeName}.${st.name}`,
+          label: `${m.typeName}.${st.name}`,
+          detail: `${m.name} · ${st.description}`,
+          icon: 'circle',
+          href: `${p}/t/state-machines?m=${encodeURIComponent(m.id)}`,
+        }),
+      ),
+    ),
     ...terminalsOf(projectId).tabs.map(
       (t): Mentionable => ({
         kind: 'terminal',

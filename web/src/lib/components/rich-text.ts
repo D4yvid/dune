@@ -1,5 +1,5 @@
 import { mentionChip } from './mention-chip.ts';
-import type { Mentionable } from './mentionables.ts';
+import { linkMentions, type Mentionable } from './mentionables.ts';
 import { findQuery } from './mentions.ts';
 
 /** Keeps a line break at the very end visible; never part of the text. */
@@ -91,4 +91,43 @@ export function caretToEnd(root: HTMLElement): void {
   range.collapse(false);
   selection?.removeAllRanges();
   selection?.addRange(range);
+}
+
+/** Pastes text at the caret, turning each mention in it (`@Tony`, `@work:CLUB-28`) back into a chip. */
+export function insertRich(root: HTMLElement, text: string, mentionables: Mentionable[]): void {
+  const doc = root.ownerDocument;
+  const fragment = doc.createDocumentFragment();
+
+  for (const segment of linkMentions(text, mentionables)) {
+    if ('text' in segment) fragment.append(segment.text);
+    else {
+      const chip = mentionChip(segment.mention, false);
+      chip.setAttribute('contenteditable', 'false');
+      fragment.append(chip);
+    }
+  }
+
+  const last = fragment.lastChild;
+  const selection = doc.getSelection();
+  const inside = selection?.rangeCount && root.contains(selection.getRangeAt(0).startContainer);
+  const range = inside && selection ? selection.getRangeAt(0) : doc.createRange();
+
+  if (!inside) {
+    range.selectNodeContents(root);
+    range.collapse(false);
+  }
+
+  range.deleteContents();
+  range.insertNode(fragment);
+
+  if (last) caretAfter(last);
+}
+
+/** The selected part of the page as text, with chips as their tokens; null when nothing has a token. */
+export function selectionText(selection: Selection | null): string | null {
+  if (!selection || selection.isCollapsed || selection.rangeCount === 0) return null;
+
+  const fragment = selection.getRangeAt(0).cloneContents();
+
+  return fragment.querySelector('[data-token]') ? serialize(fragment) : null;
 }

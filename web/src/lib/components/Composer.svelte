@@ -8,9 +8,11 @@ import { type Mentionable, searchMentionables } from './mentionables.ts';
 import {
   caretToEnd,
   insertChip,
+  insertRich,
   insertText,
   queryAt,
   type RichQuery,
+  selectionText,
   serialize,
 } from './rich-text.ts';
 
@@ -78,6 +80,25 @@ function insert(mention: Mentionable) {
   if (!query || !field) return;
 
   insertChip(query, mention);
+  track();
+}
+
+/** Copies the selection with chips as their tokens, so pasting brings the mentions back. */
+function copy(event: ClipboardEvent): boolean {
+  const text = selectionText(document.getSelection());
+
+  if (text === null || !event.clipboardData) return false;
+
+  event.preventDefault();
+  event.clipboardData.setData('text/plain', text);
+
+  return true;
+}
+
+function paste(text: string) {
+  if (!field) return;
+
+  insertRich(field, text, mentionables);
   track();
 }
 
@@ -164,7 +185,14 @@ function onkeydown(event: KeyboardEvent) {
       {onkeydown}
       onpaste={(event) => {
         event.preventDefault();
-        write(event.clipboardData?.getData('text/plain') ?? '');
+        paste(event.clipboardData?.getData('text/plain') ?? '');
+      }}
+      oncopy={copy}
+      oncut={(event) => {
+        if (copy(event)) {
+          document.getSelection()?.getRangeAt(0).deleteContents();
+          track();
+        }
       }}
     ></div>
     {#if ready}

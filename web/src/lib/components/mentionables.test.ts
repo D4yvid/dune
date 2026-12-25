@@ -47,3 +47,15 @@ test('search matches labels and tokens, prefix matches first, grouped by kind', 
   expect(searchMentionables(all, 'work:')).toEqual([item]);
   expect(searchMentionables(all, '').map((m) => m.kind)).toEqual(['agent', 'work', 'file']);
 });
+
+test('search also finds the letters of the query in order, after prefix and substring matches', () => {
+  const machine: Mentionable = {
+    kind: 'machine',
+    id: 'whatsapp-status',
+    label: 'WhatsappMessage.status',
+    icon: 'algorithm',
+  };
+
+  expect(searchMentionables([machine, file], 'WhaStat')).toEqual([machine]);
+  expect(searchMentionables([machine, file], 'zzq')).toEqual([]);
+});

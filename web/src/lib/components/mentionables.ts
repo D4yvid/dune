@@ -9,6 +9,7 @@ export type MentionKind =
   | 'view'
   | 'symbol'
   | 'machine'
+  | 'state'
   | 'terminal'
   | 'skill'
   | 'channel';
@@ -33,6 +34,7 @@ export const KIND_TITLE: Record<MentionKind, string> = {
   view: 'Views',
   symbol: 'Symbols',
   machine: 'State machines',
+  state: 'States & enum cases',
   terminal: 'Terminals',
   skill: 'Skills',
   channel: 'Channels',
@@ -43,7 +45,20 @@ const KIND_ORDER = Object.keys(KIND_TITLE);
 /** The text a mention is written as: `@Tony` for an agent, `@kind:id` for anything else. */
 export const tokenOf = (m: Mentionable) => (m.kind === 'agent' ? `@${m.id}` : `@${m.kind}:${m.id}`);
 
-/** Mentionables matching what follows the `@`, those starting with it first, grouped by kind. */
+/** Every character of the query appears in the text, in order: `whastate` finds `(wha)tsappmessage.(state)`. */
+const inOrder = (query: string, text: string) => {
+  let at = 0;
+
+  for (const char of query) {
+    at = text.indexOf(char, at) + 1;
+
+    if (at === 0) return false;
+  }
+
+  return true;
+};
+
+/** Mentionables matching what follows the `@`: starts with it, then contains it, then has its letters in order; grouped by kind. */
 export function searchMentionables(all: Mentionable[], query: string, limit = 12): Mentionable[] {
   const q = query.toLowerCase();
   const score = (m: Mentionable) => {
@@ -52,7 +67,9 @@ export function searchMentionables(all: Mentionable[], query: string, limit = 12
 
     if (label.startsWith(q) || token.startsWith(q)) return 0;
 
-    return label.includes(q) || token.includes(q) ? 1 : -1;
+    if (label.includes(q) || token.includes(q)) return 1;
+
+    return inOrder(q, label) || inOrder(q, token) ? 2 : -1;
   };
 
   return all

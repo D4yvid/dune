@@ -12,6 +12,7 @@ let {
   icon,
   href,
   onclick,
+  token,
 }: {
   /** The name shown: an agent, or a channel's title. */
   agent: string;
@@ -22,6 +23,8 @@ let {
   /** Makes the mention a link (a channel). */
   href?: string;
   onclick?: () => void;
+  /** What copying the chip puts in the text (`@Tony`, `@work:CLUB-28`). */
+  token?: string;
 } = $props();
 </script>
 
@@ -34,17 +37,17 @@ let {
 {/snippet}
 
 {#if href}
-  <a class="mention link" {href} title={agent} data-text={size}>
+  <a class="mention link" {href} title={agent} data-text={size} data-token={token}>
     {@render face()}
     <span class="name">{agent}</span>
   </a>
 {:else if onclick}
-  <button type="button" class="mention no-hit" title={agent} data-text={size} {onclick}>
+  <button type="button" class="mention no-hit" title={agent} data-text={size} data-token={token} {onclick}>
     {@render face()}
     <span class="name">{agent}</span>
   </button>
 {:else}
-  <span class="mention" title={agent} data-text={size}>
+  <span class="mention" title={agent} data-text={size} data-token={token}>
     {@render face()}
     <span class="name">{agent}</span>
   </span>

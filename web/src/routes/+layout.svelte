@@ -6,10 +6,19 @@ import '#lib/styles/touch-targets.css';
 import { onMount, type Snippet } from 'svelte';
 import { PwaRoot } from '#lib/pwa/index.ts';
 import { installOverlayScrollbars } from '#lib/shell/overlay-scrollbars.ts';
+import { installTokenCopy } from '#lib/shell/token-copy.ts';
 
 let { children }: { children: Snippet } = $props();
 
-onMount(() => installOverlayScrollbars());
+onMount(() => {
+  const stopScrollbars = installOverlayScrollbars();
+  const stopCopy = installTokenCopy();
+
+  return () => {
+    stopScrollbars?.();
+    stopCopy();
+  };
+});
 </script>
 
 <PwaRoot>

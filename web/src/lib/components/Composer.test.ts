@@ -172,3 +172,17 @@ test('a chosen mention shows as a chip in the field and goes out as its token', 
   await userEvent.keyboard('{Enter}');
   expect(onsend).toHaveBeenCalledWith('look at @file:app/Outbox.kt', []);
 });
+
+test('pasting text with mention tokens brings the chips back', async () => {
+  const { field, onsend } = setup();
+
+  await userEvent.click(field);
+  await userEvent.paste('ping @Tony about @work:CLUB-28');
+  expect([...field.querySelectorAll('.mention-ref')].map((c) => c.textContent)).toEqual([
+    'Tony',
+    'CLUB-28',
+  ]);
+
+  await userEvent.keyboard('{Enter}');
+  expect(onsend).toHaveBeenCalledWith('ping @Tony about @work:CLUB-28', []);
+});

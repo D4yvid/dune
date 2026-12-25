@@ -4,7 +4,7 @@ import type { Agent } from '../proto/Agent.ts';
 import type { MessagePart } from '../proto/MessagePart.ts';
 import { type ChannelLink, linkChannels } from './channel-links.ts';
 import Mention from './Mention.svelte';
-import { linkMentions, type Mentionable } from './mentionables.ts';
+import { linkMentions, type Mentionable, tokenOf } from './mentionables.ts';
 import ToolLine from './ToolLine.svelte';
 
 type Approval = Extract<MessagePart, { kind: 'approval' }>;
@@ -35,9 +35,11 @@ const picture = (name: string) => agents.find((a) => a.name === name)?.picture ?
               agent={segment.channel.title}
               icon="hash"
               href={segment.channel.href}
-            />{:else}{#each linkMentions(segment.text, mentionables) as piece, k (k)}{#if 'mention' in piece}<Mention agent={piece.mention.label} src={piece.mention.picture ?? null} icon={piece.mention.kind === 'agent' ? undefined : piece.mention.icon} href={piece.mention.href} />{:else}<span class="t">{piece.text}</span>{/if}{/each}{/if}{/each}{:else if part.kind === 'mention'}<Mention
+              token="#{segment.channel.title}"
+            />{:else}{#each linkMentions(segment.text, mentionables) as piece, k (k)}{#if 'mention' in piece}<Mention agent={piece.mention.label} src={piece.mention.picture ?? null} icon={piece.mention.kind === 'agent' ? undefined : piece.mention.icon} href={piece.mention.href} token={tokenOf(piece.mention)} />{:else}<span class="t">{piece.text}</span>{/if}{/each}{/if}{/each}{:else if part.kind === 'mention'}<Mention
           agent={part.agent}
           src={picture(part.agent)}
+          token="@{part.agent}"
         />{:else if part.kind === 'team_mention'}<span class="team">{part.team}</span>{/if}
     {/each}
   </p>
