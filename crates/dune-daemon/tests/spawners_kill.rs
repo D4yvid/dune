@@ -70,7 +70,7 @@ async fn the_launcher_spawner_closes_a_session_with_a_removing_kill() {
 }
 
 #[tokio::test]
-async fn the_direct_spawner_closes_a_session_and_removes_its_folders() {
+async fn the_direct_spawner_closes_a_session_and_removes_its_session_dir() {
     let root = tempfile::tempdir().unwrap();
     let state = tempfile::tempdir().unwrap();
     let spawner = direct(root.path(), state.path());
@@ -89,5 +89,5 @@ async fn the_direct_spawner_closes_a_session_and_removes_its_folders() {
 
     assert!(UnixStream::connect(&handle.socket).is_err());
     assert!(!session_dir.exists());
-    assert!(!scratch.exists());
+    assert!(scratch.exists());
 }

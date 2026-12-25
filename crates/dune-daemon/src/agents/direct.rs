@@ -273,11 +273,8 @@ impl Spawner for DirectSpawner {
         Box::pin(async move {
             self.kill(session).await?;
 
-            for dir in ["sessions", "scratch"] {
-                remove_dir(&self.state_dir.join(dir).join(session)).await?;
-            }
-
-            Ok(())
+            // The scratch dir stays: a closed session can be reopened and resumed.
+            remove_dir(&self.state_dir.join("sessions").join(session)).await
         })
     }
 

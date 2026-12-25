@@ -176,7 +176,7 @@ async fn poll(client: &mut support::WsClient, check: impl Fn(&[Session]) -> bool
 }
 
 #[tokio::test]
-async fn a_closed_session_leaves_no_folders_behind() {
+async fn a_closed_session_keeps_only_its_scratch_folder() {
     let mut env = env().await;
     let id = start(&mut env.client, None).await.id;
     let session_dir = env.state.path().join("sessions").join(&id);
@@ -186,7 +186,7 @@ async fn a_closed_session_leaves_no_folders_behind() {
     close(&mut env.client, &id).await;
 
     assert!(!session_dir.exists());
-    assert!(!env.state.path().join("scratch").join(&id).exists());
+    assert!(env.state.path().join("scratch").join(&id).exists());
 }
 
 /// The prompt `stale` queued behind a turn whose agent dies; the task is then evicted.

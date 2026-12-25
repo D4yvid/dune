@@ -114,8 +114,8 @@ pub async fn dispatch(request: Request, ctx: Arc<Context>) -> Reply {
     }
 }
 
-/// Stops the holder of `session`; with `remove`, its session and scratch dirs go too (unless a
-/// spawn for it is in flight, which keeps them).
+/// Stops the holder of `session`; with `remove`, its session dir goes too (unless a spawn for it
+/// is in flight, which keeps it). Its scratch dir stays: a closed session can be reopened.
 async fn kill(ctx: Arc<Context>, session: String, remove: bool) -> Reply {
     if let Err(error) = crate::policy::check_session_id(&session) {
         return Reply::bad_request(error.0);
@@ -134,7 +134,7 @@ async fn kill(ctx: Arc<Context>, session: String, remove: bool) -> Reply {
     Reply::Killed { found }
 }
 
-/// Removes a closed session's dir (`hold.log` included) and its scratch dir.
+/// Removes a closed session's dir (`hold.log` included).
 fn remove_dirs(ctx: &Context, session: &str) -> io::Result<()> {
     let Ok(_claim) = ctx.pending.claim(session) else {
         return Err(io::Error::other(
@@ -142,10 +142,11 @@ fn remove_dirs(ctx: &Context, session: &str) -> io::Result<()> {
         ));
     };
 
-    let home = &ctx.agent_home;
-
-    remove_tree(home, &[".local", "state", "dune", "sessions"], session)?;
-    remove_tree(home, &["scratch"], session)
+    remove_tree(
+        &ctx.agent_home,
+        &[".local", "state", "dune", "sessions"],
+        session,
+    )
 }
 
 async fn import(ctx: Arc<Context>, path: &Path) -> Reply {

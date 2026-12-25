@@ -240,7 +240,7 @@ impl Actor {
         }
     }
 
-    /// Ends the session: its connection goes, its holder is stopped and its folders removed
+    /// Ends the session: its connection goes, its holder is stopped and its session dir removed
     /// through the spawner (whether or not an agent was attached: one may still run), it is
     /// saved and closed, and the close (and a start it cancelled) are answered with the closed
     /// session.

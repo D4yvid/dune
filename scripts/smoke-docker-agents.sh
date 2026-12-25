@@ -185,10 +185,29 @@ check_engine_install() {
   close_session "$started" "$agent"
 }
 
+# A session without a project works in a scratch folder, which survives its
+# close (the session can be reopened and resumed).
+check_scratch_close() {
+  local out id scratch
+
+  echo "==> closing a session without a project keeps its scratch folder"
+  out=$(printf '%s\n' "{\"kind\":\"session.start\",\"profile_id\":\"$profile_id\",\"project_id\":null,\"title\":null,\"prompt\":\"hi\"}" \
+    | agent_client)
+  id=$(reply_field "$out" session session.id)
+  [ -n "$id" ] || { echo "smoke failed: no projectless session: $out" >&2; exit 1; }
+  wait_transcript "$id" "$echoed" "the projectless session did not answer"
+  close_session "$id" "$(pid_of "/usr/local/bin/dune acp fake")"
+  scratch=/home/dune-agent/scratch/$id
+  in_dune dune test -d "$scratch" \
+    || { echo "smoke failed: the scratch folder went with the closed session" >&2; exit 1; }
+  echo "the scratch folder of $id survives its close"
+}
+
 check_agents() {
   check_agent_session
   check_agent_restart
   echo "==> session.close ends the session and its processes"
   close_session "$session_id" "$(pid_of "/usr/local/bin/dune acp fake")"
+  check_scratch_close
   check_engine_install
 }

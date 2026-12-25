@@ -215,7 +215,7 @@ async fn killing_a_holder_checks_the_session_id_and_reports_whether_one_ran() {
 }
 
 #[tokio::test]
-async fn closing_a_session_removes_its_session_and_scratch_dirs_without_following_links() {
+async fn closing_a_session_removes_its_session_dir_without_following_links_and_keeps_scratch() {
     let fixture = start(rustix::process::geteuid().as_raw());
     let home = fixture.root.parent().unwrap().join("home");
     let session = home.join(".local/state/dune/sessions/s_0123456789abcdef");
@@ -229,6 +229,8 @@ async fn closing_a_session_removes_its_session_and_scratch_dirs_without_followin
     std::fs::write(&outside, "keep").unwrap();
     std::os::unix::fs::symlink(&outside, scratch.join("link")).unwrap();
     std::os::unix::fs::symlink(fixture.root.join("alpha"), scratch.join("dirlink")).unwrap();
+    std::os::unix::fs::symlink(fixture.root.join("alpha"), session.join("dirlink")).unwrap();
+    std::os::unix::fs::symlink(&outside, session.join("link")).unwrap();
 
     let close = Request::KillHolder {
         session: "s_0123456789abcdef".to_owned(),
@@ -238,7 +240,10 @@ async fn closing_a_session_removes_its_session_and_scratch_dirs_without_followin
 
     assert_eq!(reply, Reply::Killed { found: false });
     assert!(!session.exists());
-    assert!(!scratch.exists());
-    assert!(home.join("scratch").exists());
+    // A closed session can be reopened and resumed: its scratch work stays.
+    assert_eq!(
+        std::fs::read_to_string(scratch.join("deep/er/file")).unwrap(),
+        "x"
+    );
     assert_eq!(std::fs::read_to_string(&outside).unwrap(), "keep");
 }

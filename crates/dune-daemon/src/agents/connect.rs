@@ -101,8 +101,8 @@ pub(super) async fn stop_holder(spawner: &dyn Spawner, session: &str) {
     bounded(session, "stop", spawner.kill_holder(session)).await;
 }
 
-/// Stops the holder of the closed `session` and removes its folders through the spawner, for at
-/// most [`KILL_LIMIT`].
+/// Stops the holder of the closed `session` and removes its session dir through the spawner,
+/// for at most [`KILL_LIMIT`].
 pub(super) async fn close_session(spawner: &dyn Spawner, session: &str) {
     bounded(session, "close", spawner.close_session(session)).await;
 }

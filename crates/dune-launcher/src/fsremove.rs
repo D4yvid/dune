@@ -1,4 +1,4 @@
-//! Removing a closed session's folders from the agent user's home, as root. The agent owns them
+//! Removing a closed session's folder from the agent user's home, as root. The agent owns it
 //! and may have planted symlinks there, so every step goes through directory file descriptors
 //! and never follows a link: a symlink is removed itself, never what it points to.
 

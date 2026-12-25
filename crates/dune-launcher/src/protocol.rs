@@ -30,7 +30,7 @@ pub enum Request {
     },
     /// Stop the holder of `session` (its whole process group), for a holder that no longer
     /// answers its socket. With `remove` (a closed session), its session dir (`hold.log`
-    /// included) and its scratch dir go too.
+    /// included) goes too; its scratch dir stays, since a closed session can be reopened.
     KillHolder {
         session: String,
         #[serde(default)]

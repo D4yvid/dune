@@ -303,6 +303,12 @@ The session folder (`/home/dune-agent/.local/state/dune/sessions/<id>`,
 (mode 660) and `hold.log` (`dune-agent:dune`, mode 640, so `dune` can read it
 for diagnostics).
 
+Closing a session stops its holder and removes its session folder, `hold.log`
+included. The scratch folder of a session without a project
+(`/home/dune-agent/scratch/<id>`) survives the close, because a closed session
+can be reopened and resumed. Scratch folders pile up until dune can delete
+sessions; remove the ones of sessions you no longer need by hand.
+
 Its environment is only `PATH`, `HOME`, `USER`, `LANG`, `TERM`, `PWD` (set by
 bwrap), the engine account variable (`CLAUDE_CONFIG_DIR` for Claude,
 `CODEX_HOME` for Codex, none for other ACP engines) and the holder limits
