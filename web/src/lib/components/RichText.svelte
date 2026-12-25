@@ -1,6 +1,7 @@
 <script lang="ts">
 import '../styles/markdown.css';
 import { renderMarkdown } from './markdown.ts';
+import { paintFaces } from './mention-chip.ts';
 import { linkMentionsHtml } from './mention-html.ts';
 import type { ChannelLink } from './channel-links.ts';
 import type { Mentionable } from './mentionables.ts';
@@ -27,7 +28,15 @@ const html = $derived(linkMentionsHtml(renderMarkdown(text, { breaks }), mention
 </script>
 
 <!-- Sanitized by renderMarkdown (DOMPurify); the chips are built from known mentions only. -->
-<div class="markdown rich-text">{@html html}</div>
+<div
+  class="markdown rich-text"
+  {@attach (node) => {
+    // Read so the faces are drawn again each time the text changes.
+    if (html) paintFaces(node);
+  }}
+>
+  {@html html}
+</div>
 
 <style>
   .rich-text {

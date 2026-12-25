@@ -18,6 +18,7 @@ const face = (m: Mentionable) => {
     canvas.height = 8;
     canvas.className = 'mention-face';
     canvas.style.setProperty('--face', identicon(m.id).color);
+    canvas.dataset.face = m.id;
     paintIdenticon(canvas, m.id);
 
     return canvas;
@@ -46,4 +47,10 @@ export function mentionChip(m: Mentionable, link = true): HTMLElement {
   el.append(face(m), name);
 
   return el;
+}
+
+/** Chips that went through HTML text lose their drawn faces; this draws them again. */
+export function paintFaces(root: ParentNode): void {
+  for (const canvas of root.querySelectorAll<HTMLCanvasElement>('canvas[data-face]'))
+    paintIdenticon(canvas, canvas.dataset.face ?? '');
 }

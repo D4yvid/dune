@@ -26,3 +26,13 @@ test('renders markdown and turns mentions into linked chips, but not inside code
   expect(container.querySelector('code')).toHaveTextContent('CLUB-30');
   expect(container.querySelectorAll('.mention-ref')).toHaveLength(1);
 });
+
+test('an agent without a picture keeps its drawn face in the text', () => {
+  const tony: Mentionable = { kind: 'agent', id: 'Tony', label: 'Tony', icon: 'robot' };
+  const { container } = render(RichText, {
+    text: 'ask {!@agent(name: "Tony")!}',
+    mentionables: [tony],
+  });
+
+  expect(container.querySelector('canvas[data-face="Tony"]')).not.toBeNull();
+});
