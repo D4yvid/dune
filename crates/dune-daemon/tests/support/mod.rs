@@ -42,6 +42,8 @@ pub struct Setup {
     pub fixtures: bool,
     pub with_owner: bool,
     pub limits: Limits,
+    /// How often the fixtures script publishes a live event.
+    pub fixtures_tick: Duration,
 }
 
 impl Default for Setup {
@@ -50,6 +52,7 @@ impl Default for Setup {
             fixtures: false,
             with_owner: true,
             limits: Limits::default(),
+            fixtures_tick: Duration::from_millis(50),
         }
     }
 }
@@ -96,7 +99,9 @@ pub async fn start_with(setup: Setup) -> TestServer {
 
     drop(store);
 
-    let config = test_config(data_dir, setup.fixtures, setup.limits);
+    let mut config = test_config(data_dir, setup.fixtures, setup.limits);
+
+    config.fixtures_tick = setup.fixtures_tick;
     let (stop, stopped) = oneshot::channel::<()>();
     let bound = server::start(config, async {
         let _ = stopped.await;

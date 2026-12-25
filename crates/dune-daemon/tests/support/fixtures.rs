@@ -2,7 +2,9 @@
 
 use dune_proto::{Command, Reply};
 
-use super::{TestServer, WsClient, start};
+use std::time::Duration;
+
+use super::{Setup, TestServer, WsClient, start, start_with};
 
 pub async fn connected() -> (TestServer, WsClient) {
     let (server, ws, _) = connected_with_run().await;
@@ -36,4 +38,22 @@ pub async fn wa_thread_id(ws: &mut WsClient) -> String {
         .find(|t| t.title == "WA login flow")
         .expect("WA login flow thread")
         .id
+}
+
+/// A fixtures server whose script publishes every `tick`, logged in and
+/// connected.
+pub async fn connected_with_tick(tick: Duration) -> (TestServer, WsClient) {
+    let server = start_with(Setup {
+        fixtures: true,
+        fixtures_tick: tick,
+        ..Setup::default()
+    })
+    .await;
+
+    let token = server.login("fixtures").await;
+    let mut ws = server.ws(&token).await;
+
+    ws.hello(None).await;
+
+    (server, ws)
 }
