@@ -1,5 +1,6 @@
 import { type AuthAdapter, deviceName, liveAuth, localAuth } from './auth.ts';
 import { browserStorage, localStore } from './local-store.ts';
+import { localProjects, type ProjectsAdapter } from './projects.ts';
 import { localSetup, type SetupAdapter } from './setup.ts';
 
 /**
@@ -18,3 +19,6 @@ export const auth: AuthAdapter =
 
 /** Onboarding choices and installs; local until the daemon has `engine.*` and `tool.*`. */
 export const setup: SetupAdapter = localSetup(store);
+
+/** The projects in the rail: local in both modes until the daemon has a project API. */
+export const projects: ProjectsAdapter = localProjects(store);
