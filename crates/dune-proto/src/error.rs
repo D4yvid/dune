@@ -8,9 +8,15 @@ pub enum ErrorCode {
     BadRequest,
     UnknownCommand,
     Unauthorized,
+    /// Authenticated or not, the request is not allowed (for example a
+    /// WebSocket from an origin that is not listed).
+    Forbidden,
     NotAvailable,
     UnsupportedProtocol,
     RateLimited,
+    /// The server is at capacity (for example its session cap); try again
+    /// later.
+    Unavailable,
     Internal,
     #[serde(other)]
     #[ts(skip)]
