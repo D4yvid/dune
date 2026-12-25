@@ -9,7 +9,8 @@ services:
       # Loopback only by default: a reverse proxy or Tailscale Serve on this
       # host reaches it, nothing else does. Set DUNE_BIND=0.0.0.0 to reach it
       # from the LAN without a proxy (docs/install/docker.md).
-      - "${DUNE_BIND:-127.0.0.1}:7420:7420"
+      # DUNE_PORT changes the host port (the container always listens on 7420).
+      - "${DUNE_BIND:-127.0.0.1}:${DUNE_PORT:-7420}:7420"
     networks:
       - dune
     restart: unless-stopped
@@ -20,6 +21,13 @@ services:
       # Owner password. Recommended: a Docker secret via the _FILE variable;
       # a plain value shows up in `docker inspect`. Alternative:
       # `docker compose exec -u dune dune dune owner set-password --stdin`.
+      # Agents run as DUNE_UID and could read a secret file you own; make it
+      # root's: `sudo chown root: dune-password.txt && sudo chmod 600
+      # dune-password.txt` (the container refuses one agents could read).
+      # To drop the secret after the first start (the hash stays in the
+      # database): remove the secrets entries and DUNE_SERVER_PASSWORD_FILE,
+      # run `docker compose up -d`, and only then delete the file. The
+      # entrypoint copies it to an in-memory file only the dune user can read.
       # DUNE_SERVER_PASSWORD_FILE: /run/secrets/dune_password
       # DUNE_SERVER_PASSWORD: change-me
       # Other settings (flags win over these):
