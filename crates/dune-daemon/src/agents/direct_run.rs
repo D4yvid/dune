@@ -2,11 +2,11 @@
 //! holder, each in its own process group.
 
 use std::ffi::{OsStr, OsString};
-use std::fs::OpenOptions;
-use std::os::unix::net::UnixStream;
 use std::path::Path;
 use std::process::Stdio;
 use std::time::{Duration, Instant};
+
+pub use dune_launcher::projects::read_capped;
 
 use super::{HolderHandle, SpawnError};
 
@@ -15,6 +15,8 @@ const LOG: &str = "hold.log";
 const READY_LIMIT: Duration = Duration::from_secs(10);
 const POLL: Duration = Duration::from_millis(50);
 const TAIL_LINES: usize = 20;
+/// How much of a command's stderr is kept in memory.
+const CAPTURE_BYTES: usize = 64 << 10;
 
 /// How much of a failed command's output is shown.
 const TAIL_BYTES: usize = 2048;
@@ -30,7 +32,8 @@ pub fn lent_env() -> Vec<(OsString, OsString)> {
 }
 
 /// `argv` under umask 022 (so the folder it makes is readable), without a git password prompt,
-/// killing its whole process group after `limit`. A failure carries the tail of the output.
+/// killing its whole process group after `limit`. Its stdout is discarded; a failure carries the
+/// tail of its stderr, of which at most [`CAPTURE_BYTES`] are ever kept.
 pub async fn run(argv: &[&OsStr], limit: Duration) -> Result<(), RunFailure> {
     let mut command = tokio::process::Command::new("sh");
 
@@ -42,24 +45,25 @@ pub async fn run(argv: &[&OsStr], limit: Duration) -> Result<(), RunFailure> {
         .env("GIT_TERMINAL_PROMPT", "0")
         .current_dir("/")
         .stdin(Stdio::null())
-        .stdout(Stdio::piped())
+        .stdout(Stdio::null())
         .stderr(Stdio::piped())
         .process_group(0)
         .kill_on_drop(true);
 
-    let child = command
+    let mut child = command
         .spawn()
         .map_err(|error| RunFailure::Other(format!("cannot run sh: {error}")))?;
 
     let pid = child.id();
+    let stderr = tokio::spawn(read_capped(child.stderr.take(), CAPTURE_BYTES));
 
-    match tokio::time::timeout(limit, child.wait_with_output()).await {
-        Ok(Ok(output)) if output.status.success() => Ok(()),
-        Ok(Ok(output)) => Err(RunFailure::Other(format!(
-            "{}: {}",
-            output.status,
-            tail(&output.stderr)
-        ))),
+    match tokio::time::timeout(limit, child.wait()).await {
+        Ok(Ok(status)) if status.success() => Ok(()),
+        Ok(Ok(status)) => {
+            let kept = stderr.await.unwrap_or_default();
+
+            Err(RunFailure::Other(format!("{status}: {}", tail(&kept))))
+        }
         Ok(Err(error)) => Err(RunFailure::Other(error.to_string())),
         Err(_) => {
             if let Some(pid) = pid {
@@ -98,13 +102,30 @@ fn tail(bytes: &[u8]) -> String {
 }
 
 /// The last `lines` lines of a file, empty when it cannot be read.
-pub fn log_tail(path: &Path, lines: usize) -> String {
-    let text = std::fs::read_to_string(path).unwrap_or_default();
+async fn log_tail(path: &Path, lines: usize) -> String {
+    let text = tokio::fs::read_to_string(path).await.unwrap_or_default();
     let all: Vec<&str> = text.lines().collect();
 
     all.get(all.len().saturating_sub(lines)..)
         .unwrap_or_default()
         .join("\n")
+}
+
+/// Kills a holder's process group when dropped while armed.
+struct GroupGuard(Option<u32>);
+
+impl GroupGuard {
+    fn disarm(&mut self) {
+        self.0 = None;
+    }
+}
+
+impl Drop for GroupGuard {
+    fn drop(&mut self) {
+        if let Some(pid) = self.0 {
+            let _ = dune_acp::process::kill_group(pid);
+        }
+    }
 }
 
 /// Forks the holder in its own process group and waits until its socket accepts.
@@ -116,11 +137,14 @@ pub async fn start_holder(
     let internal =
         |what: &str, error: std::io::Error| SpawnError::Internal(format!("{what}: {error}"));
     let log_path = session_dir.join(LOG);
-    let log = OpenOptions::new()
+    let log = tokio::fs::OpenOptions::new()
         .create(true)
         .append(true)
         .open(&log_path)
-        .map_err(|error| internal("cannot open the holder log", error))?;
+        .await
+        .map_err(|error| internal("cannot open the holder log", error))?
+        .into_std()
+        .await;
 
     let (program, args) = argv
         .split_first()
@@ -140,18 +164,24 @@ pub async fn start_holder(
         .spawn()
         .map_err(|error| internal("cannot start the holder", error))?;
 
+    // Until the holder is handed to its reaper, a dropped request must not leave it running.
+    let mut guard = GroupGuard(child.id());
     let socket = session_dir.join(SOCKET);
     let deadline = Instant::now() + READY_LIMIT;
 
     loop {
         if let Ok(Some(status)) = child.try_wait() {
+            guard.disarm();
+
             return Err(SpawnError::Internal(format!(
                 "the holder exited ({status}) before listening: {}",
-                log_tail(&log_path, TAIL_LINES)
+                log_tail(&log_path, TAIL_LINES).await
             )));
         }
 
-        if UnixStream::connect(&socket).is_ok() {
+        if tokio::net::UnixStream::connect(&socket).await.is_ok() {
+            guard.disarm();
+
             // Reap the holder when it ends; it outlives this call.
             tokio::spawn(async move {
                 let _ = child.wait().await;
@@ -161,17 +191,29 @@ pub async fn start_holder(
         }
 
         if Instant::now() >= deadline {
-            if let Some(pid) = child.id() {
-                let _ = dune_acp::process::kill_group(pid);
-            }
-
             return Err(SpawnError::Internal(format!(
                 "the holder did not listen within {} s: {}",
                 READY_LIMIT.as_secs(),
-                log_tail(&log_path, TAIL_LINES)
+                log_tail(&log_path, TAIL_LINES).await
             )));
         }
 
         tokio::time::sleep(POLL).await;
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[tokio::test]
+    async fn a_capped_reader_keeps_only_the_last_bytes() {
+        let data: Vec<u8> = (0..200_000u32)
+            .map(|n| u8::try_from(n % 251).unwrap())
+            .collect();
+        let kept = read_capped(Some(&data[..]), 1000).await;
+
+        assert_eq!(kept.len(), 1000);
+        assert_eq!(kept, data[data.len() - 1000..]);
     }
 }

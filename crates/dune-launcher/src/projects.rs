@@ -229,8 +229,15 @@ fn kill_group(pid: Option<u32>) {
 
 /// The last lines of a stream, keeping at most [`STDERR_BYTES`] of it in memory.
 async fn read_tail(stream: Option<impl AsyncRead + Unpin>) -> String {
+    let kept = read_capped(stream, STDERR_BYTES).await;
+
+    crate::fsdirs::last_lines(&String::from_utf8_lossy(&kept), STDERR_LINES)
+}
+
+/// The last `cap` bytes of a stream, never holding more than `cap` of it in memory.
+pub async fn read_capped(stream: Option<impl AsyncRead + Unpin>, cap: usize) -> Vec<u8> {
     let Some(mut stream) = stream else {
-        return String::new();
+        return Vec::new();
     };
 
     let mut kept: Vec<u8> = Vec::new();
@@ -243,10 +250,10 @@ async fn read_tail(stream: Option<impl AsyncRead + Unpin>) -> String {
 
         kept.extend_from_slice(chunk);
 
-        if kept.len() > STDERR_BYTES {
-            kept.drain(..kept.len() - STDERR_BYTES);
+        if kept.len() > cap {
+            kept.drain(..kept.len() - cap);
         }
     }
 
-    crate::fsdirs::last_lines(&String::from_utf8_lossy(&kept), STDERR_LINES)
+    kept
 }

@@ -95,4 +95,8 @@ impl Spawner for LauncherSpawner {
 
         Box::pin(self.project(request, SPAWN_LIMIT))
     }
+
+    fn projects_root(&self) -> Option<&Path> {
+        None
+    }
 }

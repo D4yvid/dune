@@ -3,78 +3,9 @@
 
 mod support;
 
-use std::path::Path;
-use std::sync::Arc;
-
-use dune_daemon::agents::DirectSpawner;
-use dune_proto::{Command, ErrorCode, Event, Reply};
-use support::{Setup, TestServer, WsClient, start_with};
-
-struct Env {
-    server: TestServer,
-    client: WsClient,
-    root: tempfile::TempDir,
-    _state: tempfile::TempDir,
-}
-
-async fn with_spawner() -> Env {
-    let root = tempfile::tempdir().unwrap();
-    let state = tempfile::tempdir().unwrap();
-    let spawner = DirectSpawner::new(
-        root.path().to_owned(),
-        state.path().to_owned(),
-        env!("CARGO_BIN_EXE_dune").into(),
-    );
-
-    connect(
-        Setup {
-            spawner: Some(Arc::new(spawner)),
-            ..Setup::default()
-        },
-        root,
-        state,
-    )
-    .await
-}
-
-async fn connect(setup: Setup, root: tempfile::TempDir, state: tempfile::TempDir) -> Env {
-    let server = start_with(setup).await;
-    let token = server.login("laptop").await;
-    let mut client = server.ws(&token).await;
-
-    client.hello(None).await;
-
-    Env {
-        server,
-        client,
-        root,
-        _state: state,
-    }
-}
-
-/// The `(code, message)` an error event carries.
-async fn failure(client: &mut WsClient, command: Command) -> (ErrorCode, String) {
-    client.send_command("c1", command).await;
-
-    match client.next_envelope().await.event {
-        Event::Error(error) => (error.code, error.message),
-        other => panic!("expected an error, got {other:?}"),
-    }
-}
-
-fn create(name: &str) -> Command {
-    Command::ProjectCreate {
-        name: name.to_owned(),
-    }
-}
-
-fn import_path(name: &str, path: &Path) -> Command {
-    Command::ProjectImport {
-        name: name.to_owned(),
-        path: Some(path.display().to_string()),
-        url: None,
-    }
-}
+use dune_proto::{Command, ErrorCode, Reply};
+use support::Setup;
+use support::projects_env::*;
 
 #[tokio::test]
 async fn creating_a_project_makes_a_git_repo_and_lists_it() {

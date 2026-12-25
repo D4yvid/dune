@@ -209,3 +209,69 @@ async fn updating_a_missing_session_is_not_found() {
 
     assert!(matches!(result, Err(StoreError::NotFound)));
 }
+
+#[tokio::test]
+async fn a_project_path_can_be_set_and_a_project_deleted() {
+    let (_dir, store) = open_store();
+
+    store
+        .write(|tx| projects::insert_project(tx, &project("p1", "alpha", "pending:p1")))
+        .await
+        .unwrap();
+    store
+        .write(|tx| projects::set_project_path(tx, "p1", "/work/alpha"))
+        .await
+        .unwrap();
+
+    let found = projects::get_project(&store.reader().unwrap(), "p1").unwrap();
+
+    assert_eq!(found.unwrap().path, "/work/alpha");
+    assert!(matches!(
+        store
+            .write(|tx| projects::set_project_path(tx, "nope", "/x"))
+            .await,
+        Err(StoreError::NotFound)
+    ));
+
+    store
+        .write(|tx| projects::delete_project(tx, "p1"))
+        .await
+        .unwrap();
+
+    assert!(
+        projects::list_projects(&store.reader().unwrap())
+            .unwrap()
+            .is_empty()
+    );
+}
+
+#[tokio::test]
+async fn session_counts_group_by_project_and_state() {
+    let (_dir, store) = seeded().await;
+
+    store
+        .write(|tx| {
+            for (id, state) in [("s1", "working"), ("s2", "working"), ("s3", "idle")] {
+                let mut row = session(id, Some("p1"));
+
+                row.state = state.into();
+                sessions::insert_session(tx, &row)?;
+            }
+
+            sessions::insert_session(tx, &session("s4", None))
+        })
+        .await
+        .unwrap();
+
+    let mut counts = sessions::count_by_project_and_state(&store.reader().unwrap()).unwrap();
+
+    counts.sort();
+
+    assert_eq!(
+        counts,
+        [
+            ("p1".to_owned(), "idle".to_owned(), 1),
+            ("p1".to_owned(), "working".to_owned(), 2)
+        ]
+    );
+}

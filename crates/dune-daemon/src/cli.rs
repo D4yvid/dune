@@ -83,7 +83,7 @@ pub struct ServeArgs {
     )]
     pub fixtures_tick_ms: u64,
     /// The launcher socket that spawns sandboxed agents (set by `dune launcher`).
-    #[arg(long, env = "DUNE_LAUNCHER", conflicts_with = "unsandboxed_agents")]
+    #[arg(long, env = "DUNE_LAUNCHER")]
     pub launcher: Option<PathBuf>,
     /// Run agents as the daemon's own user, without a sandbox (development and tests only).
     #[arg(long, env = "DUNE_UNSANDBOXED_AGENTS", value_parser = BoolishValueParser::new())]
@@ -151,6 +151,10 @@ fn spawner(
     projects_root: Option<PathBuf>,
     data_dir: &Path,
 ) -> anyhow::Result<Option<Arc<dyn Spawner>>> {
+    if launcher.is_some() && unsandboxed {
+        anyhow::bail!("--launcher and --unsandboxed-agents exclude each other: pick one");
+    }
+
     if let Some(socket) = launcher {
         tracing::info!(socket = %socket.display(), "agents run through the launcher");
 

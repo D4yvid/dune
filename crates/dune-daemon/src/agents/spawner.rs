@@ -57,4 +57,8 @@ pub trait Spawner: Send + Sync + Debug {
 
     /// Checks that `path` is a folder directly inside the root; returns its canonical path.
     fn import_project<'a>(&'a self, path: &'a Path) -> SpawnFuture<'a, PathBuf>;
+
+    /// The folder projects live in, when this process knows it: client messages show it as
+    /// `<projects>`.
+    fn projects_root(&self) -> Option<&Path>;
 }

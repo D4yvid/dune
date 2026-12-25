@@ -1,9 +1,7 @@
 //! The spawner for tests and native development: no sandbox, no second user. Agents run as the
 //! daemon's own user, under the same environment allowlist the launcher applies.
 
-use std::ffi::{OsStr, OsString};
-use std::os::unix::fs::DirBuilderExt;
-use std::os::unix::net::UnixStream;
+use std::ffi::OsString;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
@@ -24,6 +22,8 @@ pub struct DirectSpawner {
     projects_root: PathBuf,
     state_dir: PathBuf,
     dune_bin: PathBuf,
+    git: OsString,
+    clone_limit: Duration,
 }
 
 impl DirectSpawner {
@@ -37,19 +37,32 @@ impl DirectSpawner {
             projects_root,
             state_dir,
             dune_bin,
+            git: "git".into(),
+            clone_limit: CLONE_LIMIT,
         }
     }
 
+    /// Runs `git` (a program name or path) and gives a clone `clone_limit`; for tests.
+    #[must_use]
+    pub fn with_git(mut self, git: impl Into<OsString>, clone_limit: Duration) -> Self {
+        self.git = git.into();
+        self.clone_limit = clone_limit;
+
+        self
+    }
+
     /// `<root>/<name>` for a valid name that is not taken (not even by a dangling symlink).
-    fn new_target(&self, name: &str) -> Result<PathBuf, SpawnError> {
+    async fn new_target(&self, name: &str) -> Result<PathBuf, SpawnError> {
         check_name("project", name).map_err(|error| SpawnError::BadRequest(error.0))?;
-        std::fs::create_dir_all(&self.projects_root).map_err(|error| {
-            SpawnError::Internal(format!("cannot make the projects root: {error}"))
-        })?;
+        tokio::fs::create_dir_all(&self.projects_root)
+            .await
+            .map_err(|error| {
+                SpawnError::Internal(format!("cannot make the projects root: {error}"))
+            })?;
 
         let target = self.projects_root.join(name);
 
-        if target.symlink_metadata().is_ok() {
+        if tokio::fs::symlink_metadata(&target).await.is_ok() {
             return Err(SpawnError::Conflict(format!(
                 "{} already exists",
                 target.display()
@@ -60,9 +73,9 @@ impl DirectSpawner {
     }
 
     async fn create(&self, name: &str) -> Result<PathBuf, SpawnError> {
-        let target = self.new_target(name)?;
+        let target = self.new_target(name).await?;
         let git = [
-            OsStr::new("git"),
+            self.git.as_os_str(),
             "init".as_ref(),
             "--quiet".as_ref(),
             "--".as_ref(),
@@ -79,9 +92,9 @@ impl DirectSpawner {
     async fn clone_repo(&self, name: &str, url: &str) -> Result<PathBuf, SpawnError> {
         check_clone_url(url).map_err(|error| SpawnError::BadRequest(error.0))?;
 
-        let target = self.new_target(name)?;
+        let target = self.new_target(name).await?;
         let argv = [
-            OsStr::new("git"),
+            self.git.as_os_str(),
             "clone".as_ref(),
             "--quiet".as_ref(),
             "--".as_ref(),
@@ -89,12 +102,12 @@ impl DirectSpawner {
             target.as_os_str(),
         ];
 
-        match run(&argv, CLONE_LIMIT).await {
+        match run(&argv, self.clone_limit).await {
             Ok(()) => Ok(target),
             Err(failure) => {
                 if matches!(failure, RunFailure::TimedOut(_)) {
                     // A killed clone leaves a partial folder; the name was free before it.
-                    let _ = std::fs::remove_dir_all(&target);
+                    let _ = tokio::fs::remove_dir_all(&target).await;
                 }
 
                 Err(failure.into_error("git clone"))
@@ -113,11 +126,11 @@ impl DirectSpawner {
             .split_first()
             .ok_or_else(|| SpawnError::BadRequest("engine_argv is empty".to_owned()))?;
 
-        let cwd = self.work_dir(&request)?;
-        let session_dir = self.session_dir(&request.session)?;
+        let cwd = self.work_dir(&request).await?;
+        let session_dir = self.session_dir(&request.session).await?;
         let socket = session_dir.join(SOCKET);
 
-        if UnixStream::connect(&socket).is_ok() {
+        if tokio::net::UnixStream::connect(&socket).await.is_ok() {
             return Err(SpawnError::Conflict(format!(
                 "a holder already runs for session {}",
                 request.session
@@ -129,7 +142,7 @@ impl DirectSpawner {
         if let Some(var) = request.engine_kind.account_var()
             && let Some(account) = &request.account
         {
-            env.push((var.into(), self.account_dir(account)?.into()));
+            env.push((var.into(), self.account_dir(account).await?.into()));
         }
 
         env.extend(
@@ -178,30 +191,42 @@ impl DirectSpawner {
         argv
     }
 
-    fn work_dir(&self, request: &HolderRequest) -> Result<PathBuf, SpawnError> {
-        match &request.project {
-            Some(name) => project_dir(&self.projects_root, name)
-                .map_err(|error| SpawnError::BadRequest(error.0)),
-            None => private_dir(&self.state_dir.join("scratch").join(&request.session)),
-        }
+    async fn work_dir(&self, request: &HolderRequest) -> Result<PathBuf, SpawnError> {
+        let Some(name) = request.project.clone() else {
+            return private_dir(&self.state_dir.join("scratch").join(&request.session)).await;
+        };
+        let root = self.projects_root.clone();
+
+        blocking(move || project_dir(&root, &name)).await
     }
 
-    fn session_dir(&self, session: &str) -> Result<PathBuf, SpawnError> {
-        private_dir(&self.state_dir.join("sessions").join(session))
+    async fn session_dir(&self, session: &str) -> Result<PathBuf, SpawnError> {
+        private_dir(&self.state_dir.join("sessions").join(session)).await
     }
 
-    fn account_dir(&self, name: &str) -> Result<PathBuf, SpawnError> {
+    async fn account_dir(&self, name: &str) -> Result<PathBuf, SpawnError> {
         check_name("account", name).map_err(|error| SpawnError::BadRequest(error.0))?;
 
-        private_dir(&self.state_dir.join("accounts").join(name))
+        private_dir(&self.state_dir.join("accounts").join(name)).await
     }
 }
 
-fn private_dir(path: &Path) -> Result<PathBuf, SpawnError> {
-    std::fs::DirBuilder::new()
+/// Runs a policy check (it resolves symlinks on disk) off the async workers.
+async fn blocking(
+    check: impl FnOnce() -> Result<PathBuf, dune_launcher::policy::PolicyError> + Send + 'static,
+) -> Result<PathBuf, SpawnError> {
+    match tokio::task::spawn_blocking(check).await {
+        Ok(checked) => checked.map_err(|error| SpawnError::BadRequest(error.0)),
+        Err(error) => Err(SpawnError::Internal(format!("path check failed: {error}"))),
+    }
+}
+
+async fn private_dir(path: &Path) -> Result<PathBuf, SpawnError> {
+    tokio::fs::DirBuilder::new()
         .recursive(true)
         .mode(0o700)
         .create(path)
+        .await
         .map_err(|error| {
             SpawnError::Internal(format!("cannot make {}: {error}", path.display()))
         })?;
@@ -223,9 +248,12 @@ impl Spawner for DirectSpawner {
     }
 
     fn import_project<'a>(&'a self, path: &'a Path) -> SpawnFuture<'a, PathBuf> {
-        Box::pin(async move {
-            check_import_path(path, &self.projects_root)
-                .map_err(|error| SpawnError::BadRequest(error.0))
-        })
+        let (path, root) = (path.to_owned(), self.projects_root.clone());
+
+        Box::pin(blocking(move || check_import_path(&path, &root)))
+    }
+
+    fn projects_root(&self) -> Option<&Path> {
+        Some(&self.projects_root)
     }
 }

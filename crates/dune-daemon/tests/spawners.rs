@@ -39,6 +39,14 @@ fn fake_launcher(
     received
 }
 
+fn direct(root: &Path, state: &Path) -> DirectSpawner {
+    DirectSpawner::new(
+        root.to_owned(),
+        state.to_owned(),
+        env!("CARGO_BIN_EXE_dune").into(),
+    )
+}
+
 fn request(session: &str) -> HolderRequest {
     HolderRequest {
         session: session.to_owned(),
@@ -109,11 +117,7 @@ async fn an_unreachable_launcher_is_an_internal_error() {
 async fn the_direct_spawner_starts_a_holder_and_refuses_a_second_one() {
     let root = tempfile::tempdir().unwrap();
     let state = tempfile::tempdir().unwrap();
-    let spawner = DirectSpawner::new(
-        root.path().to_owned(),
-        state.path().to_owned(),
-        env!("CARGO_BIN_EXE_dune").into(),
-    );
+    let spawner = direct(root.path(), state.path());
 
     let handle = spawner
         .spawn_holder(request("s_0123456789abcdef"))
@@ -138,4 +142,78 @@ async fn the_direct_spawner_starts_a_holder_and_refuses_a_second_one() {
         spawner.spawn_holder(unknown).await,
         Err(SpawnError::BadRequest(_))
     ));
+}
+
+#[tokio::test]
+async fn a_real_client_can_attach_right_after_the_readiness_probe() {
+    let root = tempfile::tempdir().unwrap();
+    let state = tempfile::tempdir().unwrap();
+    let spawner = direct(root.path(), state.path());
+
+    let mut fake = request("s_00000000000000aa");
+
+    fake.engine_argv = vec!["dune".into(), "acp".into(), "fake".into()];
+
+    let handle = spawner.spawn_holder(fake).await.unwrap();
+    let stream = tokio::net::UnixStream::connect(&handle.socket)
+        .await
+        .unwrap();
+    let mut stream = BufReader::new(stream);
+
+    stream
+        .get_mut()
+        .write_all(b"{\"dune_hold\":\"attach\",\"v\":1,\"from\":0}\n")
+        .await
+        .unwrap();
+
+    let mut line = String::new();
+
+    tokio::time::timeout(
+        std::time::Duration::from_secs(5),
+        stream.read_line(&mut line),
+    )
+    .await
+    .unwrap()
+    .unwrap();
+
+    assert!(line.contains("\"hello\""), "{line}");
+}
+
+#[tokio::test]
+async fn a_cancelled_spawn_does_not_leave_the_holder_running() {
+    use std::os::unix::fs::PermissionsExt;
+
+    let bin = tempfile::tempdir().unwrap();
+    let state = tempfile::tempdir().unwrap();
+    // A holder stand-in that never listens: `$5` is the session dir.
+    let holder = bin.path().join("dune");
+
+    std::fs::write(&holder, "#!/bin/sh\necho $$ > \"$5/pid\"\nsleep 30\n").unwrap();
+    std::fs::set_permissions(&holder, std::fs::Permissions::from_mode(0o755)).unwrap();
+
+    let spawner = DirectSpawner::new(bin.path().to_owned(), state.path().to_owned(), holder);
+    let cancelled = tokio::time::timeout(
+        std::time::Duration::from_millis(500),
+        spawner.spawn_holder(request("s_00000000000000bb")),
+    )
+    .await;
+
+    assert!(cancelled.is_err(), "the spawn should still be waiting");
+
+    let pid_file = state.path().join("sessions/s_00000000000000bb/pid");
+    let pid = std::fs::read_to_string(pid_file).unwrap().trim().to_owned();
+    let stat = format!("/proc/{pid}/stat");
+    let alive = || {
+        std::fs::read_to_string(&stat).is_ok_and(|text| !text.contains(") Z") && !text.is_empty())
+    };
+
+    for _ in 0..40 {
+        if !alive() {
+            return;
+        }
+
+        tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+    }
+
+    panic!("the holder {pid} is still running");
 }

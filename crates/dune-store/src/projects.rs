@@ -64,3 +64,26 @@ pub fn get_project(reader: &Reader, id: &str) -> Result<Option<ProjectRow>, Stor
 
     rows.next()?.map(row_to_project).transpose()
 }
+
+/// Sets the folder of a project reserved earlier. A path another project holds is `Conflict`.
+pub fn set_project_path(tx: &Transaction, id: &str, path: &str) -> Result<(), StoreError> {
+    let changed = tx
+        .execute(
+            "UPDATE projects SET path = ?2 WHERE id = ?1",
+            params![id, path],
+        )
+        .map_err(conflict_on_unique)?;
+
+    if changed != 1 {
+        return Err(StoreError::NotFound);
+    }
+
+    Ok(())
+}
+
+/// Removes a project that has no sessions (a failed reservation).
+pub fn delete_project(tx: &Transaction, id: &str) -> Result<(), StoreError> {
+    tx.execute("DELETE FROM projects WHERE id = ?1", params![id])?;
+
+    Ok(())
+}

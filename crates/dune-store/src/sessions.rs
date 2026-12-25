@@ -139,3 +139,22 @@ pub fn set_title(tx: &Transaction, id: &str, title: &str, now: u64) -> Result<()
         params![id, title, to_db(now)?],
     )?)
 }
+
+/// How many sessions each project has in each state, as `(project id, state, count)`; sessions
+/// without a project are left out.
+pub fn count_by_project_and_state(
+    reader: &Reader,
+) -> Result<Vec<(String, String, u64)>, StoreError> {
+    let mut stmt = reader.prepare(
+        "SELECT project_id, state, COUNT(*) FROM sessions \
+         WHERE project_id IS NOT NULL GROUP BY project_id, state",
+    )?;
+    let mut rows = stmt.query([])?;
+    let mut counts = Vec::new();
+
+    while let Some(row) = rows.next()? {
+        counts.push((row.get(0)?, row.get(1)?, from_db(row.get(2)?)?));
+    }
+
+    Ok(counts)
+}
