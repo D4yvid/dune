@@ -34,11 +34,6 @@ impl From<Engine> for AdapterKind {
 pub async fn execute(args: AcpArgs) -> anyhow::Result<()> {
     let kind = AdapterKind::from(args.engine);
 
-    // Until Task 14 lands, Codex is only named here.
-    if kind == AdapterKind::Codex {
-        anyhow::bail!("dune acp {}: not implemented yet", kind.as_str());
-    }
-
     // The engine exiting on its own ends the adapter with its status: the holder then reports
     // the agent's exit and its stderr tail.
     let options = ServeOptions {

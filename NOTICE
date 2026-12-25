@@ -11,9 +11,12 @@ Ported from moe: the detached session holder in crates/dune-acp/src/{hold/*,proc
 Ported from moe: the async ACP client in crates/dune-acp/src/client/*
 (crates/moe-acp/src/lib.rs).
 
-Ported from moe: the ACP adapter frame in crates/dune-adapters/src/{lib,serve,acp_out,backend,blocks}.rs
+Ported from moe: the ACP adapter frame in crates/dune-adapters/src/{lib,serve,acp_out,backend,blocks,lines}.rs
 (crates/moe-adapters/src/lib.rs).
 
 Ported from moe: the Claude Code adapter in crates/dune-adapters/src/claude/*.rs and
 crates/dune-adapters/src/{mcp_label,which}.rs (crates/moe-adapters/src/{claude,lib}.rs and
 crates/moe-acp/src/platform/unix.rs).
+
+Ported from moe: the Codex adapter in crates/dune-adapters/src/codex/*.rs
+(crates/moe-adapters/src/codex.rs and crates/moe-core/src/text.rs).

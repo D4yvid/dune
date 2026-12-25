@@ -2,7 +2,6 @@
 //! `claude`'s stdout, one stream-json message at a time, as ACP updates.
 
 use std::collections::HashSet;
-use std::io::{BufRead, BufReader};
 use std::process::ChildStdout;
 use std::sync::{Arc, Mutex, Weak};
 
@@ -10,6 +9,7 @@ use serde_json::{Value, json};
 
 use super::Claude;
 use super::turn::Echo;
+use crate::lines::read_lines;
 use crate::{AcpOut, locked};
 
 pub(super) struct Translate {
@@ -153,32 +153,7 @@ pub(super) fn read(
     mut translate: Translate,
     on_end: OnEnd,
 ) -> std::io::Result<()> {
-    let reader = move || {
-        let mut input = BufReader::new(stdout);
-        let mut raw = Vec::new();
+    let on_line = move |me: &Arc<Claude>, message: &Value| translate.on(me, message);
 
-        loop {
-            raw.clear();
-
-            if !matches!(input.read_until(b'\n', &mut raw), Ok(read) if read > 0) {
-                break;
-            }
-
-            let Some(me) = claude.upgrade() else {
-                break;
-            };
-
-            match serde_json::from_slice::<Value>(&raw) {
-                Ok(message) => translate.on(&me, &message),
-                Err(_) => tracing::debug!("non-JSON line from claude"),
-            }
-        }
-
-        on_end();
-    };
-
-    std::thread::Builder::new()
-        .name("dune-claude-read".to_owned())
-        .spawn(reader)
-        .map(drop)
+    read_lines(stdout, "dune-claude-read", claude, on_line, on_end)
 }

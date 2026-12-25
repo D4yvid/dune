@@ -9,22 +9,14 @@ use std::sync::Arc;
 
 use serde_json::{Value, json};
 
-use crate::claude::{Claude, Launch};
+use crate::claude::Claude;
+use crate::codex::Codex;
 use crate::fake::Fake;
-use crate::which::which;
+use crate::launch::{EngineExit, Launch, Started, engine};
 use crate::{AcpOut, AdapterError, AdapterKind, Backend, Choice, Done};
 
 const INVALID_REQUEST: i64 = -32600;
 const METHOD_NOT_FOUND: i64 = -32601;
-
-/// A backend that just started, and the resume token to announce once the client knows its id.
-pub(crate) struct Started {
-    pub(crate) backend: Arc<dyn Backend>,
-    pub(crate) resume: Option<String>,
-}
-
-/// Called with the engine's exit status when it exits on its own.
-pub type EngineExit = Arc<dyn Fn(i32) + Send + Sync>;
 
 /// How an adapter finds and watches its engine.
 #[derive(Clone, Default)]
@@ -69,18 +61,6 @@ pub fn serve_with(
     tracing::info!(kind = kind.as_str(), "client closed stdin; adapter exiting");
 
     Ok(())
-}
-
-/// The engine binary `kind` drives, found before any input is read.
-fn engine(kind: AdapterKind, options: &ServeOptions) -> Result<Option<PathBuf>, AdapterError> {
-    let name = match kind {
-        AdapterKind::Claude => "claude",
-        AdapterKind::Codex | AdapterKind::Fake => return Ok(None),
-    };
-
-    which(name, options.search_path.as_deref())
-        .map(Some)
-        .ok_or(AdapterError::NotFound("claude-code"))
 }
 
 struct Server {
@@ -218,21 +198,25 @@ impl Server {
         cwd: Option<&Path>,
         choice: &Choice,
     ) -> Result<Started, AdapterError> {
-        match (self.kind, &self.program) {
-            (AdapterKind::Fake, _) => {
-                Ok(Fake::start(self.acp.clone(), session, self.created, choice))
-            }
-            (AdapterKind::Claude, Some(program)) => {
-                let launch = Launch {
-                    program,
-                    cwd,
-                    on_exit: self.engine_exit(),
-                };
+        if self.kind == AdapterKind::Fake {
+            return Ok(Fake::start(self.acp.clone(), session, self.created, choice));
+        }
 
-                Claude::start(self.acp.clone(), session, launch, choice)
-            }
-            (AdapterKind::Claude, None) => Err(AdapterError::NotFound("claude-code")),
-            (AdapterKind::Codex, _) => Err(AdapterError::NotImplemented("codex")),
+        // `serve_with` found the binary before reading any input.
+        let Some(program) = &self.program else {
+            return Err(AdapterError::Backend("no engine binary".to_owned()));
+        };
+
+        let launch = Launch {
+            program,
+            cwd,
+            on_exit: self.engine_exit(),
+        };
+
+        if self.kind == AdapterKind::Claude {
+            Claude::start(self.acp.clone(), session, launch, choice)
+        } else {
+            Codex::start(self.acp.clone(), session, launch, choice)
         }
     }
 

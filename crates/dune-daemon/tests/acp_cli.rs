@@ -77,18 +77,6 @@ fn the_log_goes_to_stderr_so_stdout_stays_pure_acp() {
     }
 }
 
-#[test]
-fn codex_is_not_implemented_yet() {
-    let output = Command::new(dune())
-        .args(["acp", "codex"])
-        .stdin(Stdio::null())
-        .output()
-        .unwrap();
-
-    assert!(!output.status.success());
-    assert!(String::from_utf8_lossy(&output.stderr).contains("not implemented yet"));
-}
-
 fn start_holder(dir: &Path) -> std::thread::JoinHandle<()> {
     let args = HoldArgs {
         session: "s1".to_owned(),

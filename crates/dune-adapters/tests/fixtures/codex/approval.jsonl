@@ -1,0 +1,3 @@
+{"id":@ID@,"result":{"turn":{"id":"019b4f5e-4b10-7c22-a1d3-6e8f0b2c9d14","items":[],"status":"inProgress","error":null}}}
+{"method":"turn/started","params":{"threadId":"019b4f5e-3a2c-7d81-b6e0-2f9a8c1d4e57","turn":{"id":"019b4f5e-4b10-7c22-a1d3-6e8f0b2c9d14","items":[],"status":"inProgress","error":null}}}
+{"id":0,"method":"item/commandExecution/requestApproval","params":{"threadId":"019b4f5e-3a2c-7d81-b6e0-2f9a8c1d4e57","turnId":"019b4f5e-4b10-7c22-a1d3-6e8f0b2c9d14","itemId":"call_7","startedAtMs":1798200000003,"command":"/bin/bash -lc 'rm -rf target'","cwd":"/work","reason":"Clean the build output","commandActions":[{"type":"unknown","command":"rm -rf target"}]}}

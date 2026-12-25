@@ -2,10 +2,13 @@
 
 #![allow(dead_code, clippy::unwrap_used, clippy::expect_used)]
 
+pub mod engine;
+
 use std::io::{BufRead, BufReader, PipeWriter, Write};
+use std::path::Path;
 use std::sync::mpsc::{Receiver, channel};
 use std::thread::JoinHandle;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use dune_adapters::{AdapterError, AdapterKind, ServeOptions};
 use serde_json::{Value, json};
@@ -120,6 +123,13 @@ impl Agent {
 
     /// `initialize` and `session/new`; returns the session id.
     pub fn open(&mut self, meta: &Value) -> String {
+        let (_, reply) = self.open_all(meta);
+
+        reply["result"]["sessionId"].as_str().unwrap().to_owned()
+    }
+
+    /// `initialize` and `session/new`: what came before the `session/new` reply, then it.
+    pub fn open_all(&mut self, meta: &Value) -> (Vec<Value>, Value) {
         self.initialize();
 
         let id = self.request(
@@ -127,9 +137,7 @@ impl Agent {
             json!({"cwd": "/work", "_meta": {"dune": meta}}),
         );
 
-        let (_, reply) = self.until_response(id);
-
-        reply["result"]["sessionId"].as_str().unwrap().to_owned()
+        self.until_response(id)
     }
 
     pub fn prompt(&mut self, session: &str, text: &str) -> u64 {
@@ -144,6 +152,34 @@ impl Agent {
         let id = self.prompt(session, text);
 
         self.until_response(id)
+    }
+
+    /// Reads updates until one of kind `kind` (included).
+    pub fn updates_until(&mut self, kind: &str) -> Vec<Value> {
+        let mut seen = Vec::new();
+
+        loop {
+            let update = self.next_update();
+            let done = update["sessionUpdate"] == kind;
+
+            seen.push(update);
+
+            if done {
+                return seen;
+            }
+        }
+    }
+
+    /// Sends `_dune/steer` for the pending user item `index` of `session`; returns the request
+    /// id.
+    pub fn steer(&mut self, session: &str, index: u64, text: &str) -> u64 {
+        let params = json!({
+            "sessionId": session,
+            "messageIndex": index,
+            "prompt": [{"type": "text", "text": text}],
+        });
+
+        self.request("_dune/steer", params)
     }
 
     /// Closes stdin and waits for `serve` to return.
@@ -166,4 +202,44 @@ pub fn chunks(messages: &[Value]) -> Vec<String> {
                 .to_owned()
         })
         .collect()
+}
+
+/// Polls `probe` on `dir` until it finds something; fails after the time limit.
+pub fn wait_for<T>(dir: &Path, mut probe: impl FnMut(&Path) -> Option<T>) -> T {
+    let deadline = Instant::now() + LIMIT;
+
+    loop {
+        if let Some(found) = probe(dir) {
+            return found;
+        }
+
+        assert!(Instant::now() < deadline, "the fake engine never got there");
+        std::thread::sleep(Duration::from_millis(20));
+    }
+}
+
+/// The `session/update` updates among `messages`.
+pub fn updates(messages: &[Value]) -> Vec<Value> {
+    messages
+        .iter()
+        .filter(|message| message["method"] == "session/update")
+        .map(|message| message["params"]["update"].clone())
+        .collect()
+}
+
+/// The text of the updates of kind `kind`.
+pub fn texts(updates: &[Value], kind: &str) -> Vec<String> {
+    updates
+        .iter()
+        .filter(|update| update["sessionUpdate"] == kind)
+        .map(|update| update["content"]["text"].as_str().unwrap().to_owned())
+        .collect()
+}
+
+/// The first update of kind `kind`.
+pub fn find<'a>(updates: &'a [Value], kind: &str) -> &'a Value {
+    updates
+        .iter()
+        .find(|update| update["sessionUpdate"] == kind)
+        .unwrap_or_else(|| panic!("no {kind} among {updates:?}"))
 }

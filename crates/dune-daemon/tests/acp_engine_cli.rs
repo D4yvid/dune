@@ -1,4 +1,4 @@
-//! `dune acp claude` as a real process: how it ends when Claude Code is missing or exits.
+//! `dune acp claude|codex` as a real process: how it ends when the engine is missing or exits.
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
 use std::fs;
@@ -11,21 +11,21 @@ use std::time::{Duration, Instant};
 
 use serde_json::json;
 
-fn dune() -> Command {
+fn dune(engine: &str) -> Command {
     let mut command = Command::new(env!("CARGO_BIN_EXE_dune"));
 
     command
-        .args(["acp", "claude"])
+        .args(["acp", engine])
         .stdout(Stdio::piped())
         .stderr(Stdio::piped());
 
     command
 }
 
-#[test]
-fn a_missing_claude_binary_exits_127_with_the_not_found_line() {
+/// `dune acp <engine>` with no engine on `PATH`: status 127 and the not-found line.
+fn missing(engine: &str, line: &str) {
     let empty = tempfile::tempdir().unwrap();
-    let output = dune()
+    let output = dune(engine)
         .env("PATH", empty.path())
         .stdin(Stdio::null())
         .output()
@@ -37,28 +37,39 @@ fn a_missing_claude_binary_exits_127_with_the_not_found_line() {
             .lines()
             .last()
             .unwrap(),
-        "dune-adapter: not found: claude-code"
+        line
     );
 }
 
-/// `dune acp claude` with a fake `claude` that runs `script`.
-fn adapter_with(dir: &Path, script: &str) -> Child {
-    let claude = dir.join("claude");
+#[test]
+fn a_missing_claude_binary_exits_127_with_the_not_found_line() {
+    missing("claude", "dune-adapter: not found: claude-code");
+}
 
-    fs::write(&claude, format!("#!/bin/sh\n{script}\n")).unwrap();
-    fs::set_permissions(&claude, fs::Permissions::from_mode(0o755)).unwrap();
+#[test]
+fn a_missing_codex_binary_exits_127_with_the_not_found_line() {
+    missing("codex", "dune-adapter: not found: codex");
+}
 
-    dune()
+/// `dune acp <engine>` with a fake engine binary that runs `script`.
+fn adapter_with(engine: &str, dir: &Path, script: &str) -> Child {
+    let binary = dir.join(engine);
+
+    fs::write(&binary, format!("#!/bin/sh\n{script}\n")).unwrap();
+    fs::set_permissions(&binary, fs::Permissions::from_mode(0o755)).unwrap();
+
+    dune(engine)
         .env("PATH", dir)
         .stdin(Stdio::piped())
         .spawn()
         .unwrap()
 }
 
-#[test]
-fn the_adapter_exits_with_claude_when_claude_exits() {
+/// An engine that fails at start: the adapter ends with its status and its stderr.
+fn exits_with(engine: &str) {
     let dir = tempfile::tempdir().unwrap();
-    let mut child = adapter_with(dir.path(), "echo 'claude: bad credentials' >&2\nexit 5");
+    let script = format!("echo '{engine}: bad credentials' >&2\nexit 5");
+    let mut child = adapter_with(engine, dir.path(), &script);
     let mut stdin = child.stdin.take().unwrap();
 
     for (id, method) in [(1, "initialize"), (2, "session/new")] {
@@ -67,13 +78,25 @@ fn the_adapter_exits_with_claude_when_claude_exits() {
         writeln!(stdin, "{line}").unwrap();
     }
 
-    // stdin stays open: only Claude's exit can end the adapter.
+    // stdin stays open: only the engine's exit can end the adapter.
     let output = child.wait_with_output().unwrap();
 
     drop(stdin);
 
     assert_eq!(output.status.code(), Some(5));
-    assert!(String::from_utf8_lossy(&output.stderr).contains("claude: bad credentials"));
+    assert!(
+        String::from_utf8_lossy(&output.stderr).contains(&format!("{engine}: bad credentials"))
+    );
+}
+
+#[test]
+fn the_adapter_exits_with_claude_when_claude_exits() {
+    exits_with("claude");
+}
+
+#[test]
+fn the_adapter_exits_with_codex_when_codex_exits() {
+    exits_with("codex");
 }
 
 #[test]
@@ -81,7 +104,12 @@ fn a_claude_that_closes_stdout_but_lingers_fails_the_prompt_and_is_stopped() {
     let dir = tempfile::tempdir().unwrap();
     // Builtins only (PATH holds just the fake): the child itself lingers with stdout closed,
     // reading stdin until it is killed.
-    let mut child = adapter_with(dir.path(), "exec >&-\nwhile read -r line; do :; done");
+    let mut child = adapter_with(
+        "claude",
+        dir.path(),
+        "exec >&-\nwhile read -r line; do :; done",
+    );
+
     let mut stdin = child.stdin.take().unwrap();
     let stdout = child.stdout.take().unwrap();
     let (sender, lines) = channel();

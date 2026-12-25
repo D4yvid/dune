@@ -7,9 +7,7 @@ use crate::bench::{Bench, texts, updates};
 /// Prompts, and waits until the turn is visibly running.
 fn running(replays: &[(&str, &str)]) -> (Bench, u64) {
     let mut bench = Bench::open(replays, &json!({}));
-    let prompt = bench.prompt("start");
-
-    bench.updates_until("agent_message_chunk");
+    let prompt = bench.running();
 
     (bench, prompt)
 }
