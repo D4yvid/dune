@@ -5,7 +5,7 @@ use dune_proto::{Command, CommandFrame, Device, ErrorCode, ErrorData, Event, Rep
 use dune_store::{StoreError, devices};
 
 use super::SharedState;
-use crate::agents::projects;
+use crate::agents::{profiles, projects};
 use crate::hub::now_ms;
 
 pub(crate) const NOT_YET: &str = "this command is not available yet";
@@ -69,7 +69,7 @@ async fn execute(state: &SharedState, command: Command) -> Result<Reply, Failure
             .and_then(|fixtures| fixtures.reply(&command))
             .ok_or_else(|| Failure::new(ErrorCode::NotAvailable, NOT_YET)),
         Command::EngineProfileAdd { .. } | Command::EngineProfileList => {
-            Err(Failure::new(ErrorCode::NotAvailable, NOT_YET))
+            profiles::handle(state, command).await
         }
         Command::SessionStart { .. }
         | Command::SessionPrompt { .. }
