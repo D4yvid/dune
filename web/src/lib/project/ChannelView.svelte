@@ -7,14 +7,12 @@ import type { Agent } from '../proto/Agent.ts';
 import AgentPopover from '../components/AgentPopover.svelte';
 import ApprovalCard from '../components/ApprovalCard.svelte';
 import ChatMessage from '../components/ChatMessage.svelte';
-import Icon from '../components/Icon.svelte';
 import Composer from '../components/Composer.svelte';
 import { toParts } from '../components/mentions.ts';
 import MessageParts from '../components/MessageParts.svelte';
 import PaneHeader from '../components/PaneHeader.svelte';
 import SeenLine from '../components/SeenLine.svelte';
 import NotFound from '../shell/NotFound.svelte';
-import { viewport } from '../shell/viewport.svelte.ts';
 import { sessionHref, sessionTail } from './sessions.ts';
 import { liveWorkspace } from './live.svelte.ts';
 import { projectMentionables } from './mentionables.ts';
@@ -101,13 +99,7 @@ $effect(() => {
 {/snippet}
 
 {#if data.thread}
-  <PaneHeader icon={chat ? 'message' : 'hash'} {title} {meta}>
-    {#snippet trailing()}
-      {#if viewport.narrow}
-        <a class="people" href="/p/{projectId}/people" aria-label="Team and machines"><Icon name="users" /></a>
-      {/if}
-    {/snippet}
-  </PaneHeader>
+  <PaneHeader icon={chat ? 'message' : 'hash'} {title} {meta} />
   <div class="feed" bind:this={feed}>
     {#each data.feed as { message, agent, continued, last } (message.id)}
       <ChatMessage
@@ -153,13 +145,6 @@ $effect(() => {
 {/if}
 
 <style>
-  .people {
-    display: grid;
-    place-items: center;
-    width: 44px;
-    height: 44px;
-    color: var(--grey);
-  }
 
   .feed {
     display: grid;

@@ -202,7 +202,6 @@ $effect(() => {
   .view-panel {
     position: absolute;
     inset: 0;
-    border-left: 1px solid var(--bg3);
   }
 
   /* Side by side: the base takes --split-base-w, the top panel the rest. */
@@ -221,6 +220,5 @@ $effect(() => {
     inset: auto;
     grid-row: 1;
     grid-column: 2;
-    border-left: 0;
   }
 </style>

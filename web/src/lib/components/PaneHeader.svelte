@@ -34,6 +34,9 @@ const back = paneBack();
   <h1 class="title">{title}</h1>
   {#if meta}<span class="meta">{meta}</span>{/if}
   {#if trailing}<span class="trailing">{@render trailing()}</span>{/if}
+  {#if back?.drawer}
+    <button type="button" class="pane-menu" aria-label="Open the side panel" onclick={back.openDrawer}><Icon name="menu" /></button>
+  {/if}
 </div>
 
 <style>
@@ -52,6 +55,26 @@ const back = paneBack();
     cursor: pointer;
   }
 
+  .pane-menu {
+    display: grid;
+    flex: none;
+    place-items: center;
+    width: 44px;
+    height: 44px;
+    margin-left: auto;
+    margin-right: calc(-1 * var(--space-4));
+    padding: 0;
+    border: 0;
+    background: none;
+    color: var(--fg-bright);
+    cursor: pointer;
+  }
+
+  .trailing + .pane-menu {
+    margin-left: 0;
+  }
+
+  .pane-menu:active,
   .pane-back:active {
     background: var(--bg1);
   }

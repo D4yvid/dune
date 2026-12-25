@@ -75,22 +75,13 @@ test('sending posts an owner message that appears in the feed', async () => {
   expect(screen.getByText('You')).toBeInTheDocument();
 });
 
-test('the placeholder names the channel and phones get the people button', async () => {
-  const { viewport } = await import('#lib/shell/viewport.svelte.ts');
-  const spy = vi.spyOn(viewport, 'narrow', 'get').mockReturnValue(true);
+test('the placeholder names the channel', async () => {
   await view('club-agents');
 
   expect(screen.getByRole('textbox', { name: 'Message' })).toHaveAttribute(
     'aria-placeholder',
     'Message # agents · @mention to steer',
   );
-
-  expect(screen.getByRole('link', { name: 'Team and machines' })).toHaveAttribute(
-    'href',
-    '/p/club-device/people',
-  );
-
-  spy.mockRestore();
 });
 
 test('unknown thread shows not found', async () => {

@@ -1,8 +1,10 @@
 <script lang="ts">
 import { type Snippet, tick } from 'svelte';
+import Icon from '../components/Icon.svelte';
 import { providePaneBack } from '../components/pane-back.ts';
 import { backSlide } from '../navigation/platform.js';
-import ViewStack from '../navigation/ViewStack.svelte';
+import type { Level } from '../navigation/route-stack.svelte.ts';
+import ViewStack, { type ViewPanel } from '../navigation/ViewStack.svelte';
 
 let {
   narrow,
@@ -11,6 +13,10 @@ let {
   rail,
   sidebar,
   aside,
+  asideTitle = 'Details',
+  drawerOpen = false,
+  ondrawer = () => {},
+  levels = [],
   children,
 }: {
   narrow: boolean;
@@ -21,12 +27,41 @@ let {
   sidebar: Snippet;
   /** A right column beside the center on wide screens (Team and Machines); phones give it a route. */
   aside?: Snippet;
+  /** The side column's name, on top of its page on phones. */
+  asideTitle?: string;
+  /** Phones: the side column is open, as one more page on the stack. */
+  drawerOpen?: boolean;
+  ondrawer?: (open: boolean) => void;
+  /** Phones: the stack of pushed pages; only the top one is live. */
+  levels?: Level[];
   children: Snippet;
 } = $props();
 
+const ASIDE = 'aside';
+
 // One tree for both widths: wide screens show the center beside the sidebar
 // (split), phones stack it on top. Crossing the breakpoint keeps it mounted.
-const panels = $derived(pushed || !narrow ? [{ id: 'center', axis: 'x' as const }] : []);
+const panels = $derived.by(() => {
+  if (!narrow) return [{ id: 'center', axis: 'x' as const }];
+
+  if (!pushed) return [];
+
+  const pages =
+    levels.length > 0
+      ? levels.map((l) => ({ id: l.id, axis: 'x' as const }))
+      : [{ id: 'center', axis: 'x' as const }];
+
+  // The side column opens as one more page on top, so back and its gesture close it.
+  return drawerOpen && aside ? [...pages, { id: ASIDE, axis: 'x' as const }] : pages;
+});
+/** The top page that is not the side column: the live one; the rest show still copies. */
+const liveId = $derived(panels.filter((p) => p.id !== ASIDE).at(-1)?.id);
+const stillOf = (id: string) => levels.find((l) => l.id === id)?.still ?? null;
+
+/** A level below the top shows the still copy of its page. */
+const showStill = (still: Node | null) => (node: HTMLElement) => {
+  if (still) node.replaceChildren(still);
+};
 
 let center = $state<HTMLElement | null>(null);
 
@@ -39,6 +74,10 @@ providePaneBack({
     backSlide.ownBack();
     onback();
   },
+  get drawer() {
+    return narrow && aside !== undefined;
+  },
+  openDrawer: () => ondrawer(true),
 });
 
 // A pushed level covers the opener (inert), so focus would fall to <body>:
@@ -59,14 +98,26 @@ $effect(() => {
 {/snippet}
 
 <div class="shell">
-  <ViewStack {base} {panels} split={!narrow} onPop={onback}>
-    {#snippet renderPanel()}
+  <ViewStack {base} {panels} split={!narrow} onPop={() => (narrow && drawerOpen ? ondrawer(false) : onback())}>
+    {#snippet renderPanel(panel: ViewPanel)}
+      {#if panel.id === ASIDE && aside}
+        <div class="aside-page">
+          <header class="aside-head">
+            <button type="button" class="aside-back" aria-label="Back" onclick={() => { backSlide.ownBack(); ondrawer(false); }}><Icon name="chevron-left" /></button>
+            <span class="aside-title">{asideTitle}</span>
+          </header>
+          <div class="aside-body">{@render aside()}</div>
+        </div>
+      {:else if panel.id !== liveId}
+        <div class="panel still" {@attach showStill(stillOf(panel.id))}></div>
+      {:else}
       <div class={['panel', { 'with-aside': aside && !narrow }]}>
         <main class="center" tabindex="-1" bind:this={center}>{@render children()}</main>
         {#if aside && !narrow}
           <aside class="right" aria-label="Team and machines">{@render aside()}</aside>
         {/if}
       </div>
+      {/if}
     {/snippet}
   </ViewStack>
 </div>
@@ -75,6 +126,7 @@ $effect(() => {
   .shell {
     --split-base-w: calc(var(--rail-w) + var(--side-w));
 
+    position: relative;
     height: 100dvh;
     overflow: hidden;
   }
@@ -105,6 +157,51 @@ $effect(() => {
     min-height: 0;
   }
 
+  .aside-page {
+    display: flex;
+    flex-direction: column;
+    height: 100%;
+    padding-top: var(--pwa-safe-top, 0px);
+    background: var(--bg-dim);
+  }
+
+  .aside-head {
+    display: flex;
+    flex: none;
+    align-items: center;
+    gap: var(--icon-gap);
+    height: var(--head-h);
+    padding: 0 var(--space-6) 0 var(--space-3);
+    border-bottom: 1px solid var(--bg3);
+  }
+
+  .aside-back {
+    display: grid;
+    place-items: center;
+    width: 44px;
+    height: 44px;
+    padding: 0;
+    border: 0;
+    background: none;
+    color: var(--fg-bright);
+  }
+
+  .aside-title {
+    color: var(--fg-bright);
+    font-weight: 700;
+  }
+
+  .aside-body {
+    flex: 1;
+    min-height: 0;
+    overflow-x: hidden;
+    overflow-y: auto;
+  }
+
+  .still {
+    pointer-events: none;
+  }
+
   .panel.with-aside {
     grid-template-columns: minmax(0, 1fr) var(--right-w);
   }
@@ -131,4 +228,5 @@ $effect(() => {
     overflow: hidden;
     background: var(--bg0);
   }
+
 </style>

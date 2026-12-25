@@ -1,6 +1,7 @@
 <script lang="ts">
 import { onMount, type Snippet, tick } from 'svelte';
-import { afterNavigate, goto } from '$app/navigation';
+import { afterNavigate, beforeNavigate, goto, pushState } from '$app/navigation';
+import { routeStack } from '#lib/navigation/route-stack.svelte.ts';
 import { page } from '$app/state';
 import { auth, conversations, setup, workspace } from '#lib/adapters/index.ts';
 import { railActive } from '#lib/shell/active.ts';
@@ -55,8 +56,19 @@ let revision = $state(0);
 /** Whether an in-app page is behind this one (false when the app opened here). */
 let hasHistory = false;
 
-afterNavigate(({ from, type, to }) => {
+/** Phones stack pushed pages: a still copy of the page being left goes under the next one. */
+const stack = routeStack();
+
+beforeNavigate(() => {
+  stack.keep(viewport.narrow ? document.querySelector('main') : null);
+});
+
+afterNavigate((navigation) => {
+  const { from, type, to } = navigation;
+
   if (from) hasHistory = true;
+
+  stack.arrive(page.data.pushed === true, type, 'delta' in navigation ? navigation.delta : -1);
 
   // Once the page has drawn, its heading names it in the back menu.
   void tick().then(() => {
@@ -100,6 +112,17 @@ $effect(() => {
 
   return () => window.removeEventListener('keydown', onKeyDown);
 });
+
+/** On phones the side column opens as a drawer, named on its top bar; a shallow history entry lets back close it. */
+const ASIDE_TITLES: Record<string, string> = {
+  people: 'Team & machines',
+  files: 'Files',
+  worktrees: 'Worktrees',
+  'work-item': 'Details',
+  machine: 'Machine',
+  'doc-info': 'Document',
+  'view-options': 'View options',
+};
 
 const chats = $derived.by(() => {
   void revision;
@@ -171,6 +194,10 @@ const rightPanel = $derived.by(() => {
     pushed={page.data.pushed === true}
     onback={back}
     aside={projectId && rightPanel ? aside : undefined}
+    asideTitle={ASIDE_TITLES[rightPanel ?? ''] ?? 'Details'}
+    drawerOpen={page.state.drawer === true}
+    ondrawer={(open) => (open ? pushState('', { drawer: true }) : history.back())}
+    levels={stack.levels}
   >
     {#snippet rail()}
       <Rail projects={railProjects} {active} />
