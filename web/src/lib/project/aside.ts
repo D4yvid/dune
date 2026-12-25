@@ -6,7 +6,8 @@ export function asideFor(
   routeId: string | null,
   params: Record<string, string | undefined>,
 ): Aside | null {
-  if (routeId === '/(app)/p/[project]/c/[thread]') return 'people';
+  if (routeId === '/(app)/p/[project]/c/[thread]' || routeId === '/(app)/p/[project]/a/[agent]')
+    return 'people';
 
   if (routeId === '/(app)/p/[project]/v/[view]') return 'view-options';
 

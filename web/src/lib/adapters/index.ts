@@ -1,3 +1,4 @@
+import { type AgentSessionsAdapter, localAgentSessions } from './agent-sessions.ts';
 import { type AuthAdapter, deviceName, liveAuth, localAuth } from './auth.ts';
 import { browserStorage, localStore } from './local-store.ts';
 import { type ConversationsAdapter, localConversations } from './conversations.ts';
@@ -38,3 +39,6 @@ export const sourceFiles: SourceFilesAdapter = localSourceFiles();
 
 /** The project's work items: local until the daemon's `work_item.*` is wired. */
 export const workItems: WorkItemsAdapter = localWorkItems(store);
+
+/** The agents' live sessions; in the browser until the daemon streams them. */
+export const agentSessions: AgentSessionsAdapter = localAgentSessions(store);

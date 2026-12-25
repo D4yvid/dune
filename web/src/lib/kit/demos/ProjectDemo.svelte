@@ -1,7 +1,7 @@
 <script lang="ts">
 import { clubAgents, clubMessages } from '../../adapters/workspace-seed.ts';
 import { seedMachines } from '../../adapters/workspace-seed-more.ts';
-import AgentHoverCard from '../../components/AgentHoverCard.svelte';
+import AgentPopover from '../../components/AgentPopover.svelte';
 import ApprovalCard from '../../components/ApprovalCard.svelte';
 import Avatar from '../../components/Avatar.svelte';
 import InboxCard from '../../components/InboxCard.svelte';
@@ -87,11 +87,11 @@ const busy = seedMachines.filter((m) => m.used_by.length > 0);
   </div>
 </KitSection>
 
-<KitSection title="AgentHoverCard">
+<KitSection title="AgentPopover">
   {#if tony}
-    <AgentHoverCard agent={tony}>
+    <AgentPopover agent={tony} sessionHref="#" now="Read(LinkState.kt)">
       <Avatar name={tony.name} src={tony.picture} size={32} status={tony.status} />
-    </AgentHoverCard>
+    </AgentPopover>
   {/if}
 </KitSection>
 

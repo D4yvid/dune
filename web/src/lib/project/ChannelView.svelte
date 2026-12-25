@@ -4,7 +4,7 @@ import { type Snippet, tick } from 'svelte';
 import { goto } from '$app/navigation';
 import { workspace } from '../adapters/index.ts';
 import type { Agent } from '../proto/Agent.ts';
-import AgentHoverCard from '../components/AgentHoverCard.svelte';
+import AgentPopover from '../components/AgentPopover.svelte';
 import ApprovalCard from '../components/ApprovalCard.svelte';
 import ChatMessage from '../components/ChatMessage.svelte';
 import Icon from '../components/Icon.svelte';
@@ -15,6 +15,7 @@ import PaneHeader from '../components/PaneHeader.svelte';
 import SeenLine from '../components/SeenLine.svelte';
 import NotFound from '../shell/NotFound.svelte';
 import { viewport } from '../shell/viewport.svelte.ts';
+import { sessionHref, sessionNow } from './sessions.ts';
 import { liveWorkspace } from './live.svelte.ts';
 import { projectMentionables } from './mentionables.ts';
 import { teamTone } from './team-tone.ts';
@@ -93,7 +94,7 @@ $effect(() => {
 
 {#snippet card(agent: Agent | undefined, picture: Snippet)}
   {#if agent}
-    <AgentHoverCard {agent}>{@render picture()}</AgentHoverCard>
+    <AgentPopover {agent} sessionHref={sessionHref(projectId, agent.name)} now={sessionNow(agent)}>{@render picture()}</AgentPopover>
   {:else}
     {@render picture()}
   {/if}

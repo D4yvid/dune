@@ -32,7 +32,7 @@ test('kit page has a heading and the foundation sections', () => {
     'SearchInput',
     'DateTimePicker',
     'PixelClock',
-    'AgentHoverCard',
+    'AgentPopover',
     'Composer with @',
     'PaneHeader',
   ]) {
