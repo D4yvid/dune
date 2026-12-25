@@ -9,7 +9,7 @@ use std::sync::atomic::Ordering;
 use std::time::Duration;
 
 use dune_daemon::agents::SessionTimings;
-use dune_proto::model::session::SessionState;
+use dune_proto::model::session::{Session, SessionState};
 use dune_proto::{Event, Reply};
 use support::sessions_doubles::{Slow, Stub};
 use support::sessions_env::*;
@@ -131,34 +131,42 @@ async fn a_start_outlives_the_connection_that_sent_it() {
     let mut env = env().await;
     let token = env.server.login("phone").await;
 
-    for _ in 0..10 {
+    for started in 1..=10 {
         let mut client = env.server.ws(&token).await;
 
         client.hello(None).await;
         client
             .send_command("start", start_command(None, None))
             .await;
+
+        // The server has the start once its row is listed; the connection drops before the reply.
+        assert!(poll(&mut env.client, |sessions| sessions.len() == started).await);
         drop(client);
     }
 
-    let settled = |sessions: &[dune_proto::model::session::Session]| {
-        sessions
-            .iter()
-            .all(|session| session.state == SessionState::Idle)
+    let settled = |sessions: &[Session]| {
+        sessions.len() == 10
+            && sessions
+                .iter()
+                .all(|session| session.state == SessionState::Idle)
     };
 
-    for _ in 0..100 {
-        let sessions = listed(&mut env.client).await;
+    assert!(
+        poll(&mut env.client, settled).await,
+        "{:?}",
+        listed(&mut env.client).await
+    );
+}
 
-        if settled(&sessions) {
-            return;
+/// Lists sessions until `check` holds, for up to five seconds.
+async fn poll(client: &mut support::WsClient, check: impl Fn(&[Session]) -> bool) -> bool {
+    for _ in 0..100 {
+        if check(&listed(client).await) {
+            return true;
         }
 
         tokio::time::sleep(Duration::from_millis(50)).await;
     }
 
-    panic!(
-        "a session stayed starting: {:?}",
-        listed(&mut env.client).await
-    );
+    false
 }
