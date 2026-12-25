@@ -59,6 +59,21 @@ async fn execute(state: &SharedState, command: Command) -> Result<Reply, Failure
             .ok_or_else(|| {
                 Failure::new(ErrorCode::NotAvailable, "this command is not available yet")
             }),
+        Command::ProjectCreate { .. }
+        | Command::ProjectImport { .. }
+        | Command::EngineProfileAdd { .. }
+        | Command::EngineProfileList
+        | Command::SessionStart { .. }
+        | Command::SessionPrompt { .. }
+        | Command::SessionSteer { .. }
+        | Command::SessionStop { .. }
+        | Command::SessionClose { .. }
+        | Command::SessionList { .. }
+        | Command::SessionTranscript { .. }
+        | Command::PermissionAnswer { .. } => Err(Failure::new(
+            ErrorCode::NotAvailable,
+            "this command is not available yet",
+        )),
         Command::Unknown => Err(Failure::new(ErrorCode::UnknownCommand, "unknown command")),
     }
 }

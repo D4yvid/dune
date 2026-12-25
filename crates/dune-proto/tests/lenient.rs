@@ -3,7 +3,9 @@
 use dune_proto::model::channel::{MessagePart, ThreadKind, ToolStatus};
 use dune_proto::model::inbox::InboxKind;
 use dune_proto::model::machine::MachineKind;
+use dune_proto::model::session::{EngineKind, SessionState};
 use dune_proto::model::team::AgentStatus;
+use dune_proto::model::transcript::SessionItem;
 use dune_proto::model::work_item::{WorkItemKind, WorkItemState};
 use dune_proto::{
     ClientFrame, Command, Envelope, Event, Reply, StreamFrame, WireError, decode_client,
@@ -229,4 +231,32 @@ fn an_envelope_roundtrips_through_try_encode() {
     let text = try_encode_envelope(&env).unwrap();
 
     assert_eq!(serde_json::from_str::<Envelope>(&text).unwrap(), env);
+}
+
+#[test]
+fn unknown_session_item_kind_decodes_to_unknown_inside_an_envelope() {
+    let text = r#"{"v":1,"seq":6,"ts":1,"type":"session.item","data":{"session_id":"s1","index":0,"item":{"kind":"hologram","frames":3}}}"#;
+    let env: Envelope = serde_json::from_str(text).unwrap();
+
+    match env.event {
+        Event::SessionItem { index, item, .. } => {
+            assert_eq!(index, 0);
+            assert_eq!(item, SessionItem::Unknown);
+        }
+        other => panic!("expected session.item, got {other:?}"),
+    }
+}
+
+#[test]
+fn unknown_session_state_decodes_to_unknown_inside_an_envelope() {
+    let text = r#"{"v":1,"seq":7,"ts":1,"type":"session.updated","data":{"id":"s1","project_id":null,"profile_id":"p1","engine":"warp-drive","title":"t","state":"dreaming","error":null,"created_at":1,"updated_at":2}}"#;
+    let env: Envelope = serde_json::from_str(text).unwrap();
+
+    match env.event {
+        Event::SessionUpdated(session) => {
+            assert_eq!(session.state, SessionState::Unknown);
+            assert_eq!(session.engine, EngineKind::Unknown);
+        }
+        other => panic!("expected session.updated, got {other:?}"),
+    }
 }

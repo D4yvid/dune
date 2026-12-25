@@ -18,6 +18,8 @@ pub enum ErrorCode {
     /// later.
     Busy,
     Internal,
+    /// A name or path is already taken.
+    Conflict,
     /// Decode-only sentinel for a code this build does not know; never sent
     /// on purpose.
     #[serde(other)]

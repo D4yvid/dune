@@ -1,0 +1,1 @@
+{"type":"command","id":"c2","command":{"kind":"session.start","profile_id":"p1","project_id":"proj1","title":"Fix the build","prompt":"Run the tests"}}

@@ -91,3 +91,28 @@ fn result_inbox_list() {
 fn hello_resume() {
     assert_client_roundtrip("hello-resume.json");
 }
+
+#[test]
+fn command_session_start() {
+    assert_client_roundtrip("command-session-start.json");
+}
+
+#[test]
+fn command_engine_profile_add() {
+    assert_client_roundtrip("command-engine-profile-add.json");
+}
+
+#[test]
+fn result_session_transcript() {
+    assert_envelope_roundtrip("result-session-transcript.json");
+}
+
+#[test]
+fn event_session_item() {
+    assert_envelope_roundtrip("event-session-item.json");
+}
+
+#[test]
+fn event_session_updated() {
+    assert_envelope_roundtrip("event-session-updated.json");
+}

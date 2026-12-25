@@ -7,7 +7,9 @@ use crate::error::ErrorData;
 use crate::model::channel::Message;
 use crate::model::inbox::InboxItem;
 use crate::model::machine::Machine;
+use crate::model::session::Session;
 use crate::model::team::Agent;
+use crate::model::transcript::SessionItem;
 use crate::model::work_item::WorkItem;
 use crate::reply::ResultData;
 
@@ -35,6 +37,16 @@ pub enum Event {
     WorkItemUpdated(WorkItem),
     #[serde(rename = "machine.updated")]
     MachineUpdated(Machine),
+    #[serde(rename = "session.updated")]
+    SessionUpdated(Session),
+    /// The item at `index` of a session transcript; an existing index
+    /// replaces the item.
+    #[serde(rename = "session.item")]
+    SessionItem {
+        session_id: String,
+        index: u32,
+        item: SessionItem,
+    },
     /// Decode-only sentinel for an event type this build does not know; never
     /// sent on purpose (it serializes as `{"type":"unknown"}`).
     #[serde(rename = "unknown")]
@@ -66,6 +78,13 @@ struct InboxData {
     items: Vec<InboxItem>,
 }
 
+#[derive(Deserialize)]
+struct SessionItemData {
+    session_id: String,
+    index: u32,
+    item: SessionItem,
+}
+
 fn payload<T: DeserializeOwned, E: serde::de::Error>(data: Value) -> Result<T, E> {
     serde_json::from_value(data).map_err(E::custom)
 }
@@ -91,6 +110,12 @@ impl<'de> Deserialize<'de> for Event {
             }
             "work_item.updated" => payload(raw.data).map(Event::WorkItemUpdated),
             "machine.updated" => payload(raw.data).map(Event::MachineUpdated),
+            "session.updated" => payload(raw.data).map(Event::SessionUpdated),
+            "session.item" => payload(raw.data).map(|d: SessionItemData| Event::SessionItem {
+                session_id: d.session_id,
+                index: d.index,
+                item: d.item,
+            }),
             _ => Ok(Event::Unknown),
         }
     }

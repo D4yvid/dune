@@ -6,7 +6,9 @@ use crate::model::device::Device;
 use crate::model::inbox::InboxItem;
 use crate::model::machine::Machine;
 use crate::model::project::Project;
+use crate::model::session::{EngineProfile, Session};
 use crate::model::team::{Agent, Team};
+use crate::model::transcript::SessionItem;
 use crate::model::work_item::WorkItem;
 
 /// The successful answer to a command, tagged by `kind`.
@@ -39,6 +41,22 @@ pub enum Reply {
     WorkItemList { items: Vec<WorkItem> },
     #[serde(rename = "machine.list")]
     MachineList { machines: Vec<Machine> },
+    #[serde(rename = "project")]
+    Project { project: Project },
+    #[serde(rename = "engine.profile")]
+    EngineProfile { profile: EngineProfile },
+    #[serde(rename = "engine.profile.list")]
+    EngineProfileList { profiles: Vec<EngineProfile> },
+    #[serde(rename = "session")]
+    Session { session: Session },
+    #[serde(rename = "session.list")]
+    SessionList { sessions: Vec<Session> },
+    #[serde(rename = "session.transcript")]
+    SessionTranscript {
+        items: Vec<SessionItem>,
+        from: u32,
+        total: u32,
+    },
     /// Decode-only sentinel for a kind this build does not know; never sent
     /// on purpose (it serializes as `{"kind":"unknown"}`).
     #[serde(other, rename = "unknown")]
