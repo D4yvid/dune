@@ -77,8 +77,7 @@ let {
 
   button.mention:hover,
   .link:hover {
-    background: var(--purple);
-    color: var(--bg-dim);
+    background: color-mix(in srgb, var(--purple) 30%, var(--bg-purple));
   }
 
   .mention :global(.avatar),

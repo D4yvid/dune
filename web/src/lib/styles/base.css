@@ -447,9 +447,9 @@ textarea.grow::placeholder {
   image-rendering: pixelated;
 }
 
+/* A softer fill on hover, so a purple icon (a method) still shows on it. */
 .mention-ref:hover {
-  background: var(--purple);
-  color: var(--bg-dim);
+  background: color-mix(in srgb, var(--purple) 30%, var(--bg-purple));
 }
 
 /* A shell command to copy, on a settings page. */
