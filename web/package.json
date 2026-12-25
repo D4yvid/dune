@@ -52,6 +52,8 @@
     "#lib/*": "./src/lib/*"
   },
   "dependencies": {
-    "bits-ui": "^2.24.3"
+    "bits-ui": "^2.24.3",
+    "dompurify": "^3.5.2",
+    "marked": "^18.4.4"
   }
 }

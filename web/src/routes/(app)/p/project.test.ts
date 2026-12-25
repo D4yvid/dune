@@ -72,3 +72,33 @@ test('the inbox is a pushed level across projects', async () => {
   expect(load({ params: { project: 'club-device' } }).pushed).toBe(true);
   expect(screen.getByText('3 pending · across all projects')).toBeInTheDocument();
 });
+
+test('a doc is a pushed level showing the doc', async () => {
+  const { load } = await import('./[project]/d/[doc]/+page.ts');
+  const { default: Page } = await import('./[project]/d/[doc]/+page.svelte');
+  const data = load({ params: { project: 'club-device', doc: 'plan-v2' } });
+  render(Page, { data });
+
+  expect(data.pushed).toBe(true);
+  expect(screen.getByRole('heading', { level: 1, name: 'plan v2: WA login' })).toBeInTheDocument();
+});
+
+test('a view is a pushed level showing the view', async () => {
+  const { load } = await import('./[project]/v/[view]/+page.ts');
+  const { default: Page } = await import('./[project]/v/[view]/+page.svelte');
+  const data = load({ params: { project: 'club-device', view: 'test-board' } });
+  render(Page, { data });
+
+  expect(data.pushed).toBe(true);
+  expect(screen.getByTitle('test board')).toBeInTheDocument();
+});
+
+test('a tool is a pushed level showing the tool', async () => {
+  const { load } = await import('./[project]/t/[tool]/+page.ts');
+  const { default: Page } = await import('./[project]/t/[tool]/+page.svelte');
+  const data = load({ params: { project: 'club-device', tool: 'codegraph' } });
+  render(Page, { data });
+
+  expect(data.pushed).toBe(true);
+  expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent('codegraph');
+});
