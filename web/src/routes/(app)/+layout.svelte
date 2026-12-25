@@ -2,7 +2,7 @@
 import { onMount, type Snippet } from 'svelte';
 import { afterNavigate, goto } from '$app/navigation';
 import { page } from '$app/state';
-import { auth, conversations, projects, setup } from '#lib/adapters/index.ts';
+import { auth, conversations, setup, workspace } from '#lib/adapters/index.ts';
 import { railActive } from '#lib/shell/active.ts';
 import { backTarget } from '#lib/shell/back.ts';
 import AppShell from '#lib/shell/AppShell.svelte';
@@ -30,7 +30,13 @@ onMount(() => {
 
   ready = true;
 
-  return conversations.subscribe(() => revision++);
+  const leaveChats = conversations.subscribe(() => revision++);
+  const leaveWorkspace = workspace.subscribe(() => revision++);
+
+  return () => {
+    leaveChats();
+    leaveWorkspace();
+  };
 });
 
 let revision = $state(0);
@@ -52,6 +58,11 @@ const chats = $derived.by(() => {
 
   return conversations.list();
 });
+const railProjects = $derived.by(() => {
+  void revision;
+
+  return workspace.projects();
+});
 const chatId = $derived(page.route.id === '/(app)/new-chat' ? 'new' : (page.params.id ?? null));
 
 const active = $derived(railActive(page.route.id, page.params));
@@ -60,7 +71,7 @@ const active = $derived(railActive(page.route.id, page.params));
 {#if ready}
   <AppShell narrow={viewport.narrow} pushed={page.data.pushed === true} onback={back}>
     {#snippet rail()}
-      <Rail projects={projects.list()} {active} />
+      <Rail projects={railProjects} {active} />
     {/snippet}
     {#snippet sidebar()}
       {#if active === 'home'}

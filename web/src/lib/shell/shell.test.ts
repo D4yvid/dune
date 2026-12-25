@@ -53,8 +53,8 @@ test('going from narrow to wide while pushed keeps the center visible', async ()
 });
 
 const projects = [
-  { id: 'club-device', name: 'club-device', pending: 1, working: false },
-  { id: 'dune', name: 'dune', pending: 0, working: true },
+  { id: 'club-device', name: 'club-device', icon: null, pending_for_owner: 1, agents_working: 0 },
+  { id: 'dune', name: 'dune', icon: null, pending_for_owner: 0, agents_working: 2 },
 ];
 
 test('the rail links Home, each project, New project and Settings, and marks the active one', () => {

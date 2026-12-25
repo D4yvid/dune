@@ -1,0 +1,173 @@
+import type { Agent } from '../proto/Agent.ts';
+import type { InboxItem } from '../proto/InboxItem.ts';
+import type { Machine } from '../proto/Machine.ts';
+import type { Message } from '../proto/Message.ts';
+import type { MessagePart } from '../proto/MessagePart.ts';
+import type { Project } from '../proto/Project.ts';
+import type { Team } from '../proto/Team.ts';
+import type { Thread } from '../proto/Thread.ts';
+import type { LocalStore } from './local-store.ts';
+import { clubAgents, clubMessages, clubTeams, clubThreads } from './workspace-seed.ts';
+import { clubDocs, clubSkills, clubSymbols, clubViews } from './workspace-seed-extras.ts';
+import {
+  moreAgents,
+  moreMessages,
+  moreTeams,
+  moreThreads,
+  projectList,
+  seedInbox,
+  seedMachines,
+} from './workspace-seed-more.ts';
+
+/* Frontend-only types until dune-proto has docs, views, skills and symbols. */
+
+/** `approval` is the id of the message holding the doc's approval part. */
+export type DocEntry = {
+  id: string;
+  projectId: string;
+  title: string;
+  markdown: string;
+  approval: string | null;
+};
+export type ViewEntry = { id: string; projectId: string; title: string; html: string };
+export type Skill = { name: string; scope: 'global' | 'project'; description: string };
+export type CodeSymbol = {
+  name: string;
+  kind: 'class' | 'function' | 'method' | 'field';
+  file: string;
+  line: number;
+};
+
+export type WorkspaceAdapter = {
+  projects(): Project[];
+  project(id: string): Project | null;
+  teams(projectId: string): Team[];
+  agents(projectId: string): Agent[];
+  /** Channels (parent null) first, then their threads. */
+  threads(projectId: string): Thread[];
+  closedCount(threadId: string): number;
+  messages(threadId: string): Message[];
+  /** Open items for the owner, newest first, across projects. */
+  inbox(): InboxItem[];
+  machines(): Machine[];
+  docs(projectId: string): DocEntry[];
+  views(projectId: string): ViewEntry[];
+  skills(projectId: string): Skill[];
+  symbols(projectId: string): CodeSymbol[];
+  approvalState(messageId: string): 'pending' | 'approved';
+  post(threadId: string, parts: MessagePart[]): Message;
+  /** Approves the message's approval and clears the inbox items that point at it. */
+  approve(messageId: string): void;
+  subscribe(listener: () => void): () => void;
+};
+
+const KEY = 'workspace';
+const CLOSED: Record<string, number> = { 'club-agents': 14 };
+
+/** What changes over the seed: owner messages and approvals. */
+type Changes = { posted: Message[]; approved: string[] };
+
+const teams = [...clubTeams, ...moreTeams];
+const agents = [...clubAgents, ...moreAgents];
+const threads = [...clubThreads, ...moreThreads];
+const seedMessages = [...clubMessages, ...moreMessages];
+
+const byProject = <T extends { projectId: string }>(items: T[], projectId: string) =>
+  items.filter((item) => item.projectId === projectId);
+
+export function localWorkspace(
+  store: LocalStore,
+  options: { now?: () => number } = {},
+): WorkspaceAdapter {
+  const now = options.now ?? Date.now;
+  const listeners = new Set<() => void>();
+
+  const changes = (): Changes => ({
+    posted: [],
+    approved: [],
+    ...store.get<Partial<Changes>>(KEY),
+  });
+
+  const save = (next: Changes) => {
+    store.set(KEY, next);
+    for (const listener of listeners) listener();
+  };
+
+  const inbox = () => {
+    const approved = new Set(changes().approved);
+
+    return seedInbox
+      .filter((item) => !approved.has(item.message_id))
+      .sort((a, b) => b.created_at - a.created_at);
+  };
+
+  const project = (id: string): Project | null => {
+    const found = projectList.find((p) => p.id === id);
+
+    if (!found) return null;
+
+    const teamIds = new Set(teams.filter((t) => t.project_id === id).map((t) => t.id));
+
+    return {
+      id: found.id,
+      name: found.name,
+      icon: null,
+      pending_for_owner: inbox().filter((item) => item.project_id === id).length,
+      agents_working: agents.filter((a) => teamIds.has(a.team_id) && a.status === 'working').length,
+    };
+  };
+
+  return {
+    projects: () => projectList.flatMap((p) => project(p.id) ?? []),
+    project,
+    teams: (projectId) => teams.filter((t) => t.project_id === projectId),
+    agents(projectId) {
+      const teamIds = new Set(teams.filter((t) => t.project_id === projectId).map((t) => t.id));
+
+      return agents.filter((a) => teamIds.has(a.team_id));
+    },
+    threads: (projectId) =>
+      threads
+        .filter((t) => t.project_id === projectId)
+        .sort((a, b) => Number(a.parent !== null) - Number(b.parent !== null)),
+    closedCount: (threadId) => CLOSED[threadId] ?? 0,
+    messages: (threadId) =>
+      [...seedMessages, ...changes().posted]
+        .filter((m) => m.thread_id === threadId)
+        .sort((a, b) => a.at - b.at),
+    inbox,
+    machines: () => seedMachines,
+    docs: (projectId) => byProject(clubDocs, projectId),
+    views: (projectId) => byProject(clubViews, projectId),
+    skills: (projectId) => (projectId === 'club-device' ? clubSkills : []),
+    symbols: (projectId) => (projectId === 'club-device' ? clubSymbols : []),
+    approvalState: (messageId) => (changes().approved.includes(messageId) ? 'approved' : 'pending'),
+    post(threadId, parts) {
+      const posted: Message = {
+        id: crypto.randomUUID(),
+        thread_id: threadId,
+        author: 'owner',
+        at: now(),
+        parts,
+        seen_by: [],
+      };
+
+      const current = changes();
+      save({ ...current, posted: [...current.posted, posted] });
+
+      return posted;
+    },
+    approve(messageId) {
+      const current = changes();
+
+      if (current.approved.includes(messageId)) return;
+
+      save({ ...current, approved: [...current.approved, messageId] });
+    },
+    subscribe(listener) {
+      listeners.add(listener);
+
+      return () => listeners.delete(listener);
+    },
+  };
+}

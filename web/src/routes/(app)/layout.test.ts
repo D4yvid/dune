@@ -59,3 +59,16 @@ test('a new conversation shows up in the sidebar at once', async () => {
 
   expect(await screen.findByRole('link', { name: /Brand new chat/ })).toBeInTheDocument();
 });
+
+test('approving clears the project pip in the rail', async () => {
+  const { auth, setup, workspace } = await import('#lib/adapters/index.ts');
+  await auth.login('dune-demo');
+  setup.save({ ...setup.state(), done: true });
+  await open();
+  const club = await screen.findByRole('link', { name: 'club-device' });
+  expect(club.querySelector('.pip')).toHaveTextContent('1');
+
+  workspace.approve('club-m6');
+
+  await vi.waitFor(() => expect(club.querySelector('.pip')).toBeNull());
+});

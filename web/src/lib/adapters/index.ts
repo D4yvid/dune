@@ -1,8 +1,8 @@
 import { type AuthAdapter, deviceName, liveAuth, localAuth } from './auth.ts';
 import { browserStorage, localStore } from './local-store.ts';
 import { type ConversationsAdapter, localConversations } from './conversations.ts';
-import { localProjects, type ProjectsAdapter } from './projects.ts';
 import { localSetup, type SetupAdapter } from './setup.ts';
+import { localWorkspace, type WorkspaceAdapter } from './workspace.ts';
 
 /**
  * `local` (the default for now) runs the whole UI in the browser, with data
@@ -21,8 +21,8 @@ export const auth: AuthAdapter =
 /** Onboarding choices and installs; local until the daemon has `engine.*` and `tool.*`. */
 export const setup: SetupAdapter = localSetup(store);
 
-/** The projects in the rail: local in both modes until the daemon has a project API. */
-export const projects: ProjectsAdapter = localProjects(store);
+/** Projects, teams, channels, inbox and machines: the v9 scenario, local until the daemon is wired. */
+export const workspace: WorkspaceAdapter = localWorkspace(store);
 
 /** Conversations without a project (Home): local in both modes until the daemon has them. */
 export const conversations: ConversationsAdapter = localConversations(store);

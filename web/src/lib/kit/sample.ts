@@ -1,5 +1,4 @@
 import type { Agent } from '../proto/Agent.ts';
-import type { Machine } from '../proto/Machine.ts';
 
 /** The v9 scenario (invented data), for the kit page. */
 function agent(
@@ -36,18 +35,5 @@ export const agents: Agent[] = [
   agent('John', 'tester', 'claude', 'sonnet', 'error', 'test runner crashed'),
 ];
 
-function machine(
-  name: string,
-  kind: Machine['kind'],
-  usage: Machine['usage'],
-  usedBy: string[] = [],
-): Machine {
-  return { id: name, name, kind, online: true, version: '0.1.0', usage, used_by: usedBy };
-}
-
-export const machines: Machine[] = [
-  machine('build-box', 'node', { cpu_pct: 72, mem_pct: 32, disk_pct: 28 }, ['Mark', 'Leo']),
-  machine('devbox', 'node', { cpu_pct: 18, mem_pct: 47, disk_pct: 61 }, ['Tony']),
-  machine('mac', 'node', null),
-  machine('prod', 'ssh', null),
-];
+/** Machines come from the workspace seed, so the kit and the app share them. */
+export { seedMachines as machines } from '../adapters/workspace-seed-more.ts';

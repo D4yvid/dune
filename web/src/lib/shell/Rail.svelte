@@ -1,6 +1,6 @@
 <script lang="ts">
 import ServerIcon from '../components/ServerIcon.svelte';
-import type { Project } from '../adapters/projects.ts';
+import type { Project } from '../proto/Project.ts';
 
 let {
   projects,
@@ -20,8 +20,8 @@ let {
       <ServerIcon
         label={project.name}
         href="/p/{project.id}"
-        pending={project.pending}
-        working={project.working}
+        pending={project.pending_for_owner}
+        working={project.agents_working > 0}
         active={active === project.id}
       />
     {/each}
