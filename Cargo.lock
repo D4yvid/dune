@@ -458,6 +458,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "dune-core"
+version = "0.1.0"
+dependencies = [
+ "dune-proto",
+ "proptest",
+ "serde_json",
+]
+
+[[package]]
 name = "dune-daemon"
 version = "0.1.0"
 dependencies = [

@@ -1,3 +1,6 @@
 dune reuses code from moe (https://github.com/ry-diffusion/moe), AGPL-3.0-only.
 
 dune is licensed under AGPL-3.0-only. See LICENSE.
+
+Ported from moe: the transcript fold in crates/dune-core/src/transcript/{apply,tools,permission}.rs
+(crates/moe-core/src/transcript/{apply,tools,permission}.rs).
