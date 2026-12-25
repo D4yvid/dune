@@ -55,7 +55,7 @@ const base = $derived(`/p/${projectId}`);
 
   {#if data.inbox.length > 0}
     <section>
-      <h2>Inbox</h2>
+      <h2>Needs your attention</h2>
       <div class="cards">
         {#each data.inbox as { item, where } (item.id)}
           <InboxCard kind={item.kind} title={item.title} summary={item.summary} href="{base}/c/{item.thread_id}" {where} />
@@ -115,6 +115,11 @@ const base = $derived(`/p/${projectId}`);
   .cards {
     display: grid;
     gap: var(--space-4);
+  }
+
+  /* Inside the card the inbox cards take its whole width. */
+  .cards :global(> a.card) {
+    max-width: none;
   }
 
   .title {

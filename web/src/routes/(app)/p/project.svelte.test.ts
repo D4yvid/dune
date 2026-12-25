@@ -72,7 +72,7 @@ test("the inbox is a pushed level: the project's overview, with its inbox", asyn
   render(Page, { data: { project: 'club-device' } });
 
   expect(load({ params: { project: 'club-device' } }).pushed).toBe(true);
-  expect(screen.getByRole('heading', { name: 'Inbox' })).toBeInTheDocument();
+  expect(screen.getByRole('heading', { name: 'Needs your attention' })).toBeInTheDocument();
   expect(
     screen
       .getAllByRole('link')
