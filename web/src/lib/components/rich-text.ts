@@ -1,5 +1,6 @@
 import { mentionChip } from './mention-chip.ts';
-import { linkMentions, type Mentionable } from './mentionables.ts';
+import { parseDirectives } from './directives.ts';
+import { linkMentions, type Mentionable, resolveDirective } from './mentionables.ts';
 import { findQuery } from './mentions.ts';
 
 /** Keeps a line break at the very end visible; never part of the text. */
@@ -110,6 +111,16 @@ export function insertText(root: HTMLElement, text: string): void {
   caretAfter(node);
 }
 
+/** Puts the caret at `offset` in a text node. */
+export function caretAt(node: Text, offset: number): void {
+  const selection = node.ownerDocument.getSelection();
+  const range = node.ownerDocument.createRange();
+  range.setStart(node, offset);
+  range.collapse(true);
+  selection?.removeAllRanges();
+  selection?.addRange(range);
+}
+
 /** Puts the caret at the end of the field. */
 export function caretToEnd(root: HTMLElement): void {
   const selection = root.ownerDocument.getSelection();
@@ -157,4 +168,37 @@ export function selectionText(selection: Selection | null): string | null {
   const fragment = selection.getRangeAt(0).cloneContents();
 
   return fragment.querySelector('[data-token]') ? serialize(fragment) : null;
+}
+
+/**
+ * A directive typed by hand (`{!@work-item(id: "CLUB-28")!}`) turns into its chip the moment its
+ * closing `!}` lands at the caret, when it cites something known. Whether one did.
+ */
+export function chipTypedDirective(root: HTMLElement, mentionables: Mentionable[]): boolean {
+  const selection = root.ownerDocument.getSelection();
+  const node = selection?.anchorNode;
+
+  if (!selection?.isCollapsed || !(node instanceof Text) || !root.contains(node)) return false;
+
+  const end = selection.anchorOffset;
+  const start = node.data.lastIndexOf('{!@', end);
+  const typed = node.data.slice(start, end);
+  const [only, extra] = start < 0 || node.data[start - 1] === '\\' ? [] : parseDirectives(typed);
+  const mention =
+    only && !extra && 'directive' in only && only.raw === typed
+      ? resolveDirective(only.directive, mentionables)
+      : null;
+
+  if (!mention) return false;
+
+  const range = root.ownerDocument.createRange();
+  range.setStart(node, start);
+  range.setEnd(node, end);
+  range.deleteContents();
+  const chip = mentionChip(mention, false);
+  chip.setAttribute('contenteditable', 'false');
+  range.insertNode(chip);
+  caretAfter(chip);
+
+  return true;
 }

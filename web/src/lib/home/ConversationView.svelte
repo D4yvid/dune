@@ -3,6 +3,7 @@ import { onMount, tick } from 'svelte';
 import { conversations } from '#lib/adapters/index.ts';
 import Composer from '#lib/components/Composer.svelte';
 import ChatMessage from '#lib/components/ChatMessage.svelte';
+import RichText from '#lib/components/RichText.svelte';
 import { agentById } from '#lib/home/agents.ts';
 import NotFound from '#lib/shell/NotFound.svelte';
 
@@ -67,7 +68,7 @@ async function send(body: string) {
         avatar={message.author === 'owner' ? null : (agent?.logo ?? null)}
         time={time(message.at)}
         datetime={new Date(message.at).toISOString()}
-        continued={follows(messages[i - 1], message)}><span class="body">{message.body}</span></ChatMessage
+        continued={follows(messages[i - 1], message)}><RichText text={message.body} breaks /></ChatMessage
       >
     {/each}
   </div>
@@ -107,10 +108,6 @@ async function send(body: string) {
     min-height: 0;
     padding: var(--space-5) var(--space-7);
     overflow-y: auto;
-  }
-
-  .body {
-    white-space: pre-wrap;
   }
 
   .compose {

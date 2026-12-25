@@ -16,7 +16,7 @@ test('renders text, mention chips, team mentions and tool lines', () => {
 
   expect(container).toHaveTextContent('Hi');
   expect(screen.getByText('Tony')).toBeInTheDocument();
-  expect(screen.getByText('Devs')).toBeInTheDocument();
+  expect(screen.getByText('@Devs')).toBeInTheDocument();
   expect(container.querySelector('.tool')).toHaveTextContent('build · on build-box');
 });
 

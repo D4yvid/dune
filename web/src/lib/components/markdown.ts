@@ -1,5 +1,6 @@
 import createDOMPurify from 'dompurify';
 import { marked } from 'marked';
+import { parseDirectives } from './directives.ts';
 
 /** Agent-written docs get plain markdown only: no styles, forms, frames or remote requests. */
 const ALLOWED_TAGS = [
@@ -21,6 +22,7 @@ const ALLOWED_TAGS = [
   'ol',
   'p',
   'pre',
+  'span',
   'strong',
   'table',
   'tbody',
@@ -31,7 +33,40 @@ const ALLOWED_TAGS = [
   'ul',
 ];
 
-const ALLOWED_ATTR = ['href', 'src', 'alt', 'title', 'target', 'rel', 'align'];
+const ALLOWED_ATTR = ['href', 'src', 'alt', 'title', 'target', 'rel', 'align', 'data-directive'];
+
+const escapeHtml = (text: string) =>
+  text
+    .replaceAll('&', '&amp;')
+    .replaceAll('<', '&lt;')
+    .replaceAll('>', '&gt;')
+    .replaceAll('"', '&quot;');
+
+/**
+ * dune directives (DESIGN §11.9) in prose come out whole, marked, for the chips to find; marked
+ * never reaches them in code, and an escaped one (`\{!`) is plain text by then.
+ */
+marked.use({
+  extensions: [
+    {
+      name: 'directive',
+      level: 'inline',
+      start: (src: string) => {
+        const at = src.indexOf('{!@');
+
+        return at < 0 ? undefined : at;
+      },
+      tokenizer(src: string) {
+        if (!src.startsWith('{!@')) return undefined;
+
+        const [first] = parseDirectives(src);
+
+        return first && 'directive' in first ? { type: 'directive', raw: first.raw } : undefined;
+      },
+      renderer: (token) => `<span data-directive="">${escapeHtml(token.raw)}</span>`,
+    },
+  ],
+});
 
 /** A private instance, so the link hook never reaches other DOMPurify users. */
 const purify = createDOMPurify(window);
@@ -50,9 +85,9 @@ purify.addHook('afterSanitizeAttributes', (node) => {
   node.setAttribute('rel', 'noopener noreferrer');
 });
 
-/** Markdown to HTML that is safe for `{@html}`. */
-export function renderMarkdown(source: string): string {
-  const html = marked.parse(source, { async: false, gfm: true });
+/** Markdown to HTML that is safe for `{@html}`; `breaks` keeps single line breaks, as chat does. */
+export function renderMarkdown(source: string, { breaks = false } = {}): string {
+  const html = marked.parse(source, { async: false, gfm: true, breaks });
 
   return purify.sanitize(html, { ALLOWED_TAGS, ALLOWED_ATTR });
 }

@@ -7,7 +7,9 @@ import MentionOptions from './MentionOptions.svelte';
 import { searchMentionables } from './mention-search.ts';
 import type { Mentionable } from './mentionables.ts';
 import {
+  caretAt,
   caretToEnd,
+  chipTypedDirective,
   insertChip,
   insertRich,
   insertText,
@@ -16,6 +18,12 @@ import {
   selectionText,
   serialize,
 } from './rich-text.ts';
+import {
+  type DirectiveQuery,
+  directiveOptions,
+  directiveQueryAt,
+  syntaxOf,
+} from './directive-complete.ts';
 
 /**
  * The one text box for everything written in markdown (chat, comments, replies): Enter sends,
@@ -40,11 +48,19 @@ const id = $props.id();
 let body = $state('');
 let files = $state<File[]>([]);
 let query = $state<RichQuery | null>(null);
+/** A directive typed by hand, with its own completion (DESIGN §11.9). */
+let directive = $state<DirectiveQuery | null>(null);
 let chosen = $state(0);
 let dismissed = $state(false);
 let field = $state<HTMLDivElement | null>(null);
 
-const options = $derived(query && !dismissed ? searchMentionables(mentionables, query.query) : []);
+const options = $derived.by(() => {
+  if (dismissed) return [];
+
+  if (directive) return directiveOptions(directive, mentionables);
+
+  return query ? searchMentionables(mentionables, query.query) : [];
+});
 const open = $derived(options.length > 0);
 const ready = $derived(body.trim() !== '' || files.length > 0);
 
@@ -64,8 +80,10 @@ export function focus(prefill?: string) {
 function track() {
   if (!field) return;
 
+  chipTypedDirective(field, mentionables);
   body = serialize(field);
-  query = queryAt(field);
+  directive = directiveQueryAt(field);
+  query = directive ? null : queryAt(field);
   dismissed = false;
   chosen = 0;
 }
@@ -78,9 +96,18 @@ function onkeyup(event: KeyboardEvent) {
 }
 
 function insert(mention: Mentionable) {
-  if (!query || !field) return;
+  const at = directive ?? query;
 
-  insertChip(query, mention);
+  if (!at || !field) return;
+
+  const written = syntaxOf(mention);
+
+  if (written === undefined) insertChip(at, mention);
+  else {
+    at.node.replaceData(at.start, at.end - at.start, written);
+    caretAt(at.node, at.start + written.length);
+  }
+
   track();
 }
 

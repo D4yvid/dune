@@ -1,4 +1,4 @@
-import { KIND_TITLE, type Mentionable, type MentionKind, tokenOf } from './mentionables.ts';
+import { KIND_TITLE, type Mentionable, type MentionKind, shortToken } from './mentionables.ts';
 
 /** A search result: the mention and which characters of its label matched, to highlight them. */
 export type MentionMatch = { mention: Mentionable; hits: number[] };
@@ -97,7 +97,7 @@ const kindsFor = (prefix: string): MentionKind[] => {
 
 const matchMention = (query: string, m: Mentionable): Hit | null => {
   const label = matchText(query, m.label);
-  const token = matchText(query, tokenOf(m).slice(1));
+  const token = matchText(query, shortToken(m));
 
   if (label && (!token || label.score >= token.score - 50)) return label;
 

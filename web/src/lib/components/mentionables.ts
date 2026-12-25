@@ -1,4 +1,5 @@
 import type { IconName } from '../icons/paths.ts';
+import { type Directive, formatDirective, parseDirectives } from './directives.ts';
 
 /** Everything in a project that `@` can cite, so a message or comment can point an agent at it. */
 export type MentionKind =
@@ -40,8 +41,38 @@ export const KIND_TITLE: Record<MentionKind, string> = {
   channel: 'Channels',
 };
 
-/** The text a mention is written as: `@Tony` for an agent, `@kind:id` for anything else. */
-export const tokenOf = (m: Mentionable) => (m.kind === 'agent' ? `@${m.id}` : `@${m.kind}:${m.id}`);
+/** The directive (DESIGN §11.9) each kind is written as, and the argument its id goes in. */
+export const DIRECTIVES: Record<MentionKind, [name: string, key: string]> = {
+  agent: ['agent', 'name'],
+  work: ['work-item', 'id'],
+  file: ['file', 'path'],
+  doc: ['doc', 'path'],
+  view: ['view', 'name'],
+  symbol: ['code-reference', 'symbol'],
+  machine: ['state-machine', 'name'],
+  state: ['state', 'name'],
+  terminal: ['terminal', 'id'],
+  skill: ['skill', 'name'],
+  channel: ['channel', 'name'],
+};
+
+/** The text a mention is written as: a directive, `{!@work-item(id: "CLUB-28")!}`. */
+export function tokenOf(m: Mentionable): string {
+  const [name, key] = DIRECTIVES[m.kind];
+
+  return formatDirective(name, { [key]: m.id });
+}
+
+/** The short form search matches a query against: `Tony` for an agent, `kind:id` for the rest. */
+export const shortToken = (m: Mentionable) => (m.kind === 'agent' ? m.id : `${m.kind}:${m.id}`);
+
+/** What a directive cites among the known mentionables; null for one that resolves to nothing. */
+export function resolveDirective(d: Directive, all: Mentionable[]): Mentionable | null {
+  const entry = Object.entries(DIRECTIVES).find(([, [name]]) => name === d.name);
+  const id = entry ? d.args[entry[1][1]] : undefined;
+
+  return (entry && all.find((m) => m.kind === entry[0] && m.id === String(id))) ?? null;
+}
 
 export type MentionSegment = { text: string } | { mention: Mentionable };
 
@@ -58,10 +89,34 @@ const resolve = (all: Mentionable[], match: RegExpMatchArray) => {
   return all.find((m) => m.kind === 'work' && m.id === work);
 };
 
-/** Splits text at each mention of something known; unknown tokens stay text. */
+/**
+ * Splits text at each mention of something known: a directive, or the short forms people type
+ * (`@Tony`, `@work:CLUB-28`, a bare CLUB-28). Unknown ones stay text, as written.
+ */
 export function linkMentions(text: string, all: Mentionable[]): MentionSegment[] {
   if (all.length === 0) return [{ text }];
 
+  const segments = parseDirectives(text).flatMap((segment): MentionSegment[] => {
+    if ('text' in segment) return linkShort(segment.text, all);
+
+    const mention = resolveDirective(segment.directive, all);
+
+    return [mention ? { mention } : { text: segment.raw }];
+  });
+
+  return segments.reduce<MentionSegment[]>((out, segment) => {
+    const last = out.at(-1);
+
+    if (last && 'text' in last && 'text' in segment)
+      out[out.length - 1] = { text: last.text + segment.text };
+    else out.push(segment);
+
+    return out;
+  }, []);
+}
+
+/** The short forms only (`@Tony`, `@work:CLUB-28`, CLUB-28); directives stay text. */
+export function linkShort(text: string, all: Mentionable[]): MentionSegment[] {
   const segments: MentionSegment[] = [];
   let last = 0;
 

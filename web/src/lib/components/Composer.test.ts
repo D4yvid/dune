@@ -50,13 +50,13 @@ test('typing @Pe lists Pearl and Pentest, and Enter inserts @Pearl', async () =>
   expect(field.querySelector('.mention-ref')).toHaveTextContent('Pearl');
 });
 
-test('@ cites more than agents: a work item goes in as @work:id', async () => {
+test('@ cites more than agents: a work item goes in as its directive', async () => {
   const { field, onsend } = setup();
 
   await userEvent.type(field, 'see @club');
   expect(names()).toEqual(['CLUB-28']);
   await userEvent.keyboard('{Enter}{Enter}');
-  expect(onsend).toHaveBeenCalledWith('see @work:CLUB-28', []);
+  expect(onsend).toHaveBeenCalledWith('see {!@work-item(id: "CLUB-28")!}', []);
 });
 
 test('arrows move the choice and Tab inserts it', async () => {
@@ -170,7 +170,7 @@ test('a chosen mention shows as a chip in the field and goes out as its token', 
   expect(chip).toHaveTextContent('Outbox.kt');
   expect(chip).toHaveAttribute('contenteditable', 'false');
   await userEvent.keyboard('{Enter}');
-  expect(onsend).toHaveBeenCalledWith('look at @file:app/Outbox.kt', []);
+  expect(onsend).toHaveBeenCalledWith('look at {!@file(path: "app/Outbox.kt")!}', []);
 });
 
 test('pasting text with mention tokens brings the chips back', async () => {
@@ -184,5 +184,40 @@ test('pasting text with mention tokens brings the chips back', async () => {
   ]);
 
   await userEvent.keyboard('{Enter}');
-  expect(onsend).toHaveBeenCalledWith('ping @Tony about @work:CLUB-28', []);
+  expect(onsend).toHaveBeenCalledWith(
+    'ping {!@agent(name: "Tony")!} about {!@work-item(id: "CLUB-28")!}',
+    [],
+  );
+});
+
+test('a directive typed by hand completes its syntax, then its target, into a chip', async () => {
+  const onsend = vi.fn();
+
+  render(Composer, { placeholder: 'Message', onsend, mentionables });
+  const field = screen.getByRole('textbox', { name: 'Message' });
+
+  await userEvent.click(field);
+  await userEvent.type(field, 'see {{!@work');
+  await userEvent.click(screen.getByRole('option', { name: /work-item/ }));
+  await userEvent.type(field, 'CLUB');
+  await userEvent.click(screen.getByRole('option', { name: /CLUB-28/ }));
+  await userEvent.keyboard('{Enter}');
+
+  expect(onsend).toHaveBeenCalledWith('see {!@work-item(id: "CLUB-28")!}', []);
+});
+
+test('a whole directive typed by hand turns into its chip as it closes', async () => {
+  const onsend = vi.fn();
+
+  render(Composer, { placeholder: 'Message', onsend, mentionables });
+  const field = screen.getByRole('textbox', { name: 'Message' });
+
+  await userEvent.click(field);
+  await userEvent.type(field, '{{!@work-item(id: "CLUB-28")!}');
+  await userEvent.keyboard('{Escape}');
+
+  expect(field.querySelector('[data-token]')).toHaveAttribute(
+    'data-token',
+    '{!@work-item(id: "CLUB-28")!}',
+  );
 });

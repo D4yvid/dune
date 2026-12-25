@@ -19,9 +19,14 @@ const file: Mentionable = {
 
 const all = [tony, item, file];
 
-test('agents are written by name, everything else as @kind:id', () => {
-  expect(tokenOf(tony)).toBe('@Tony');
-  expect(tokenOf(file)).toBe('@file:app/Outbox.kt');
+test('mentions are written as directives, which link back to what they cite', () => {
+  expect(tokenOf(tony)).toBe('{!@agent(name: "Tony")!}');
+  expect(tokenOf(file)).toBe('{!@file(path: "app/Outbox.kt")!}');
+  expect(linkMentions(`ask ${tokenOf(tony)} {!@agent(name: "Nobody")!}`, all)).toEqual([
+    { text: 'ask ' },
+    { mention: tony },
+    { text: ' {!@agent(name: "Nobody")!}' },
+  ]);
 });
 
 test('tokens, agent names and bare work item ids become mentions; trailing punctuation stays text', () => {
