@@ -185,7 +185,33 @@ export const clubSymbols: CodeSymbol[] = [
   sym('DeviceLink.pair', 'method', DL, 25, 'pair(device: Device): Boolean'),
   sym('AdbBridge', 'class', AB, 5),
   sym('AdbBridge.send', 'method', AB, 30, 'send(cmd: String): Result'),
-  sym('connectAll', 'function', AB, 80, 'connectAll(hosts: List<String>)'),
+  {
+    ...sym('connectAll', 'function', AB, 80, 'connectAll(hosts: List<String>)'),
+    namespace: 'club.tools.adb',
+  },
+  {
+    ...sym(
+      'formatPhone',
+      'function',
+      'app/src/main/java/club/login/Phones.kt',
+      6,
+      'formatPhone(raw: String): String',
+    ),
+    namespace: 'club.login',
+  },
+  {
+    ...sym(
+      'MAX_DIGITS',
+      'constant',
+      'app/src/main/java/club/login/Phones.kt',
+      3,
+      'MAX_DIGITS = 15',
+    ),
+    namespace: 'club.login',
+  },
+  sym('Adb', 'module', 'tools/adb/Adb.kt', 1),
+  sym('Adb.DEFAULT_PORT', 'constant', 'tools/adb/Adb.kt', 3, 'DEFAULT_PORT = 5037'),
+  sym('Adb.devices', 'function', 'tools/adb/Adb.kt', 8, 'devices(): List<Device>'),
   sym('MainActivity', 'class', 'app/src/main/java/club/MainActivity.java', 10),
   sym(
     'MainActivity.onCreate',

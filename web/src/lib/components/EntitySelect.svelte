@@ -11,6 +11,8 @@ export type EntityOption = {
   icon?: IconName;
   /** A team hue for the title (see hue.ts). */
   hue?: string;
+  /** The start icon's color, as a palette token (`var(--yellow)`). */
+  iconColor?: string;
 };
 </script>
 
@@ -55,7 +57,7 @@ const items = $derived(options.map((o) => ({ value: o.value, label: o.title })))
 
 {#snippet entity(option: EntityOption, compact = false)}
   <span class="entity">
-    <span class="lead">{@render lead(option)}</span>
+    <span class="lead" style:color={option.iconColor}>{@render lead(option)}</span>
     <span class="text">
       <span class="title" data-hue={option.hue}>{option.title}</span>
       {#if option.subtitle && !compact}<span class="subtitle">{option.subtitle}</span>{/if}

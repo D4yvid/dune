@@ -4,14 +4,23 @@ import type { IconName } from '../icons/paths.ts';
 /** A container (class, struct, …) and its members, or a file's loose functions. */
 export type SymbolSection = {
   head: CodeSymbol | null;
-  /** For a section with no container: the file its loose symbols live in. */
+  /** The container's file, or for loose symbols the file of the first one. */
   file: string;
+  /** For loose symbols: the package or namespace that reaches them. */
+  namespace: string | null;
   members: CodeSymbol[];
 };
 
-const CONTAINERS: ReadonlySet<SymbolKind> = new Set(['class', 'struct', 'interface', 'enum']);
+export const CONTAINERS: ReadonlySet<string> = new Set([
+  'module',
+  'class',
+  'struct',
+  'interface',
+  'enum',
+]);
 
 export const KIND_ICON: Record<SymbolKind, IconName> = {
+  module: 'box',
   class: 'letter-c-circle',
   struct: 'letter-s-circle',
   interface: 'letter-i-circle',
@@ -20,6 +29,31 @@ export const KIND_ICON: Record<SymbolKind, IconName> = {
   function: 'letter-f-circle',
   field: 'letter-p-circle',
   constant: 'letter-k-circle',
+};
+
+/** Each kind's color, as a palette token. */
+export const KIND_COLOR: Record<SymbolKind, string> = {
+  module: 'var(--fg)',
+  class: 'var(--yellow)',
+  struct: 'var(--orange)',
+  interface: 'var(--blue)',
+  enum: 'var(--aqua)',
+  method: 'var(--purple)',
+  function: 'var(--purple)',
+  field: 'var(--green)',
+  constant: 'var(--red)',
+};
+
+export const KIND_LABEL: Record<SymbolKind, string> = {
+  module: 'Modules',
+  class: 'Classes',
+  struct: 'Structs',
+  interface: 'Interfaces',
+  enum: 'Enums',
+  method: 'Methods',
+  function: 'Functions',
+  field: 'Fields',
+  constant: 'Constants',
 };
 
 /** `LoginManager.start` → `start`. */
@@ -39,7 +73,7 @@ function subsequence(needle: string, hay: string): boolean {
 }
 
 const haystack = (s: CodeSymbol) =>
-  `${s.name} ${s.kind} ${s.signature ?? ''} ${s.file}`.toLowerCase();
+  `${s.name} ${s.kind} ${s.signature ?? ''} ${s.namespace ?? ''} ${s.file}`.toLowerCase();
 
 /** Every word of the query is in the symbol's name, kind, signature or file, or spells its name in order. */
 export function matches(s: CodeSymbol, query: string): boolean {
@@ -57,10 +91,28 @@ export function matches(s: CodeSymbol, query: string): boolean {
  * Sections in file order. A container that matches keeps all its members; one
  * that does not keeps the members that match, and drops out with none.
  */
-export function symbolSections(symbols: CodeSymbol[], query: string): SymbolSection[] {
+export function symbolSections(symbols: CodeSymbol[], query: string, kind = ''): SymbolSection[] {
+  const sections = groupSections(symbols, query);
+
+  if (!kind) return sections;
+
+  if (CONTAINERS.has(kind)) return sections.filter((s) => s.head?.kind === kind);
+
+  return sections
+    .map((s) => ({ ...s, members: s.members.filter((m) => m.kind === kind) }))
+    .filter((s) => s.members.length > 0);
+}
+
+function groupSections(symbols: CodeSymbol[], query: string): SymbolSection[] {
   const heads = symbols.filter((s) => CONTAINERS.has(s.kind));
   const owner = (s: CodeSymbol) => heads.find((h) => s.name.startsWith(`${h.name}.`)) ?? null;
-  const sections: SymbolSection[] = heads.map((head) => ({ head, file: head.file, members: [] }));
+  const sections: SymbolSection[] = heads.map((head) => ({
+    head,
+    file: head.file,
+    namespace: null,
+    members: [],
+  }));
+
   const loose = new Map<string, SymbolSection>();
 
   for (const s of symbols) {
@@ -72,9 +124,16 @@ export function symbolSections(symbols: CodeSymbol[], query: string): SymbolSect
     if (section) {
       section.members.push(s);
     } else {
-      const bucket = loose.get(s.file) ?? { head: null, file: s.file, members: [] };
+      const key = s.namespace ?? s.file;
+      const bucket = loose.get(key) ?? {
+        head: null,
+        file: s.file,
+        namespace: s.namespace ?? null,
+        members: [],
+      };
+
       bucket.members.push(s);
-      loose.set(s.file, bucket);
+      loose.set(key, bucket);
     }
   }
 

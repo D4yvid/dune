@@ -29,7 +29,8 @@ test('symbols group members under their container and the search reads names, ki
   await userEvent.type(search, 'adb/');
   expect(screen.getAllByRole('region').map((r) => r.getAttribute('aria-label'))).toEqual([
     'AdbBridge',
-    'tools/adb/AdbBridge.kt',
+    'Adb',
+    'club.tools.adb',
   ]);
 
   await userEvent.clear(search);

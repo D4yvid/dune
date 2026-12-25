@@ -96,13 +96,23 @@ export type Worktree = {
 };
 export type Skill = { name: string; scope: 'global' | 'project'; description: string };
 export type SymbolKind =
-  'class' | 'struct' | 'interface' | 'enum' | 'function' | 'method' | 'field' | 'constant';
+  | 'module'
+  | 'class'
+  | 'struct'
+  | 'interface'
+  | 'enum'
+  | 'function'
+  | 'method'
+  | 'field'
+  | 'constant';
 /** A symbol in the code; a member's name is `Owner.member`. */
 export type CodeSymbol = {
   name: string;
   kind: SymbolKind;
   /** How it reads in code: `start(phone: String): Boolean`. */
   signature?: string;
+  /** The package or namespace that reaches it (`club.tools.adb`), for symbols outside a container. */
+  namespace?: string;
   file: string;
   line: number;
 };
