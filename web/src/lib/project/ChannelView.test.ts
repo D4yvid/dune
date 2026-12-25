@@ -112,3 +112,13 @@ test('approving does not jump the feed to the bottom', async () => {
 
   expect(feed.scrollTop).toBe(100);
 });
+
+test("authors are coloured by their team: Tony's devs are blue, Pearl's leads purple", async () => {
+  await view();
+
+  expect(screen.getAllByText('Tony', { selector: '.who' })[0]).toHaveAttribute('data-hue', 'blue');
+  expect(screen.getAllByText('Pearl', { selector: '.who' })[0]).toHaveAttribute(
+    'data-hue',
+    'purple',
+  );
+});

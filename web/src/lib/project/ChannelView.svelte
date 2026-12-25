@@ -14,6 +14,7 @@ import SeenLine from '../components/SeenLine.svelte';
 import NotFound from '../shell/NotFound.svelte';
 import { viewport } from '../shell/viewport.svelte.ts';
 import { liveWorkspace } from './live.svelte.ts';
+import { teamTone } from './team-tone.ts';
 
 let { projectId, threadId }: { projectId: string; threadId: string } = $props();
 
@@ -38,6 +39,7 @@ const data = $derived.by(() => {
       message,
       agent: agents.find((a) => a.name === message.author),
     })),
+    hues: Object.fromEntries(workspace.teams(projectId).map((t) => [t.id, teamTone(t.icon)])),
     approved: new Set(
       messages.filter((m) => workspace.approvalState(m.id) === 'approved').map((m) => m.id),
     ),
@@ -90,6 +92,7 @@ $effect(() => {
         name={message.author === 'owner' ? 'You' : message.author}
         avatar={agent?.picture ?? null}
         status={agent?.status}
+        tone={agent ? data.hues[agent.team_id] : undefined}
         time={time(message.at)}
         datetime={new Date(message.at).toISOString()}
       >

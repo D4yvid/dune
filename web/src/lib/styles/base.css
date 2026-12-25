@@ -86,6 +86,35 @@ html[data-focus-ring] :focus-visible {
   scrollbar-width: thin;
 }
 
+/* Team hues: `data-hue` sets --hue for the element to paint with. */
+[data-hue="purple"] {
+  --hue: var(--purple);
+}
+
+[data-hue="blue"] {
+  --hue: var(--blue);
+}
+
+[data-hue="green"] {
+  --hue: var(--green);
+}
+
+[data-hue="aqua"] {
+  --hue: var(--aqua);
+}
+
+[data-hue="yellow"] {
+  --hue: var(--yellow);
+}
+
+[data-hue="orange"] {
+  --hue: var(--orange);
+}
+
+[data-hue="red"] {
+  --hue: var(--red);
+}
+
 /*
  * Text size. Components set `data-text` on their root and read `--size`;
  * plain markup can use the `.text-*` classes.

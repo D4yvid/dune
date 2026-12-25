@@ -27,7 +27,7 @@ test('draws the team icon at 12px in a square of its tone', () => {
 
   const badge = container.querySelector('.badge');
 
-  expect(badge).toHaveAttribute('data-tone', 'green');
+  expect(badge).toHaveAttribute('data-hue', 'green');
   expect(badge?.querySelector('svg')).toHaveAttribute('width', '12');
 });
 
@@ -40,4 +40,15 @@ test('the chevron sits last, right of the count', () => {
   });
 
   expect(container.querySelector('.head')?.lastElementChild).toHaveClass('chevron');
+});
+
+test('members hang off an indent guide', () => {
+  const { container } = render(TeamGroup, {
+    name: 'Devs',
+    icon: 'code',
+    count: 5,
+    children: text('Tony'),
+  });
+
+  expect(container.querySelector('.members')).toHaveClass('guide');
 });

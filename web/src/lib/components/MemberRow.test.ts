@@ -24,3 +24,9 @@ test('an idle agent without a machine says idle', () => {
 
   expect(screen.getByText('idle')).toBeInTheDocument();
 });
+
+test("the name takes its team's hue", () => {
+  render(MemberRow, { agent: agent('Tony'), tone: 'blue' });
+
+  expect(screen.getByText('Tony')).toHaveAttribute('data-hue', 'blue');
+});

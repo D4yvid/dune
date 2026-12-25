@@ -1,11 +1,7 @@
-<script lang="ts" module>
-/** The semantic colours a team square can take. */
-export type TeamTone = 'purple' | 'blue' | 'green' | 'aqua' | 'yellow' | 'orange' | 'red';
-</script>
-
 <script lang="ts">
 import type { Snippet } from 'svelte';
 import type { IconName } from '../icons/paths.ts';
+import type { Hue } from './hue.ts';
 import Icon from './Icon.svelte';
 
 let {
@@ -18,7 +14,7 @@ let {
 }: {
   name: string;
   icon: IconName;
-  tone?: TeamTone;
+  tone?: Hue;
   count: number;
   open?: boolean;
   children: Snippet;
@@ -29,13 +25,13 @@ const id = $props.id();
 
 <section class="group">
   <button type="button" class="head" aria-expanded={open} aria-controls="{id}-members" onclick={() => (open = !open)}>
-    <span class="badge" data-tone={tone}><Icon name={icon} size={12} snap={false} /></span>
+    <span class="badge" data-hue={tone}><Icon name={icon} size={12} snap={false} /></span>
     <span class="name">{name}</span>
     <span class="count">{count}</span>
     <span class="chevron" data-open={open}><Icon name="chevron-down" /></span>
   </button>
   {#if open}
-    <div class="members" id="{id}-members">{@render children()}</div>
+    <div class="members guide" id="{id}-members">{@render children()}</div>
   {/if}
 </section>
 
@@ -66,36 +62,8 @@ const id = $props.id();
     place-items: center;
     width: 18px;
     height: 18px;
-    background: color-mix(in srgb, var(--tone) 22%, transparent);
-    color: var(--tone);
-  }
-
-  .badge[data-tone='purple'] {
-    --tone: var(--purple);
-  }
-
-  .badge[data-tone='blue'] {
-    --tone: var(--blue);
-  }
-
-  .badge[data-tone='green'] {
-    --tone: var(--green);
-  }
-
-  .badge[data-tone='aqua'] {
-    --tone: var(--aqua);
-  }
-
-  .badge[data-tone='yellow'] {
-    --tone: var(--yellow);
-  }
-
-  .badge[data-tone='orange'] {
-    --tone: var(--orange);
-  }
-
-  .badge[data-tone='red'] {
-    --tone: var(--red);
+    background: color-mix(in srgb, var(--hue) 22%, transparent);
+    color: var(--hue);
   }
 
   .name {
@@ -109,6 +77,12 @@ const id = $props.id();
 
   .members {
     padding-top: var(--space-2);
+  }
+
+  /* A line from under the team square down its members: they belong to it. */
+  .guide {
+    margin-left: calc(var(--space-6) + 8px);
+    border-left: 1px solid var(--bg3);
   }
 
   /* A quarter turn, snapped: no tween through in-between angles. */

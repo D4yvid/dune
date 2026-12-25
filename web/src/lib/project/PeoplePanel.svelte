@@ -42,7 +42,7 @@ const usersOf = (usedBy: string[]): Agent[] => data.agents.filter((a) => usedBy.
   {#each data.teams as { team, members } (team.id)}
     <TeamGroup name={team.name} icon={teamIcon(team.icon)} tone={teamTone(team.icon)} count={members.length}>
       {#each members as agent (agent.name)}
-        <MemberRow {agent}>
+        <MemberRow {agent} tone={teamTone(team.icon)}>
           {#snippet hover(picture)}
             <AgentHoverCard {agent}>{@render picture()}</AgentHoverCard>
           {/snippet}

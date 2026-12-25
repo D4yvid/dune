@@ -47,3 +47,15 @@ test('the picture can be wrapped (hover card) and shows the status square', () =
   expect(screen.getByTestId('wrap')).toBeInTheDocument();
   expect(container.querySelector('.pic canvas')).toBeNull();
 });
+
+test("the author's name takes its team's hue", () => {
+  render(ChatMessage, {
+    name: 'Tony',
+    avatar: null,
+    time: '16:30',
+    tone: 'blue',
+    children: text('Found it.'),
+  });
+
+  expect(screen.getByText('Tony')).toHaveAttribute('data-hue', 'blue');
+});

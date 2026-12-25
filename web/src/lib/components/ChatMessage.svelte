@@ -2,6 +2,7 @@
 import type { Snippet } from 'svelte';
 import type { AgentStatus } from '../proto/AgentStatus.ts';
 import Avatar from './Avatar.svelte';
+import type { Hue } from './hue.ts';
 
 let {
   name,
@@ -9,6 +10,7 @@ let {
   time,
   datetime,
   status,
+  tone,
   hover,
   children,
 }: {
@@ -18,6 +20,8 @@ let {
   /** Machine-readable time (ISO 8601) behind the shown one. */
   datetime?: string;
   status?: AgentStatus;
+  /** The author's team hue, for the name. */
+  tone?: Hue;
   /** Wraps the picture, e.g. in an agent hover card; receives the picture. */
   hover?: Snippet<[Snippet]>;
   children: Snippet;
@@ -31,7 +35,7 @@ let {
   <span class="pic">{#if hover}{@render hover(picture)}{:else}{@render picture()}{/if}</span>
   <div class="content">
     <header class="head">
-      <span class="who">{name}</span>
+      <span class="who" data-hue={tone}>{name}</span>
       <time class="time" {datetime}>{time}</time>
     </header>
     <div class="text">{@render children()}</div>
@@ -53,7 +57,7 @@ let {
   }
 
   .who {
-    color: var(--fg-bright);
+    color: var(--hue, var(--fg-bright));
   }
 
   .time {

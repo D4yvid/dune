@@ -2,9 +2,19 @@
 import type { Snippet } from 'svelte';
 import type { Agent } from '../proto/Agent.ts';
 import Avatar from './Avatar.svelte';
+import type { Hue } from './hue.ts';
 import Icon from './Icon.svelte';
 
-let { agent, hover }: { agent: Agent; hover?: Snippet<[Snippet]> } = $props();
+let {
+  agent,
+  tone,
+  hover,
+}: {
+  agent: Agent;
+  /** The team hue, for the name. */
+  tone?: Hue;
+  hover?: Snippet<[Snippet]>;
+} = $props();
 </script>
 
 {#snippet picture()}
@@ -14,7 +24,7 @@ let { agent, hover }: { agent: Agent; hover?: Snippet<[Snippet]> } = $props();
 <div class="row">
   {#if hover}{@render hover(picture)}{:else}{@render picture()}{/if}
   <div class="text">
-    <span class="name">{agent.name}</span>
+    <span class="name" data-hue={tone}>{agent.name}</span>
     <span class="status">
       <span>{agent.activity ?? 'idle'}</span>
       {#if agent.machine}<span class="machine"><Icon name="server" /> {agent.machine}</span>{/if}
@@ -40,7 +50,7 @@ let { agent, hover }: { agent: Agent; hover?: Snippet<[Snippet]> } = $props();
   }
 
   .name {
-    color: var(--fg-bright);
+    color: var(--hue, var(--fg-bright));
     line-height: 1.15;
   }
 
