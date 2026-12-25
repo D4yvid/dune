@@ -192,3 +192,23 @@ fn an_error_swallows_a_whitespace_only_agent_item_before_it() {
         }]
     );
 }
+
+#[test]
+fn a_real_error_after_a_blank_error_is_still_recorded() {
+    let mut t = Transcript::default();
+    t.push_error("  ".into());
+    let changes = t.apply(&update(
+        json!({"sessionUpdate": "error", "message": "boom"}),
+    ));
+
+    assert_eq!(changes, vec![1]);
+    assert_eq!(
+        t.items,
+        vec![
+            SessionItem::Error { text: "  ".into() },
+            SessionItem::Error {
+                text: "boom".into()
+            }
+        ]
+    );
+}

@@ -169,13 +169,15 @@ impl Transcript {
         if text.is_empty() {
             return Vec::new();
         }
+
         // Claude Code often emits the error as an agent text block right
         // before the error itself; keep only the error item.
         if matches!(self.items.last(), Some(SessionItem::Agent { text: prev }) if prev.trim().is_empty() || prev.trim() == text)
         {
             self.items.pop();
         }
-        if matches!(self.items.last(), Some(SessionItem::Error { text: prev }) if prev.trim().is_empty() || prev.trim() == text)
+
+        if matches!(self.items.last(), Some(SessionItem::Error { text: prev }) if prev.trim() == text)
         {
             return Vec::new();
         }
