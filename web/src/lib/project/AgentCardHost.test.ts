@@ -38,3 +38,15 @@ test('a second resting on an agent chip opens its card without a click', async (
   await userEvent.hover(screen.getByText('Leo chip'));
   expect(await screen.findByText('Open session', {}, { timeout: 2000 })).toBeInTheDocument();
 });
+
+test('a second resting on any other chip opens its preview', async () => {
+  document.body.insertAdjacentHTML(
+    'beforeend',
+    `<span data-token='{!@work-item(id: "CLUB-28")!}'>CLUB-28 chip</span>`,
+  );
+
+  render(AgentCardHost, { projectId: 'club-device' });
+
+  await userEvent.hover(screen.getByText('CLUB-28 chip'));
+  expect(await screen.findByText('Open', { exact: false }, { timeout: 2000 })).toBeInTheDocument();
+});

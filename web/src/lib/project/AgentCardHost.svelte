@@ -3,17 +3,40 @@ import { workspace } from '../adapters/index.ts';
 import AgentPopover from '../components/AgentPopover.svelte';
 import type { Agent } from '../proto/Agent.ts';
 import { parseDirectives } from '../components/directives.ts';
+import { linkMentions, type Mentionable } from '../components/mentionables.ts';
+import { projectMentionables } from './mentionables.ts';
+import PreviewPopover from './previews/PreviewPopover.svelte';
 import { sessionHref, sessionTail } from './sessions.ts';
 
 /**
  * One agent card for the whole project: a click on any agent's mention chip (its `data-token`) or
  * on anything marked `data-agent-card="Tony"` (a name in a list) opens it beside what was clicked;
  * a second's rest on any of those, or on `data-agent-hover="Tony"` (a link to the agent), opens it
- * without taking the click.
+ * without taking the click. Any other mention chip shows a preview of what it cites after that
+ * second: a symbol's code, a channel's last messages, a state machine's states.
  */
 let { projectId }: { projectId: string } = $props();
 
 let shown = $state<{ agent: Agent; anchor: HTMLElement } | null>(null);
+/** Any other chip's preview: a symbol's code, a channel's last messages, a machine's states. */
+let preview = $state<{ mention: Mentionable; anchor: HTMLElement } | null>(null);
+let previewOpen = $state(false);
+
+/** What a chip that is not an agent cites; a #channel chip goes by its title. */
+function mentionOf(el: HTMLElement): Mentionable | undefined {
+  const token = el.dataset.token;
+
+  if (!token) return undefined;
+
+  const all = projectMentionables(projectId);
+  const [first] = linkMentions(token, all);
+
+  if (first && 'mention' in first) return first.mention;
+
+  const title = /^\{!@channel\(name: "(.*)"\)!\}$/.exec(token)?.[1];
+
+  return title ? all.find((m) => m.kind === 'channel' && m.label === title) : undefined;
+}
 let open = $state(false);
 
 /** The agent a chip (`{!@agent(name: "Tony")!}`, or a typed `@Tony`) or a marked element names. */
@@ -56,7 +79,8 @@ $effect(() => {
     });
   };
 
-  // Resting the pointer on any agent (a chip, a row, a link) for a second opens its card too.
+  // Resting the pointer on any agent (a chip, a row, a link) for a second opens its card too;
+  // on any other chip, its preview.
   let timer: ReturnType<typeof setTimeout> | undefined;
   let resting: HTMLElement | null = null;
   const onover = (event: MouseEvent) => {
@@ -70,11 +94,18 @@ $effect(() => {
     resting = el;
     clearTimeout(timer);
 
-    if (!el || !agent) return;
+    const mention = el && !agent ? mentionOf(el) : undefined;
+
+    if (!el || (!agent && !mention)) return;
 
     timer = setTimeout(() => {
-      shown = { agent, anchor: el };
-      open = true;
+      if (agent) {
+        shown = { agent, anchor: el };
+        open = true;
+      } else if (mention) {
+        preview = { mention, anchor: el };
+        previewOpen = true;
+      }
     }, 1000);
   };
 
@@ -98,5 +129,11 @@ $effect(() => {
       sessionHref={sessionHref(projectId, shown.agent.name)}
       tail={sessionTail(shown.agent)}
     />
+  {/key}
+{/if}
+
+{#if preview}
+  {#key preview}
+    <PreviewPopover bind:open={previewOpen} {projectId} mention={preview.mention} near={preview.anchor} />
   {/key}
 {/if}
