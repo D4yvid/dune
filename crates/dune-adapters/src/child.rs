@@ -51,7 +51,7 @@ pub(crate) fn stop(child: &mut Child) -> i32 {
 }
 
 /// Kills `child` if it still runs.
-pub(crate) fn kill(child: &mut Child) {
+fn kill(child: &mut Child) {
     if let Err(error) = child.kill() {
         tracing::debug!(%error, "the engine was already gone");
     }

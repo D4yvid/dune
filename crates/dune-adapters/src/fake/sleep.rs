@@ -22,7 +22,9 @@ impl Inner {
                 let (inner, slot) = turn;
                 let reason = inner.ticks(secs);
 
-                if let Some(done) = locked(&slot).take() {
+                let done = locked(&slot).take();
+
+                if let Some(done) = done {
                     done(Ok(json!({"stopReason": reason})));
                 }
             });
@@ -31,7 +33,9 @@ impl Inner {
             return;
         };
 
-        if let Some(done) = locked(&slot).take() {
+        let done = locked(&slot).take();
+
+        if let Some(done) = done {
             done(Err(format!("cannot start the turn: {error}")));
         }
     }

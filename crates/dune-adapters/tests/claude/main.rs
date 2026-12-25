@@ -190,3 +190,8 @@ fn a_missing_claude_binary_reports_not_found() {
     assert!(matches!(error, AdapterError::NotFound("claude-code")));
     assert_eq!(error.to_string(), "not found: claude-code");
 }
+
+#[test]
+fn a_missing_session_folder_is_refused() {
+    support::engine::a_missing_folder_is_refused(AdapterKind::Claude);
+}

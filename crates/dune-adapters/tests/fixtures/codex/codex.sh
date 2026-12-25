@@ -6,11 +6,12 @@
 #   turn-start-<n>.jsonl  for the n-th turn/start;
 #   turn-steer.jsonl, turn-interrupt.jsonl;
 #   answered.jsonl        after a response to its own request (an approval answer).
-# A fixture line `EXIT` ends the fake there with status 3.
+# A fixture line `EXIT` ends the fake there with status 3. Its pid goes to `pid`.
 dir=$(dirname "$0")
 printf '%s\n' "$@" >"$dir/argv.tmp"
 mv "$dir/argv.tmp" "$dir/argv"
 : >"$dir/requests"
+echo $$ >"$dir/pid"
 turn=0
 
 answer() {

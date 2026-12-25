@@ -38,7 +38,7 @@ fn startup_initializes_then_starts_a_thread() {
     assert_eq!(
         sent[2]["params"],
         json!({
-            "cwd": "/work",
+            "cwd": bench.folder(),
             "approvalPolicy": "never",
             "sandbox": "danger-full-access",
             "config": {"features": {"hooks": false}},
@@ -127,7 +127,7 @@ fn resume_uses_thread_resume() {
         resume["params"],
         json!({
             "threadId": RESUMED,
-            "cwd": "/work",
+            "cwd": bench.folder(),
             "approvalPolicy": "never",
             "sandbox": "danger-full-access",
             "config": {"features": {"hooks": false}},
@@ -173,12 +173,10 @@ fn a_failed_turn_shows_the_error_and_ends() {
     let mut bench = Bench::open(&[("turn-start-1", "failed")], &json!({}));
     let (updates, reply) = bench.turn("hi");
 
+    // The error notification already showed it: the failed turn does not repeat it.
     assert_eq!(
         texts(&updates, "agent_message_chunk"),
-        [
-            "\n\n**Codex:** stream disconnected before completion\n",
-            "\n\n**Error:** stream disconnected before completion",
-        ]
+        ["\n\n**Codex:** stream disconnected before completion\n"]
     );
     assert_eq!(reply["result"]["stopReason"], "end_turn");
 }
@@ -209,4 +207,41 @@ fn a_missing_codex_binary_reports_not_found() {
 
     assert!(matches!(error, AdapterError::NotFound("codex")));
     assert_eq!(error.to_string(), "not found: codex");
+}
+
+#[test]
+fn an_error_codex_retries_is_not_shown() {
+    let mut bench = Bench::open(&[("turn-start-1", "retry")], &json!({}));
+    let (updates, reply) = bench.turn("hi");
+
+    assert_eq!(texts(&updates, "agent_message_chunk"), ["Recovered"]);
+    assert_eq!(reply["result"]["stopReason"], "end_turn");
+}
+
+#[test]
+fn a_missing_session_folder_is_refused() {
+    support::engine::a_missing_folder_is_refused(AdapterKind::Codex);
+}
+
+#[test]
+fn a_codex_that_fails_its_setup_is_reaped() {
+    let (dir, mut agent) =
+        support::engine::prepare(AdapterKind::Codex, &[("initialize", "initialize_error")]);
+
+    let (_, reply) = agent.open_in(dir.path().to_str().unwrap(), &json!({}));
+
+    assert_eq!(reply["error"]["message"], "codex initialize: not logged in");
+
+    let pid = std::fs::read_to_string(dir.path().join("pid")).unwrap();
+    let proc = std::path::PathBuf::from(format!("/proc/{}", pid.trim()));
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
+
+    // Killed and reaped: no zombie is left behind.
+    while proc.exists() {
+        assert!(
+            std::time::Instant::now() < deadline,
+            "codex was left a zombie"
+        );
+        std::thread::sleep(std::time::Duration::from_millis(20));
+    }
 }

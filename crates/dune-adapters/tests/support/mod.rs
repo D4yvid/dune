@@ -130,12 +130,14 @@ impl Agent {
 
     /// `initialize` and `session/new`: what came before the `session/new` reply, then it.
     pub fn open_all(&mut self, meta: &Value) -> (Vec<Value>, Value) {
+        self.open_in("/work", meta)
+    }
+
+    /// `open_all` with the session folder `cwd`.
+    pub fn open_in(&mut self, cwd: &str, meta: &Value) -> (Vec<Value>, Value) {
         self.initialize();
 
-        let id = self.request(
-            "session/new",
-            json!({"cwd": "/work", "_meta": {"dune": meta}}),
-        );
+        let id = self.request("session/new", json!({"cwd": cwd, "_meta": {"dune": meta}}));
 
         self.until_response(id)
     }

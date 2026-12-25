@@ -101,7 +101,9 @@ impl Backend for Fake {
             .collect::<Vec<_>>()
             .join("\n");
 
-        if let Some(token) = locked(&inner.resume).take() {
+        let resumed = locked(&inner.resume).take();
+
+        if let Some(token) = resumed {
             inner.chunk(&format!("resumed {token}"));
         }
 

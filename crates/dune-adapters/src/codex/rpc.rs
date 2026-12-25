@@ -17,7 +17,7 @@ use serde_json::{Value, json};
 use crate::{AdapterError, Done, locked};
 
 /// How long a setup request may wait for its answer.
-const CALL_LIMIT: Duration = Duration::from_secs(60);
+pub(super) const CALL_LIMIT: Duration = Duration::from_secs(60);
 
 /// What every request gets once the app-server is gone.
 pub(super) const EXITED: &str = "codex exited";
@@ -85,14 +85,22 @@ impl Rpc {
             // Nothing will ever answer: fail the request now instead of leaving it waiting.
             tracing::warn!(%error, method, "write to codex failed");
 
-            if let Some(reply) = locked(&self.pending).replies.remove(&id) {
+            // Bound first: the guard must drop before the reply runs.
+            let reply = locked(&self.pending).replies.remove(&id);
+
+            if let Some(reply) = reply {
                 reply(Err(error.to_string()));
             }
         }
     }
 
-    /// A blocking request, for the setup on the adapter's own thread.
-    pub(super) fn call(&self, method: &str, params: Value) -> Result<Value, AdapterError> {
+    /// A blocking request, for the setup on the adapter's own thread, waiting at most `limit`.
+    pub(super) fn call(
+        &self,
+        method: &str,
+        params: Value,
+        limit: Duration,
+    ) -> Result<Value, AdapterError> {
         let (sender, answer) = mpsc::channel();
 
         self.request(
@@ -104,7 +112,7 @@ impl Rpc {
         let failed = |reason: String| AdapterError::Backend(format!("codex {method}: {reason}"));
 
         answer
-            .recv_timeout(CALL_LIMIT)
+            .recv_timeout(limit)
             .map_err(|_| failed("no answer".to_owned()))?
             .map_err(failed)
     }
@@ -186,6 +194,36 @@ mod tests {
 
             Box::new(move |result| sink.lock().unwrap().push(result))
         })
+    }
+
+    #[test]
+    fn a_reply_to_a_failed_write_may_reenter_the_client() {
+        let mut child = Command::new("/bin/sh")
+            .args(["-c", "exit 0"])
+            .stdin(Stdio::piped())
+            .spawn()
+            .unwrap();
+
+        let rpc = Arc::new(Rpc::new(child.stdin.take().unwrap()));
+
+        child.wait().unwrap();
+
+        let (sender, replied) = mpsc::channel();
+        let again = Arc::clone(&rpc);
+
+        std::thread::spawn(move || {
+            rpc.request(
+                "a",
+                json!({}),
+                Box::new(move |result| {
+                    // Takes the pending lock: it must not be held while a reply runs.
+                    again.close();
+                    sender.send(result.is_err()).unwrap();
+                }),
+            );
+        });
+
+        assert_eq!(replied.recv_timeout(Duration::from_secs(5)), Ok(true));
     }
 
     #[test]

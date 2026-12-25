@@ -22,6 +22,8 @@ pub(super) struct Translate {
     pub(super) streamed: HashSet<String>,
     /// Input and output tokens of the last model request.
     usage: (u64, u64),
+    /// The errors this turn already showed: its failure does not repeat one.
+    shown_errors: HashSet<String>,
 }
 
 impl Translate {
@@ -32,6 +34,7 @@ impl Translate {
             outputs: HashMap::new(),
             streamed: HashSet::new(),
             usage: (0, 0),
+            shown_errors: HashSet::new(),
         }
     }
 
@@ -112,9 +115,9 @@ impl Translate {
         let finished = locked(&me.turn).complete(turn["id"].as_str());
         let cancelled = finished.as_ref().is_some_and(|(_, cancelled)| *cancelled);
 
-        if status == "failed" && !cancelled {
-            let message = turn["error"]["message"].as_str().unwrap_or("turn failed");
+        let message = turn["error"]["message"].as_str().unwrap_or("turn failed");
 
+        if status == "failed" && !cancelled && !self.shown_errors.contains(message) {
             self.chunk(
                 "agent_message_chunk",
                 &json!(format!("\n\n**Error:** {message}")),
@@ -122,6 +125,7 @@ impl Translate {
         }
 
         self.streamed.clear();
+        self.shown_errors.clear();
 
         let Some((done, cancelled)) = finished else {
             tracing::debug!(status, "a codex turn ended with no prompt waiting");
@@ -144,13 +148,21 @@ impl Translate {
         })));
     }
 
-    fn error(&self, params: &Value) {
+    /// An `error` notification: shown once, unless Codex retries on its own.
+    fn error(&mut self, params: &Value) {
         let message = params["error"]["message"]
             .as_str()
             .or_else(|| params["message"].as_str())
             .unwrap_or("error");
 
+        if params["willRetry"] == true {
+            tracing::debug!(%message, "codex error, retried by codex");
+
+            return;
+        }
+
         tracing::warn!(%message, "codex error notification");
+        self.shown_errors.insert(message.to_owned());
         self.chunk(
             "agent_message_chunk",
             &json!(format!("\n\n**Codex:** {message}\n")),

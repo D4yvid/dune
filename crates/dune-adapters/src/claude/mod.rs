@@ -48,17 +48,15 @@ impl Claude {
         launch: Launch<'_>,
         choice: &Choice,
     ) -> Result<Started, AdapterError> {
+        let folder = launch.folder()?;
         let mut command = Command::new(launch.program);
 
         command
             .args(args::claude_args(choice))
+            .current_dir(&folder)
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .stderr(Stdio::inherit());
-
-        if let Some(cwd) = launch.cwd.filter(|cwd| cwd.is_dir()) {
-            command.current_dir(cwd);
-        }
 
         let mut child = command.spawn()?;
         let missing = |pipe: &str| AdapterError::Backend(format!("claude has no {pipe}"));
@@ -192,6 +190,7 @@ impl Backend for Claude {
 impl Drop for Claude {
     fn drop(&mut self) {
         self.closing.store(true, Ordering::SeqCst);
-        child::kill(&mut locked(&self.child));
+        // Killed and reaped: a claude dropped after a failed start leaves no zombie.
+        child::stop(&mut locked(&self.child));
     }
 }

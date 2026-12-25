@@ -10,6 +10,9 @@ use crate::mcp_label::mcp_label;
 /// How much of a running command's output is sent live.
 const LIVE_OUTPUT: usize = 16 << 10;
 
+/// How far a buffered output may grow past `LIVE_OUTPUT` before it is cut back to it.
+const SLACK: usize = 4 << 10;
+
 /// The last `max` bytes of `text`, from a char boundary.
 fn tail(text: &str, max: usize) -> &str {
     let mut from = text.len().saturating_sub(max);
@@ -64,6 +67,11 @@ impl Translate {
 
         output.push_str(params["delta"].as_str().unwrap_or_default());
 
+        // Only the tail is ever sent: the rest is dropped once it outgrows the slack.
+        if output.len() > LIVE_OUTPUT + SLACK {
+            *output = tail(output, LIVE_OUTPUT).to_owned();
+        }
+
         let content = text_content(tail(output, LIVE_OUTPUT));
 
         self.up(json!({"sessionUpdate": "tool_call_update", "toolCallId": id, "content": content}));
@@ -114,11 +122,10 @@ impl Translate {
 
         if completed {
             let buffered = self.outputs.remove(&id);
-            let output = item["aggregatedOutput"]
-                .as_str()
-                .map(str::to_owned)
-                .or(buffered)
-                .unwrap_or_default();
+            let output = item["aggregatedOutput"].as_str().map_or_else(
+                || tail(buffered.as_deref().unwrap_or_default(), LIVE_OUTPUT).to_owned(),
+                str::to_owned,
+            );
 
             update["content"] = text_content(&output);
         }
@@ -188,7 +195,54 @@ fn tool(item: &Value, id: String, kind: &str, completed: bool) -> Value {
 
 #[cfg(test)]
 mod tests {
+    use std::sync::{Arc, Mutex};
+
     use super::*;
+    use crate::AcpOut;
+
+    struct Capture(Arc<Mutex<Vec<u8>>>);
+
+    impl std::io::Write for Capture {
+        fn write(&mut self, bytes: &[u8]) -> std::io::Result<usize> {
+            self.0.lock().unwrap().extend_from_slice(bytes);
+
+            Ok(bytes.len())
+        }
+
+        fn flush(&mut self) -> std::io::Result<()> {
+            Ok(())
+        }
+    }
+
+    #[test]
+    fn a_long_output_keeps_only_a_bounded_tail() {
+        let written = Arc::new(Mutex::new(Vec::new()));
+        let mut translate = Translate::new(AcpOut::new(Capture(Arc::clone(&written))), "s");
+        let chunk = "y".repeat(1000);
+
+        for _ in 0..200 {
+            translate.output_delta(&json!({"itemId": "c1", "delta": chunk}));
+        }
+
+        assert!(translate.outputs["c1"].len() <= LIVE_OUTPUT + SLACK);
+
+        translate.output_delta(&json!({"itemId": "c1", "delta": "the end"}));
+        written.lock().unwrap().clear();
+        translate.item(
+            &json!({"type": "commandExecution", "id": "c1", "command": "yes", "status": "completed", "exitCode": 0}),
+            true,
+        );
+
+        let line = String::from_utf8(written.lock().unwrap().clone()).unwrap();
+        let message: Value = serde_json::from_str(line.trim()).unwrap();
+        let text = message["params"]["update"]["content"][0]["content"]["text"]
+            .as_str()
+            .unwrap();
+
+        assert_eq!(text.len(), LIVE_OUTPUT);
+        assert!(text.ends_with("the end"));
+        assert!(translate.outputs.is_empty());
+    }
 
     #[test]
     fn the_live_tail_never_cuts_a_char() {

@@ -23,6 +23,24 @@ pub(crate) struct Launch<'a> {
     pub(crate) on_exit: Option<EngineExit>,
 }
 
+impl Launch<'_> {
+    /// The folder the engine runs in and works on: the session folder, which must exist, else
+    /// the adapter's own.
+    pub(crate) fn folder(&self) -> Result<PathBuf, AdapterError> {
+        let Some(cwd) = self.cwd else {
+            return Ok(std::env::current_dir()?);
+        };
+
+        if !cwd.is_dir() {
+            let reason = format!("the session folder {} does not exist", cwd.display());
+
+            return Err(AdapterError::Backend(reason));
+        }
+
+        Ok(cwd.to_path_buf())
+    }
+}
+
 /// The engine binary `kind` drives, found before any input is read.
 pub(crate) fn engine(
     kind: AdapterKind,
