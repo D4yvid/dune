@@ -19,7 +19,9 @@ const CLONE_TIMEOUT: Duration = Duration::from_secs(600);
 const STDERR_BYTES: usize = 64 << 10;
 const STDERR_LINES: usize = 20;
 
-/// `setpriv` as the agent user, then `argv`.
+/// `setpriv` as the agent user, then `argv` under umask 022 (like the holder), so `dune` can
+/// read the project. The launcher's own umask is 077 and an exec cannot change it without
+/// `pre_exec`, hence the `sh` step.
 pub fn agent_command(ctx: &Context, argv: &[OsString]) -> Vec<OsString> {
     let agent = ctx.agent.name.as_str();
     let mut command: Vec<OsString> = vec![
@@ -29,6 +31,10 @@ pub fn agent_command(ctx: &Context, argv: &[OsString]) -> Vec<OsString> {
         "--regid".into(),
         agent.into(),
         "--clear-groups".into(),
+        "sh".into(),
+        "-c".into(),
+        "umask 022 && exec \"$@\"".into(),
+        "sh".into(),
     ];
 
     command.extend(argv.iter().cloned());

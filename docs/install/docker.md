@@ -276,9 +276,13 @@ only process that acts as another user:
   peer's uid: only `dune serve` may use it. Agents cannot even enter the
   folder.
 - It starts each agent session as `dune-agent`: `setpriv` drops to that user
-  and `bwrap` builds the sandbox, with `dune hold` as the sandbox's command.
-  When the holder dies, even by SIGKILL, its PID namespace and every agent
-  process in it die too.
+  and runs the session's holder (`dune hold`) outside the sandbox, and the
+  holder starts the agent through `bwrap`. The sandbox does not contain the
+  holder's folder (`hold.sock`, `hold.log`), so an agent cannot replace the
+  socket, and with its own `/proc` it cannot see the holder. When the holder
+  dies, even by SIGKILL, the sandbox's PID namespace and every agent process
+  in it die too. Agents and project commands get umask 022, so `dune` can
+  read project files.
 - It creates (`mkdir` and `git init`) and clones projects as `dune-agent`,
   directly inside `/work`, and imports existing folders there. Paths with
   `..`, symlinks that leave `/work`, nested folders and clone URLs other than
@@ -290,14 +294,16 @@ A sandbox sees only:
   session without a project;
 - the Nix store and profiles, read-only, and the Nix daemon socket;
 - a fresh `/proc`, `/dev`, an empty `/tmp` and an empty home;
-- its engine account folder (`/home/dune-agent/.config/dune/accounts/<name>`)
-  and its session folder (`/home/dune-agent/.local/state/dune/sessions/<id>`,
-  `dune-agent:dune`, mode 2770, holding `hold.sock` and `hold.log`);
+- its engine account folder (`/home/dune-agent/.config/dune/accounts/<name>`);
 - the dune binary and `/etc/{passwd,group,resolv.conf,hosts,nsswitch.conf}`
   and `/etc/ssl`, read-only.
 
-Its environment is only `PATH`, `HOME`, `USER`, `LANG`, `TERM`, the engine
-account variable (`CLAUDE_CONFIG_DIR` or `CODEX_HOME`) and the holder limits
+The session folder (`/home/dune-agent/.local/state/dune/sessions/<id>`,
+`dune-agent:dune`, mode 2770) stays outside the sandbox.
+
+Its environment is only `PATH`, `HOME`, `USER`, `LANG`, `TERM`, `PWD` (set by
+bwrap), the engine account variable (`CLAUDE_CONFIG_DIR` for Claude,
+`CODEX_HOME` for Codex, none for other ACP engines) and the holder limits
 `DUNE_HOLD_IDLE_TTL` and `DUNE_HOLD_JOURNAL_CAP`. No `DUNE_SERVER_PASSWORD*`
 or other variable of the container reaches an agent.
 

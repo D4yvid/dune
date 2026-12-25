@@ -1,5 +1,5 @@
-//! The holder process: forked on a thread that lives as long as it, reaped there, and polled
-//! until its socket accepts.
+//! The holder process: forked and reaped on a thread of its own, and polled until its socket
+//! accepts.
 
 use std::io;
 use std::os::unix::net::UnixStream;
@@ -23,9 +23,9 @@ pub struct Holder {
     pub exited: Receiver<ExitStatus>,
 }
 
-/// Forks the holder on a thread that then waits for it and reaps it. `bwrap --die-with-parent`
-/// sets a parent-death signal, which Linux sends when the forking *thread* exits, so that thread
-/// must live exactly as long as the holder (a runtime worker would not).
+/// Forks the holder on the thread that then waits for it and reaps it, so the `Child` never
+/// crosses threads. No parent-death signal ties the holder to that thread (bwrap and its
+/// `--die-with-parent` run under the holder), so a holder outlives whoever asked for it.
 pub fn start(mut command: Command, holders: &Holders) -> io::Result<Holder> {
     let (started, on_start) = mpsc::channel();
     let (sender, exited) = mpsc::channel();

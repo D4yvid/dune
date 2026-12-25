@@ -28,6 +28,8 @@ pub enum Request {
 pub struct SpawnHolder {
     pub session: String,
     pub engine_argv: Vec<String>,
+    /// Which engine account variable the launcher sets (required; unknown values are refused).
+    pub engine_kind: EngineKind,
     /// The project name under the projects root; `None` works in a per-session scratch dir.
     #[serde(default)]
     pub project: Option<String>,
@@ -37,6 +39,27 @@ pub struct SpawnHolder {
     /// Only `DUNE_HOLD_IDLE_TTL` and `DUNE_HOLD_JOURNAL_CAP`.
     #[serde(default)]
     pub env: BTreeMap<String, String>,
+}
+
+/// The kind of engine, which names its account variable.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum EngineKind {
+    Claude,
+    Codex,
+    /// Any other ACP command: no account variable.
+    Acp,
+}
+
+impl EngineKind {
+    /// The variable set to the account dir: `CLAUDE_CONFIG_DIR`, `CODEX_HOME` or none.
+    pub fn account_var(self) -> Option<&'static str> {
+        match self {
+            Self::Claude => Some("CLAUDE_CONFIG_DIR"),
+            Self::Codex => Some("CODEX_HOME"),
+            Self::Acp => None,
+        }
+    }
 }
 
 impl Request {

@@ -18,8 +18,8 @@ impl Holders {
         self.lock().remove(&pid);
     }
 
-    /// SIGKILLs every holder group that is still running. Each holder is the command of its
-    /// sandbox, so its PID namespace and every agent in it go with it.
+    /// SIGKILLs every holder group that is still running. Each holder's sandbox runs with
+    /// `--die-with-parent`, so its PID namespace and every agent in it go with it.
     pub fn kill_all(&self) {
         let groups: Vec<Arc<AgentGroup>> = self.lock().values().cloned().collect();
 

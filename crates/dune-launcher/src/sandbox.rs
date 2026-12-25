@@ -1,6 +1,7 @@
 //! The bubblewrap arguments for one session (ADR 0001, option A): its own PID, IPC and UTS
 //! namespaces and a fresh `/proc`; the Nix store, the dune binary and a few `/etc` files
-//! read-only; its work dir, account dir and session dir read-write; nothing else of the host.
+//! read-only; its work dir and account dir read-write; nothing else of the host. The session dir
+//! (`hold.sock`, `hold.log`) is never mounted: the holder runs outside the sandbox.
 
 use std::ffi::OsString;
 use std::path::{Path, PathBuf};
@@ -38,12 +39,11 @@ pub struct Account {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct SandboxSpec {
     pub agent_user: String,
-    /// A fresh tmpfs inside the sandbox; only the account and session dirs show through.
+    /// A fresh tmpfs inside the sandbox; only the account dir shows through.
     pub agent_home: PathBuf,
     pub dune_bin: PathBuf,
     pub work: WorkDir,
     pub account: Option<Account>,
-    pub session_dir: PathBuf,
 }
 
 impl SandboxSpec {
@@ -55,7 +55,8 @@ impl SandboxSpec {
         }
     }
 
-    fn work_source(&self) -> &Path {
+    /// The work dir on the host (where the holder outside the sandbox starts bwrap).
+    pub fn work_source(&self) -> &Path {
         match &self.work {
             WorkDir::Project { source, .. } | WorkDir::Scratch { source } => source,
         }
@@ -101,7 +102,6 @@ pub fn sandbox_argv(spec: &SandboxSpec) -> Vec<OsString> {
         argv.same("--bind", &account.dir);
     }
 
-    argv.same("--bind", &spec.session_dir);
     argv.word("--chdir");
     argv.path(&spec.work_dir());
     argv.setenv("HOME", spec.agent_home.as_os_str());

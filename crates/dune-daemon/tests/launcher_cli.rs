@@ -10,7 +10,7 @@ use std::process::Command;
 use std::sync::Arc;
 
 use dune_launcher::client::send;
-use dune_launcher::protocol::{ErrorCode, Reply, Request, SpawnHolder};
+use dune_launcher::protocol::{EngineKind, ErrorCode, Reply, Request, SpawnHolder};
 use dune_launcher::{Context, Holders, Identity};
 use serde_json::Value;
 
@@ -54,10 +54,10 @@ struct Launcher {
 
 /// An unprivileged launcher server where the agent and serve users are both the test's user.
 fn start() -> Launcher {
-    start_with(FAKE_BWRAP)
+    start_with(FAKE_SETPRIV, FAKE_BWRAP)
 }
 
-fn start_with(bwrap: &str) -> Launcher {
+fn start_with(setpriv: &str, bwrap: &str) -> Launcher {
     let dir = tempfile::tempdir().unwrap();
     let socket = dir.path().join("launcher.sock");
     let me = Identity {
@@ -76,7 +76,7 @@ fn start_with(bwrap: &str) -> Launcher {
         dune_bin: PathBuf::from(dune()),
         agent: me.clone(),
         serve: me,
-        setpriv: script(&dir.path().join("setpriv"), FAKE_SETPRIV),
+        setpriv: script(&dir.path().join("setpriv"), setpriv),
         bwrap: script(&dir.path().join("bwrap"), bwrap),
         holders: holders.clone(),
     };
@@ -96,6 +96,7 @@ fn spawn_request() -> Request {
     Request::SpawnHolder(SpawnHolder {
         session: SESSION.to_owned(),
         engine_argv: vec!["dune".to_owned(), "acp".to_owned(), "fake".to_owned()],
+        engine_kind: EngineKind::Acp,
         project: None,
         account: None,
         env: Default::default(),
@@ -212,7 +213,10 @@ async fn a_spawned_holder_listens_in_a_setgid_session_dir() {
 
 #[tokio::test(flavor = "multi_thread")]
 async fn a_holder_that_dies_at_once_is_reported_with_its_log() {
-    let launcher = start_with("#!/bin/sh\necho 'bwrap: no namespaces today' >&2\nexit 1\n");
+    let launcher = start_with(
+        "#!/bin/sh\necho 'setpriv: no such user today' >&2\nexit 1\n",
+        FAKE_BWRAP,
+    );
     let reply = send(&launcher.socket, &spawn_request()).await.unwrap();
 
     let Reply::Error { error, message } = reply else {
@@ -221,7 +225,7 @@ async fn a_holder_that_dies_at_once_is_reported_with_its_log() {
 
     assert_eq!(error, ErrorCode::Failed);
     assert!(message.contains("before listening"), "{message}");
-    assert!(message.contains("bwrap: no namespaces today"), "{message}");
+    assert!(message.contains("setpriv: no such user today"), "{message}");
 }
 
 /// `bwrap --die-with-parent` sets a parent-death signal, and Linux sends it when the *thread*
@@ -253,7 +257,7 @@ fn a_holder_outlives_the_thread_that_spawned_it() {
         .unwrap();
 
     runtime.block_on(async {
-        let launcher = start_with(&bwrap);
+        let launcher = start_with(FAKE_SETPRIV, &bwrap);
         let reply = send(&launcher.socket, &spawn_request()).await.unwrap();
 
         let Reply::Holder { socket, pid } = reply else {

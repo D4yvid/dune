@@ -5,7 +5,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use dune_launcher::client::send;
-use dune_launcher::protocol::{ErrorCode, Reply, Request, SpawnHolder};
+use dune_launcher::protocol::{EngineKind, ErrorCode, Reply, Request, SpawnHolder};
 use dune_launcher::{Context, Holders, Identity};
 use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
 use tokio::net::{UnixListener, UnixStream};
@@ -72,6 +72,7 @@ fn spawn(session: &str, project: Option<&str>, argv0: &str) -> Request {
     Request::SpawnHolder(SpawnHolder {
         session: session.to_owned(),
         engine_argv: vec![argv0.to_owned()],
+        engine_kind: EngineKind::Acp,
         project: project.map(str::to_owned),
         account: None,
         env: Default::default(),

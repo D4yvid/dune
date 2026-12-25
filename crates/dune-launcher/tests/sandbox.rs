@@ -6,7 +6,6 @@ use std::path::PathBuf;
 
 use dune_launcher::sandbox::{Account, SandboxSpec, WorkDir, sandbox_argv};
 
-const SESSION_DIR: &str = "/home/dune-agent/.local/state/dune/sessions/s_0123456789abcdef";
 const ACCOUNT_DIR: &str = "/home/dune-agent/.config/dune/accounts/main";
 
 fn spec(work: WorkDir, account: Option<Account>) -> SandboxSpec {
@@ -16,7 +15,6 @@ fn spec(work: WorkDir, account: Option<Account>) -> SandboxSpec {
         dune_bin: PathBuf::from("/usr/local/bin/dune"),
         work,
         account,
-        session_dir: PathBuf::from(SESSION_DIR),
     }
 }
 
@@ -66,12 +64,11 @@ const PATH: &str =
     "/nix/var/nix/profiles/per-user/dune-agent/profile/bin:/nix/var/nix/profiles/default/bin";
 
 #[test]
-fn a_project_session_gets_its_project_account_and_session_dir() {
+fn a_project_session_gets_its_project_and_account() {
     let expected = words(&format!(
         "{COMMON} \
          --bind /work/demo /work/demo \
          --bind {ACCOUNT_DIR} {ACCOUNT_DIR} \
-         --bind {SESSION_DIR} {SESSION_DIR} \
          --chdir /work/demo \
          --setenv HOME /home/dune-agent \
          --setenv PATH {PATH} \
@@ -86,7 +83,6 @@ fn a_projectless_session_works_in_its_scratch_dir() {
     let expected = words(&format!(
         "{COMMON} \
          --bind /home/dune-agent/scratch/s_0123456789abcdef /work/scratch \
-         --bind {SESSION_DIR} {SESSION_DIR} \
          --chdir /work/scratch \
          --setenv HOME /home/dune-agent \
          --setenv PATH {PATH}"
@@ -141,4 +137,16 @@ fn proc_is_a_fresh_mount() {
 
     assert_eq!(argv[at - 1], "--proc");
     assert_eq!(argv.iter().filter(|word| *word == "/proc").count(), 1);
+}
+
+#[test]
+fn the_session_dir_is_never_bound() {
+    for spec in [project_spec(), scratch_spec()] {
+        for word in sandbox_argv(&spec) {
+            let word = word.to_string_lossy();
+
+            assert!(!word.contains("/.local/state/dune"), "{word} is bound");
+            assert!(!word.contains("hold.sock"), "{word} is bound");
+        }
+    }
 }

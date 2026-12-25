@@ -62,6 +62,31 @@ async fn a_created_project_is_an_empty_git_repo() {
 }
 
 #[tokio::test]
+async fn a_created_project_is_readable_by_others() {
+    // The launcher runs with umask 077 (nextest gives each test its own process).
+    rustix::process::umask(rustix::fs::Mode::from_raw_mode(0o077));
+
+    let dir = tempfile::tempdir().unwrap();
+    let ctx = context(&dir);
+    let target = dir.path().join("work/demo");
+
+    assert!(matches!(
+        projects::create(&ctx, "demo").await,
+        Reply::Project { .. }
+    ));
+
+    for path in [
+        target.clone(),
+        target.join(".git"),
+        target.join(".git/HEAD"),
+    ] {
+        let mode = std::fs::metadata(&path).unwrap().permissions().mode();
+
+        assert_eq!(mode & 0o044, 0o044, "{} is {mode:o}", path.display());
+    }
+}
+
+#[tokio::test]
 async fn an_existing_folder_or_symlink_is_a_conflict() {
     let dir = tempfile::tempdir().unwrap();
     let ctx = context(&dir);

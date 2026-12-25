@@ -17,7 +17,7 @@ use crate::policy::{
 use crate::protocol::{ErrorCode, Reply, SpawnHolder};
 use crate::reaper::{Holder, READY_TIMEOUT, Ready, start, wait_ready};
 use crate::sandbox::{Account, SandboxSpec, WorkDir};
-use crate::spawn::{HolderSpec, engine_var, holder_argv, holder_env};
+use crate::spawn::{HolderSpec, holder_argv, holder_env};
 
 const SOCKET: &str = "hold.sock";
 const LOG: &str = "hold.log";
@@ -61,7 +61,7 @@ fn holder_spec(ctx: &Context, request: &SpawnHolder) -> Result<HolderSpec, Polic
 
             Some(Account {
                 dir: ctx.agent_home.join(".config/dune/accounts").join(name),
-                var: engine_var(&request.engine_argv),
+                var: request.engine_kind.account_var(),
             })
         }
         None => None,
@@ -90,9 +90,9 @@ fn holder_spec(ctx: &Context, request: &SpawnHolder) -> Result<HolderSpec, Polic
             dune_bin: ctx.dune_bin.clone(),
             work,
             account,
-            session_dir: session_dir(&ctx.agent_home, &request.session),
         },
         session: request.session.clone(),
+        session_dir: session_dir(&ctx.agent_home, &request.session),
         client_uid: ctx.serve.uid,
         engine_argv,
     })
@@ -152,8 +152,7 @@ fn prepare(ctx: &Context, spec: &HolderSpec, request: &SpawnHolder) -> Result<Ow
     let dir = ensure_dir(home, &parts, agent(0o755), leaf)
         .map_err(|error| failed("session dir", error))?;
 
-    if is_socket(&dir, SOCKET) && UnixStream::connect(spec.sandbox.session_dir.join(SOCKET)).is_ok()
-    {
+    if is_socket(&dir, SOCKET) && UnixStream::connect(spec.session_dir.join(SOCKET)).is_ok() {
         return Err(Reply::error(
             ErrorCode::Conflict,
             format!("a holder already runs for session {}", request.session),
@@ -170,7 +169,7 @@ fn launch(ctx: &Context, spec: &HolderSpec, request: &SpawnHolder, dir: &OwnedFd
         Err(error) => return Reply::failed(format!("cannot start the holder: {error}")),
     };
 
-    let socket = spec.sandbox.session_dir.join(SOCKET);
+    let socket = spec.session_dir.join(SOCKET);
 
     match wait_ready(&socket, &exited) {
         Ready::Listening => Reply::Holder { socket, pid },

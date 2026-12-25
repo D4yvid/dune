@@ -4,7 +4,7 @@
 use std::collections::BTreeMap;
 use std::path::PathBuf;
 
-use dune_launcher::protocol::{ErrorCode, Reply, Request, SpawnHolder, decode_request};
+use dune_launcher::protocol::{EngineKind, ErrorCode, Reply, Request, SpawnHolder, decode_request};
 use serde_json::{Value, json};
 
 fn refusal(line: &str) -> (ErrorCode, String) {
@@ -17,7 +17,7 @@ fn refusal(line: &str) -> (ErrorCode, String) {
 #[test]
 fn every_op_decodes() {
     let spawn = decode_request(
-        r#"{"v":1,"op":"spawn_holder","session":"s_0123456789abcdef","engine_argv":["dune","acp","fake"],"project":"demo","account":"main","env":{"DUNE_HOLD_IDLE_TTL":"5"}}"#,
+        r#"{"v":1,"op":"spawn_holder","session":"s_0123456789abcdef","engine_argv":["dune","acp","fake"],"engine_kind":"acp","project":"demo","account":"main","env":{"DUNE_HOLD_IDLE_TTL":"5"}}"#,
     )
     .unwrap();
 
@@ -26,6 +26,7 @@ fn every_op_decodes() {
         Request::SpawnHolder(SpawnHolder {
             session: "s_0123456789abcdef".to_owned(),
             engine_argv: vec!["dune".to_owned(), "acp".to_owned(), "fake".to_owned()],
+            engine_kind: EngineKind::Acp,
             project: Some("demo".to_owned()),
             account: Some("main".to_owned()),
             env: BTreeMap::from([("DUNE_HOLD_IDLE_TTL".to_owned(), "5".to_owned())]),
@@ -55,7 +56,7 @@ fn every_op_decodes() {
 #[test]
 fn optional_spawn_fields_default_to_none_and_empty() {
     let request = decode_request(
-        r#"{"v":1,"op":"spawn_holder","session":"s_0123456789abcdef","engine_argv":["dune"]}"#,
+        r#"{"v":1,"op":"spawn_holder","session":"s_0123456789abcdef","engine_argv":["dune"],"engine_kind":"claude"}"#,
     )
     .unwrap();
 
@@ -173,4 +174,42 @@ fn requests_and_replies_round_trip() {
 
     assert!(Reply::decode(r#"{"ok":true}"#).is_err());
     assert!(Reply::decode("nope").is_err());
+}
+
+#[test]
+fn an_unknown_engine_kind_is_refused() {
+    let spawn = |kind: &str| {
+        format!(
+            r#"{{"v":1,"op":"spawn_holder","session":"s_0123456789abcdef","engine_argv":["dune"]{kind}}}"#
+        )
+    };
+
+    for kind in [
+        r#","engine_kind":"gemini""#,
+        r#","engine_kind":"""#,
+        r#","engine_kind":1"#,
+        "",
+    ] {
+        assert_eq!(refusal(&spawn(kind)).0, ErrorCode::BadRequest, "{kind}");
+    }
+
+    for (kind, expected) in [
+        ("claude", EngineKind::Claude),
+        ("codex", EngineKind::Codex),
+        ("acp", EngineKind::Acp),
+    ] {
+        let line = spawn(&format!(r#","engine_kind":"{kind}""#));
+        let Request::SpawnHolder(request) = decode_request(&line).unwrap() else {
+            panic!("not a spawn");
+        };
+
+        assert_eq!(request.engine_kind, expected);
+    }
+}
+
+#[test]
+fn the_engine_kind_names_the_account_variable() {
+    assert_eq!(EngineKind::Claude.account_var(), Some("CLAUDE_CONFIG_DIR"));
+    assert_eq!(EngineKind::Codex.account_var(), Some("CODEX_HOME"));
+    assert_eq!(EngineKind::Acp.account_var(), None);
 }

@@ -1,10 +1,11 @@
-//! The holder command: `setpriv` drops to the agent user, `bwrap` builds the sandbox, and
-//! `dune hold` runs inside it as the sandbox's command, so the holder and every agent process die
-//! with the PID namespace. Built purely here; `holder.rs` runs it.
+//! The holder command: `setpriv` drops to the agent user and runs `dune hold` outside the
+//! sandbox; the holder starts `bwrap` (with `--die-with-parent` and its own PID namespace) as its
+//! agent, so the agent never sees the holder or its socket, and dies with the holder. Built purely
+//! here; `holder.rs` runs it.
 
 use std::collections::BTreeMap;
-use std::ffi::{OsStr, OsString};
-use std::path::{Path, PathBuf};
+use std::ffi::OsString;
+use std::path::PathBuf;
 
 use crate::sandbox::{SandboxSpec, agent_path, sandbox_argv};
 
@@ -18,6 +19,8 @@ pub struct HolderSpec {
     pub bwrap: PathBuf,
     pub sandbox: SandboxSpec,
     pub session: String,
+    /// Holds `hold.sock` and `hold.log`; outside the sandbox.
+    pub session_dir: PathBuf,
     /// The daemon's uid: the only peer the holder serves.
     pub client_uid: u32,
     /// The engine command, its program already resolved to an absolute path.
@@ -34,24 +37,22 @@ pub fn holder_argv(spec: &HolderSpec) -> Vec<OsString> {
         "--regid".into(),
         agent.into(),
         "--clear-groups".into(),
-        spec.bwrap.clone().into(),
-    ];
-
-    argv.extend(sandbox_argv(&spec.sandbox));
-    argv.extend([
-        "--".into(),
         spec.sandbox.dune_bin.clone().into(),
         "hold".into(),
         "--session".into(),
         spec.session.clone().into(),
         "--dir".into(),
-        spec.sandbox.session_dir.clone().into(),
+        spec.session_dir.clone().into(),
         "--cwd".into(),
-        spec.sandbox.work_dir().into(),
+        spec.sandbox.work_source().into(),
         "--client-uid".into(),
         spec.client_uid.to_string().into(),
         "--".into(),
-    ]);
+        spec.bwrap.clone().into(),
+    ];
+
+    argv.extend(sandbox_argv(&spec.sandbox));
+    argv.push("--".into());
     argv.extend(spec.engine_argv.iter().cloned());
 
     argv
@@ -91,25 +92,4 @@ pub fn holder_env(
     );
 
     env
-}
-
-/// The engine account variable for an engine command: `CLAUDE_CONFIG_DIR` for Claude,
-/// `CODEX_HOME` for Codex, recognised from `dune acp <engine>` or the program's file name.
-pub fn engine_var(engine_argv: &[String]) -> Option<&'static str> {
-    let name = match engine_argv {
-        [dune, acp, engine, ..] if dune == "dune" && acp == "acp" => engine.as_str(),
-        [program, ..] => Path::new(program)
-            .file_name()
-            .and_then(OsStr::to_str)
-            .unwrap_or_default(),
-        [] => "",
-    };
-
-    if name.contains("claude") {
-        Some("CLAUDE_CONFIG_DIR")
-    } else if name.contains("codex") {
-        Some("CODEX_HOME")
-    } else {
-        None
-    }
 }

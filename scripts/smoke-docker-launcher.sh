@@ -52,7 +52,7 @@ check_launcher_spawn() {
   local sid=s_00000000000000a1 reply holder agent dir keys nspid
 
   echo "==> the launcher spawns a sandboxed holder as dune-agent"
-  reply=$(launcher_request "{\"v\":1,\"op\":\"spawn_holder\",\"session\":\"$sid\",\"engine_argv\":[\"dune\",\"acp\",\"fake\"],\"env\":{\"DUNE_HOLD_IDLE_TTL\":\"600\"}}")
+  reply=$(launcher_request "{\"v\":1,\"op\":\"spawn_holder\",\"session\":\"$sid\",\"engine_argv\":[\"dune\",\"acp\",\"fake\"],\"engine_kind\":\"acp\",\"env\":{\"DUNE_HOLD_IDLE_TTL\":\"600\"}}")
   dir="/home/dune-agent/.local/state/dune/sessions/$sid"
   expect_reply "$reply" "\"socket\":\"$dir/hold.sock\"" "spawn"
   holder=$(pid_of "/usr/local/bin/dune hold --session $sid")
@@ -61,14 +61,25 @@ check_launcher_spawn() {
     || { echo "smoke failed: no holder ($holder) or agent ($agent)" >&2; exit 1; }
   [ "$(in_dune dune stat -c %u "/proc/$holder")" = "$DUNE_UID" ] \
     || { echo "smoke failed: the holder does not run as the agent uid" >&2; exit 1; }
-  # NSpid lists the pid in each PID namespace: the holder is pid 2 in its own.
+  # NSpid lists the pid in each PID namespace: the holder runs outside any
+  # sandbox; its agent is pid 2 in its own.
   nspid=$(in_dune dune cat "/proc/$holder/status" | grep '^NSpid:')
   echo "holder $nspid"
+  [ "$(awk '{ print NF }' <<< "$nspid")" = 2 ] \
+    || { echo "smoke failed: the holder runs in a PID namespace" >&2; exit 1; }
+  nspid=$(in_dune dune cat "/proc/$agent/status" | grep '^NSpid:')
+  echo "agent $nspid"
   [ "$(awk '{ print NF }' <<< "$nspid")" = 3 ] \
-    || { echo "smoke failed: the holder has no PID namespace" >&2; exit 1; }
-  # Root has no CAP_SYS_PTRACE here; the agent user owns the sandbox's namespaces.
-  in_dune -u dune-agent dune sh -c "test ! -e /proc/$holder/root/var/lib/dune && test -d /proc/$holder/root/work/scratch" \
-    || { echo "smoke failed: the holder is not in its sandbox" >&2; exit 1; }
+    || { echo "smoke failed: the agent has no PID namespace" >&2; exit 1; }
+  # Root has no CAP_SYS_PTRACE here; the agent user owns the sandbox's
+  # namespaces. From the agent's root, the session dir (hold.sock) and the
+  # data dir do not exist.
+  in_dune -u dune-agent dune sh -c "test -d /proc/$agent/root/work/scratch \
+    && test ! -e /proc/$agent/root/var/lib/dune \
+    && test ! -e /proc/$agent/root$dir \
+    && test ! -e /proc/$agent/root/home/dune-agent/.local" \
+    || { echo "smoke failed: the agent is not sandboxed or sees the session dir" >&2; exit 1; }
+  echo "the agent cannot see $dir"
   echo "session dir: $(in_dune dune stat -c '%U:%G %a' "$dir"), socket: $(in_dune dune stat -c '%G %a' "$dir/hold.sock")"
   [ "$(in_dune dune stat -c '%U:%G %a' "$dir")" = "dune-agent:dune 2770" ] \
     || { echo "smoke failed: session dir owner or mode" >&2; exit 1; }
@@ -81,7 +92,7 @@ check_launcher_spawn() {
       *) echo "smoke failed: $key reached the agent" >&2; exit 1 ;;
     esac
   done
-  reply=$(launcher_request "{\"v\":1,\"op\":\"spawn_holder\",\"session\":\"$sid\",\"engine_argv\":[\"dune\",\"acp\",\"fake\"]}")
+  reply=$(launcher_request "{\"v\":1,\"op\":\"spawn_holder\",\"session\":\"$sid\",\"engine_argv\":[\"dune\",\"acp\",\"fake\"],\"engine_kind\":\"acp\"}")
   expect_reply "$reply" '"error":"conflict"' "a second holder for the session"
 
   echo "==> killing the holder takes its agent down with the PID namespace"
@@ -109,7 +120,7 @@ check_launcher_refusals() {
   in_dune dune rm -f /work/.dune-escape
   reply=$(launcher_request '{"v":1,"op":"clone_project","name":"x","url":"--upload-pack=touch"}')
   expect_reply "$reply" '"error":"bad_request"' "an option-looking URL"
-  reply=$(launcher_request '{"v":1,"op":"spawn_holder","session":"s_00000000000000a2","engine_argv":["/nix/store/nothing/bin/agent"]}')
+  reply=$(launcher_request '{"v":1,"op":"spawn_holder","session":"s_00000000000000a2","engine_argv":["/nix/store/nothing/bin/agent"],"engine_kind":"acp"}')
   expect_reply "$reply" 'is not installed' "a missing engine"
   reply=$(launcher_request '{"v":1,"op":"create_project","name":"smoke-created"}')
   expect_reply "$reply" '"path":"/work/smoke-created"' "create_project"

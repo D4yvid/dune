@@ -6,7 +6,7 @@ use std::ffi::OsString;
 use std::path::PathBuf;
 
 use dune_launcher::sandbox::{Account, SandboxSpec, WorkDir, sandbox_argv};
-use dune_launcher::spawn::{HolderSpec, engine_var, holder_argv, holder_env};
+use dune_launcher::spawn::{HolderSpec, holder_argv, holder_env};
 
 const SESSION_DIR: &str = "/home/dune-agent/.local/state/dune/sessions/s_0123456789abcdef";
 
@@ -19,16 +19,16 @@ fn spec() -> HolderSpec {
             agent_home: PathBuf::from("/home/dune-agent"),
             dune_bin: PathBuf::from("/usr/local/bin/dune"),
             work: WorkDir::Project {
-                source: PathBuf::from("/work/demo"),
+                source: PathBuf::from("/srv/work/demo"),
                 name: "demo".to_owned(),
             },
             account: Some(Account {
                 dir: PathBuf::from("/home/dune-agent/.config/dune/accounts/main"),
                 var: Some("CODEX_HOME"),
             }),
-            session_dir: PathBuf::from(SESSION_DIR),
         },
         session: "s_0123456789abcdef".to_owned(),
+        session_dir: PathBuf::from(SESSION_DIR),
         client_uid: 900,
         engine_argv: vec!["/usr/local/bin/dune".into(), "acp".into(), "codex".into()],
     }
@@ -39,7 +39,7 @@ fn os(words: &[&str]) -> Vec<OsString> {
 }
 
 #[test]
-fn the_holder_runs_as_the_agent_inside_the_sandbox() {
+fn the_holder_runs_as_the_agent_outside_the_sandbox() {
     let spec = spec();
     let mut expected = os(&[
         "/bin/setpriv",
@@ -48,12 +48,6 @@ fn the_holder_runs_as_the_agent_inside_the_sandbox() {
         "--regid",
         "dune-agent",
         "--clear-groups",
-        "/bin/bwrap",
-    ]);
-
-    expected.extend(sandbox_argv(&spec.sandbox));
-    expected.extend(os(&[
-        "--",
         "/usr/local/bin/dune",
         "hold",
         "--session",
@@ -61,16 +55,29 @@ fn the_holder_runs_as_the_agent_inside_the_sandbox() {
         "--dir",
         SESSION_DIR,
         "--cwd",
-        "/work/demo",
+        "/srv/work/demo",
         "--client-uid",
         "900",
         "--",
-        "/usr/local/bin/dune",
-        "acp",
-        "codex",
-    ]));
+        "/bin/bwrap",
+    ]);
+
+    expected.extend(sandbox_argv(&spec.sandbox));
+    expected.extend(os(&["--", "/usr/local/bin/dune", "acp", "codex"]));
 
     assert_eq!(holder_argv(&spec), expected);
+}
+
+#[test]
+fn the_holder_starts_bwrap_as_its_agent() {
+    let argv = holder_argv(&spec());
+    let hold = argv.iter().position(|word| word == "hold").unwrap();
+    let separator = argv.iter().position(|word| word == "--").unwrap();
+
+    assert_eq!(argv[hold - 1], "/usr/local/bin/dune");
+    assert!(hold < separator);
+    assert_eq!(argv[separator + 1], "/bin/bwrap");
+    assert!(!argv[..separator].contains(&OsString::from("/bin/bwrap")));
 }
 
 #[test]
@@ -119,33 +126,4 @@ fn lang_and_term_are_left_out_when_unset() {
     let env = holder_env(&spec(), &BTreeMap::new(), |_| None);
 
     assert!(env.iter().all(|(key, _)| key != "LANG" && key != "TERM"));
-}
-
-#[test]
-fn the_engine_variable_follows_the_engine() {
-    let argv = |words: &[&str]| {
-        words
-            .iter()
-            .map(|word| (*word).to_owned())
-            .collect::<Vec<_>>()
-    };
-
-    assert_eq!(
-        engine_var(&argv(&["dune", "acp", "claude"])),
-        Some("CLAUDE_CONFIG_DIR")
-    );
-    assert_eq!(
-        engine_var(&argv(&["dune", "acp", "codex"])),
-        Some("CODEX_HOME")
-    );
-    assert_eq!(engine_var(&argv(&["dune", "acp", "fake"])), None);
-    assert_eq!(
-        engine_var(&argv(&["/nix/store/x-claude-code-acp/bin/claude-code-acp"])),
-        Some("CLAUDE_CONFIG_DIR")
-    );
-    assert_eq!(
-        engine_var(&argv(&["/nix/store/x-codex/bin/codex", "acp"])),
-        Some("CODEX_HOME")
-    );
-    assert_eq!(engine_var(&argv(&["/nix/store/x-gemini/bin/gemini"])), None);
 }
