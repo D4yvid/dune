@@ -7,12 +7,14 @@ import Avatar from '../../components/Avatar.svelte';
 import InboxCard from '../../components/InboxCard.svelte';
 import MachineRow from '../../components/MachineRow.svelte';
 import MemberRow from '../../components/MemberRow.svelte';
+import MentionComposer from '../../components/MentionComposer.svelte';
 import MessageParts from '../../components/MessageParts.svelte';
 import SeenLine from '../../components/SeenLine.svelte';
 import TeamGroup from '../../components/TeamGroup.svelte';
 import KitSection from '../KitSection.svelte';
 
 let approval = $state<'pending' | 'approved'>('pending');
+let sent = $state(0);
 const tony = clubAgents.find((a) => a.name === 'Tony') ?? clubAgents[0];
 const devs = clubAgents.filter((a) => a.team_id === 'club-devs');
 const busy = seedMachines.filter((m) => m.used_by.length > 0);
@@ -80,7 +82,21 @@ const busy = seedMachines.filter((m) => m.used_by.length > 0);
   {/if}
 </KitSection>
 
+<KitSection title="MentionComposer">
+  <MentionComposer
+    agents={clubAgents}
+    placeholder="Message # agents · @mention to steer"
+    onsend={() => sent++}
+  />
+  <p class="sent">sent: {sent}</p>
+</KitSection>
+
 <style>
+  .sent {
+    color: var(--grey);
+    font-size: var(--text-small);
+  }
+
   .stack {
     display: grid;
     gap: var(--space-4);

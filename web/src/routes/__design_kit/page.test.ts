@@ -24,6 +24,7 @@ test('kit page has a heading and the foundation sections', () => {
     'InboxCard',
     'Team and machines',
     'AgentHoverCard',
+    'MentionComposer',
   ]) {
     expect(screen.getByRole('region', { name: title })).toBeInTheDocument();
   }

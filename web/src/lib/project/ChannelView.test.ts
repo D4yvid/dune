@@ -1,0 +1,97 @@
+import { render, screen } from '@testing-library/svelte';
+import userEvent from '@testing-library/user-event';
+import { beforeEach, expect, test, vi } from 'vitest';
+
+const goto = vi.fn();
+vi.mock('$app/navigation', () => ({ goto }));
+
+beforeEach(() => {
+  localStorage.clear();
+  goto.mockClear();
+});
+
+const view = async (threadId = 'club-wa-login') => {
+  const { default: ChannelView } = await import('./ChannelView.svelte');
+
+  return render(ChannelView, { projectId: 'club-device', threadId });
+};
+
+test('shows the six v9 messages with tool lines, the seen line and the approval card', async () => {
+  await view();
+
+  expect(screen.getAllByRole('article')).toHaveLength(7);
+  expect(screen.getByText(/session tokens stored on disk/)).toBeInTheDocument();
+  expect(screen.getByText(/a.b.c → LoginManager/)).toBeInTheDocument();
+  expect(screen.getByText('✓ seen by CEO · CTO · Tony · Saul · Mark')).toBeInTheDocument();
+  expect(screen.getByRole('region', { name: 'plan v2: WA login flow' })).toBeInTheDocument();
+});
+
+test('thread header shows agents › WA login flow', async () => {
+  await view();
+  const heading = screen.getByRole('heading', { level: 1 });
+
+  expect(heading).toHaveTextContent('agents › WA login flow');
+  expect(heading.parentElement).toHaveTextContent('thread · 9 members · live');
+});
+
+test('Approve marks the card approved and clears the inbox item', async () => {
+  const { workspace } = await import('../adapters/index.ts');
+  await view();
+
+  await userEvent.click(screen.getByRole('button', { name: 'Approve' }));
+
+  expect(await screen.findByText('Approved')).toBeInTheDocument();
+  expect(workspace.inbox().some((i) => i.message_id === 'club-m6')).toBe(false);
+});
+
+test('Open goes to the plan doc', async () => {
+  await view();
+
+  await userEvent.click(screen.getByRole('button', { name: 'Open' }));
+
+  expect(goto).toHaveBeenCalledWith('/p/club-device/d/plan-v2');
+});
+
+test('Comment prefills the composer', async () => {
+  await view();
+
+  await userEvent.click(screen.getByRole('button', { name: 'Comment' }));
+
+  await vi.waitFor(() => expect(screen.getByRole('combobox', { name: 'Message' })).toHaveFocus());
+  expect(screen.getByRole('combobox', { name: 'Message' })).toHaveValue(
+    'Re: plan v2: WA login flow — ',
+  );
+});
+
+test('sending posts an owner message that appears in the feed', async () => {
+  await view();
+
+  await userEvent.type(screen.getByRole('combobox', { name: 'Message' }), 'ship it{Enter}');
+
+  expect(await screen.findByText('ship it')).toBeInTheDocument();
+  expect(screen.getByText('You')).toBeInTheDocument();
+});
+
+test('the placeholder names the channel and phones get the people button', async () => {
+  const { viewport } = await import('#lib/shell/viewport.svelte.ts');
+  const spy = vi.spyOn(viewport, 'narrow', 'get').mockReturnValue(true);
+  await view('club-agents');
+
+  expect(screen.getByPlaceholderText('Message # agents · @mention to steer')).toBeInTheDocument();
+  expect(screen.getByRole('link', { name: 'Team and machines' })).toHaveAttribute(
+    'href',
+    '/p/club-device/people',
+  );
+
+  spy.mockRestore();
+});
+
+test('unknown thread shows not found', async () => {
+  await view('nope');
+
+  expect(screen.getByRole('heading', { name: 'Channel not found' })).toBeInTheDocument();
+  expect(screen.getByRole('link', { name: 'Back to club-device' })).toHaveAttribute(
+    'href',
+    '/p/club-device',
+  );
+});

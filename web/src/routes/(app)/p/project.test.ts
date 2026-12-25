@@ -53,3 +53,13 @@ test('people is a pushed level with Team and Machines', async () => {
   expect(screen.getByRole('button', { name: /Leads/ })).toBeInTheDocument();
   expect(screen.getByRole('region', { name: 'Machines' })).toBeInTheDocument();
 });
+
+test('a channel route is a pushed level showing the thread', async () => {
+  const { load } = await import('./[project]/c/[thread]/+page.ts');
+  const { default: Page } = await import('./[project]/c/[thread]/+page.svelte');
+  const data = load({ params: { project: 'club-device', thread: 'club-wa-login' } });
+  render(Page, { data });
+
+  expect(data.pushed).toBe(true);
+  expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent('agents › WA login flow');
+});

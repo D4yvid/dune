@@ -46,7 +46,7 @@ function onkeydown(event: KeyboardEvent) {
   }}
 >
   <label class="visually-hidden" for="{id}-body">Message</label>
-  <textarea id="{id}-body" class="body" rows="1" {placeholder} bind:value={body} {onkeydown}></textarea>
+  <textarea id="{id}-body" class="grow" rows="1" {placeholder} bind:value={body} {onkeydown}></textarea>
   <div class="bar">
     {#if agents.length > 1}
       <label class="agent">
@@ -78,22 +78,7 @@ function onkeydown(event: KeyboardEvent) {
     background: var(--bg0);
   }
 
-  .body {
-    field-sizing: content;
-    min-height: 1lh;
-    max-height: 8lh;
-    padding: 0;
-    border: 0;
-    background: transparent;
-    color: var(--fg-bright);
-    font: inherit;
-    font-size: var(--text);
-    resize: none;
-  }
 
-  .body::placeholder {
-    color: var(--grey-dim);
-  }
 
   .bar {
     display: flex;
@@ -137,12 +122,4 @@ function onkeydown(event: KeyboardEvent) {
     cursor: default;
   }
 
-  .visually-hidden {
-    position: absolute;
-    width: 1px;
-    height: 1px;
-    overflow: hidden;
-    clip-path: inset(50%);
-    white-space: nowrap;
-  }
 </style>
