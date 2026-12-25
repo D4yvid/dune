@@ -55,7 +55,7 @@ let moment = $state('2026-12-24T16:30');
     ]}
     bind:value={team}
   />
-  <Select label="Add label" hideLabel borderless chevron={false} placeholder="Add label" icon="plus" options={[{ value: 'android', label: 'android' }]} />
+  <Select label="Add label" hideLabel chip chevron={false} placeholder="Add label" icon="plus" options={[{ value: 'android', label: 'android' }]} />
 </KitSection>
 
 <KitSection title="AttachMenu">

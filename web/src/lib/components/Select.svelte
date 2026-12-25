@@ -12,6 +12,7 @@ let {
   value = $bindable(''),
   hideLabel = false,
   borderless = false,
+  chip = false,
   chevron = true,
   placeholder = 'Choose…',
   icon,
@@ -25,6 +26,8 @@ let {
   hideLabel?: boolean;
   /** No box: the icon, the text and the chevron are the control (a property row, a toolbar). */
   borderless?: boolean;
+  /** Look like a chip (an "Add label" among the labels). */
+  chip?: boolean;
   /** Show the chevron on the trigger. */
   chevron?: boolean;
   /** The trigger's text while nothing is chosen. */
@@ -44,7 +47,7 @@ const current = $derived(options.find((o) => o.value === value));
   {#if option && lead}{@render lead(option.value)}{:else if option?.icon}<Icon name={option.icon} />{:else if !option && icon}<Icon name={icon} />{/if}
 {/snippet}
 
-<div class={['select', { borderless }]}>
+<div class={['select', { borderless, chip }]}>
   <span class={['label', { 'visually-hidden': hideLabel }]} id="{id}-label">{label}</span>
   <Select.Root type="single" bind:value items={options} onValueChange={(next) => onchange?.(next)}>
     <Select.Trigger class="dune-select-trigger" aria-labelledby="{id}-label">
@@ -76,9 +79,11 @@ const current = $derived(options.find((o) => o.value === value));
     display: grid;
   }
 
+  /* The padding sits in a negative margin, so the text lines up with its neighbours and the hover fill shows. */
   .borderless :global(.dune-select-trigger) {
     min-width: 0;
-    padding: 0;
+    margin: 0 calc(var(--space-3) * -1);
+    padding: 0 var(--space-3);
     border-color: transparent;
     background: none;
   }
@@ -86,7 +91,25 @@ const current = $derived(options.find((o) => o.value === value));
   .borderless :global(.dune-select-trigger:hover),
   .borderless :global(.dune-select-trigger[data-state='open']) {
     border-color: transparent;
+    background: var(--bg1);
     color: var(--fg-bright);
+  }
+
+  .chip {
+    display: inline-grid;
+  }
+
+  .chip :global(.dune-select-trigger) {
+    min-width: 0;
+    height: auto;
+    padding: 0 var(--space-3);
+    border-style: dashed;
+    color: var(--grey);
+  }
+
+  .chip :global(.dune-select-trigger:hover),
+  .chip :global(.dune-select-trigger[data-state='open']) {
+    background: var(--bg1);
   }
 
   .value {

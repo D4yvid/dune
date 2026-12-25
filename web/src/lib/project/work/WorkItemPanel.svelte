@@ -100,15 +100,13 @@ const pictureOf = (name: string) => agents.find((a) => a.name === name)?.picture
               onclick={() => workItems.update(itemId, { labels: item.labels.filter((l) => l !== label) })}><Icon name="close" /></button>
           </span>
         {/each}
-      </div>
-      {#if labelOptions.length}
-        <div class="row">
+        {#if labelOptions.length}
           {#key item.labels.join()}
-            <Select borderless chevron={false} hideLabel label="Add label" placeholder="Add label" icon="plus" options={labelOptions}
+            <Select chip chevron={false} hideLabel label="Add label" placeholder="Add label" icon="plus" options={labelOptions}
               onchange={(next) => workItems.update(itemId, { labels: [...item.labels, next] })} />
           {/key}
-        </div>
-      {/if}
+        {/if}
+      </div>
     </PanelSection>
 
     {#if waitsOn.length}<PanelSection title="Waits on · {waitsOn.length}">{@render related(waitsOn)}</PanelSection>{/if}
