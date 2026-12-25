@@ -10,6 +10,7 @@ import DocFolderList from './DocFolderList.svelte';
 import { docTree, folderOf } from './doc-tree.ts';
 import { liveWorkspace, pendingIn } from './live.svelte.ts';
 import { navHistory } from '../shell/nav-history.svelte.ts';
+import { pageLook } from './page-icon.ts';
 import { sidebarFolds } from './sidebar-folds.svelte.ts';
 import { terminalsOf } from './terminal/sessions.svelte.ts';
 import { CODEBASE, PROJECT } from './tools.ts';
@@ -85,7 +86,7 @@ const toggle = (path: string) => {
         <ContextMenu.Content class="dune-menu">
           {#each behind as visit (visit.index)}
             <ContextMenu.Item class="dune-menu-item" onSelect={() => navHistory.go(visit)}>
-              <span class="visit">{visit.label}</span>
+              <Icon name={pageLook(visit.path).icon} /><span class="visit">{pageLook(visit.path).label ?? visit.label}</span>
             </ContextMenu.Item>
           {:else}
             <p class="no-history">Nothing behind in this project</p>
