@@ -104,7 +104,10 @@ async fn a_holder_left_starting_by_an_earlier_run_is_stopped() {
 
     assert_eq!(
         session.error.as_deref(),
-        Some("dune restarted while the agent was starting; send the prompt again")
+        Some(
+            "dune restarted while the agent was starting; send again any prompt missing from \
+             the transcript (queued prompts are kept)"
+        )
     );
     assert!(eventually(|| !listens(&socket)).await);
 }

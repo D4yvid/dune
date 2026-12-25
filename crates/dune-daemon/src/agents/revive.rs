@@ -15,9 +15,10 @@ use crate::server::{Failure, SharedState};
 
 /// The states of sessions whose holder may still run their agent.
 const LIVE_STATES: [&str; 3] = ["idle", "working", "waiting_owner"];
-/// The error of a session an earlier run left `starting`: its start's prompt never reached the
-/// agent.
-const LEFT_STARTING: &str = "dune restarted while the agent was starting; send the prompt again";
+/// The error of a session an earlier run left `starting`: a prompt the start carried never
+/// reached the agent and is not stored, while prompts queued during the start stay queued.
+const LEFT_STARTING: &str = "dune restarted while the agent was starting; send again any prompt \
+                             missing from the transcript (queued prompts are kept)";
 
 /// The holder socket of a session that may have a holder to re-attach to.
 pub(super) fn candidate(row: &SessionRow) -> Option<&str> {
