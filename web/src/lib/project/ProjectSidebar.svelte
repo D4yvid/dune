@@ -2,6 +2,7 @@
 import { workspace } from '../adapters/index.ts';
 import Badge from '../components/Badge.svelte';
 import SectionHeader from '../components/SectionHeader.svelte';
+import Icon from '../components/Icon.svelte';
 import SidebarItem from '../components/SidebarItem.svelte';
 import { liveWorkspace, pendingIn } from './live.svelte.ts';
 
@@ -66,7 +67,7 @@ const projectName = (id: string) => workspace.project(id)?.name ?? id;
       </SidebarItem>
     {/each}
     {#if data.closed[channel.id]}
-      <p class="closed">└ {data.closed[channel.id]} closed</p>
+      <p class="closed"><Icon name="indent-branch" />{data.closed[channel.id]} closed</p>
     {/if}
   {/each}
 
@@ -141,9 +142,13 @@ const projectName = (id: string) => workspace.project(id)?.name ?? id;
     background: var(--blue);
   }
 
+  /* Matches a sub item: same size, indent and branch icon, only dimmer. */
   .closed {
-    padding: 2px var(--space-6) 2px 26px;
+    display: flex;
+    align-items: center;
+    gap: var(--icon-gap);
+    padding: 3px var(--space-6) 3px 26px;
     color: var(--grey-dim);
-    font-size: var(--text-small);
+    font-size: var(--text);
   }
 </style>

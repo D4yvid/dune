@@ -29,13 +29,13 @@ const id = $props.id();
 
 <section class="group">
   <button type="button" class="head" aria-expanded={open} aria-controls="{id}-members" onclick={() => (open = !open)}>
-    <span class="chevron" data-open={open}><Icon name="chevron-down" /></span>
     <span class="badge" data-tone={tone}><Icon name={icon} size={12} snap={false} /></span>
     <span class="name">{name}</span>
     <span class="count">{count}</span>
+    <span class="chevron" data-open={open}><Icon name="chevron-down" /></span>
   </button>
   {#if open}
-    <div id="{id}-members">{@render children()}</div>
+    <div class="members" id="{id}-members">{@render children()}</div>
   {/if}
 </section>
 
@@ -105,6 +105,10 @@ const id = $props.id();
 
   .count {
     margin-left: auto;
+  }
+
+  .members {
+    padding-top: var(--space-2);
   }
 
   /* A quarter turn, snapped: no tween through in-between angles. */

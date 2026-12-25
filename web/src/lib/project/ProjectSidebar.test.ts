@@ -18,7 +18,9 @@ test('lists inbox, notifications, channels with threads and closed count, views,
   expect(link(/WA login flow/)).toHaveAttribute('href', '/p/club-device/c/club-wa-login');
   expect(within(link(/WA login flow/)).getByText('plan')).toBeInTheDocument();
   expect(link(/fuzz adb bridge/)).toBeInTheDocument();
-  expect(screen.getByText('└ 14 closed')).toBeInTheDocument();
+  const closed = screen.getByText('14 closed').closest('p');
+  // Drawn like a sub item: the pixel branch icon, not a font glyph.
+  expect(closed?.querySelector('svg')).not.toBeNull();
   expect(link('device live')).toHaveAttribute('href', '/p/club-device/v/device-live');
   expect(link(/plan v2: WA login/)).toHaveAttribute('href', '/p/club-device/d/plan-v2');
   expect(within(link(/plan v2: WA login/)).getByText('approve')).toBeInTheDocument();
