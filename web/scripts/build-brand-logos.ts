@@ -1,6 +1,40 @@
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { Resvg } from '@resvg/resvg-js';
 import { agents, languages, tools } from '../src/lib/onboarding/catalog.ts';
 import { onDark } from './brand-logos.ts';
+import { pixelate } from './pixelate.ts';
+
+/** Logos are drawn on a 16×16 pixel grid, sampled from a 64×64 render without antialiasing. */
+const GRID = 16;
+const RENDER = GRID * 4;
+
+/** resvg gives premultiplied RGBA; pixelate wants straight colors. */
+function straight(pixels: Uint8Array): Uint8Array {
+  const out = Uint8Array.from(pixels);
+
+  for (let at = 0; at < out.length; at += 4) {
+    const alpha = out[at + 3] ?? 0;
+
+    if (alpha === 0 || alpha === 255) continue;
+
+    for (let i = 0; i < 3; i++)
+      out[at + i] = Math.min(255, Math.round(((out[at + i] ?? 0) * 255) / alpha));
+  }
+
+  return out;
+}
+
+function pixelLogo(svg: string): string {
+  const image = new Resvg(svg, {
+    fitTo: { mode: 'width', value: RENDER },
+    shapeRendering: 0,
+  }).render();
+
+  if (image.width !== RENDER || image.height !== RENDER)
+    throw new Error('brand logos must be square');
+
+  return pixelate(straight(image.pixels), RENDER, GRID);
+}
 
 const LOBE = 'node_modules/@lobehub/icons-static-svg/icons';
 const DEVICON = 'node_modules/devicon/icons';
@@ -42,7 +76,7 @@ for (const entry of [...agents, ...tools, ...languages]) {
 
   const target = `static${entry.logo}`;
   mkdirSync(target.slice(0, target.lastIndexOf('/')), { recursive: true });
-  writeFileSync(target, onDark(readFileSync(source, 'utf8')));
+  writeFileSync(target, pixelLogo(onDark(readFileSync(source, 'utf8'))));
 }
 
 console.log('wrote brand logos to static/brands/');
