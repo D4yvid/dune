@@ -1,3 +1,4 @@
+import { postLocally } from './demo-replies.ts';
 import type { IconName } from '../icons/paths.ts';
 import type { Agent } from '../proto/Agent.ts';
 import type { InboxItem } from '../proto/InboxItem.ts';
@@ -268,21 +269,14 @@ export function localWorkspace(
     skills: (projectId) => (projectId === 'club-device' ? clubSkills : []),
     symbols: (projectId) => (projectId === 'club-device' ? clubSymbols : []),
     approvalState: (messageId) => (changes().approved.includes(messageId) ? 'approved' : 'pending'),
-    post(threadId, parts) {
-      const posted: Message = {
-        id: crypto.randomUUID(),
-        thread_id: threadId,
-        author: 'owner',
-        at: now(),
+    post: (threadId, parts) =>
+      postLocally(
+        threadId,
         parts,
-        seen_by: [],
-      };
-
-      const current = changes();
-      save({ ...current, posted: [...current.posted, posted] });
-
-      return posted;
-    },
+        now,
+        () => changes().posted,
+        (posted) => save({ ...changes(), posted }),
+      ),
     approve(messageId) {
       const current = changes();
 

@@ -215,7 +215,9 @@ function onkeydown(event: KeyboardEvent) {
     border-color: var(--purple);
   }
 
+  /* Out of the flow, so the caret stays at the start of the line under it. */
   .rich[data-empty='true']::before {
+    position: absolute;
     color: var(--grey-dim);
     content: attr(aria-placeholder);
     pointer-events: none;
