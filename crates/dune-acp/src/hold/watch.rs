@@ -95,10 +95,10 @@ fn pump_stdout(holder: &Holder, stdout: ChildStdout) {
     loop {
         let line = match read_capped(&mut reader, LINE_CAP_BYTES, Overflow::Drain) {
             Ok(Some(Item::Line(line))) => line,
-            Ok(Some(Item::Oversized(bytes))) => {
+            Ok(Some(Item::Oversized { bytes, head })) => {
                 tracing::warn!(bytes, "agent line over the cap; journaling a marker");
 
-                oversized_marker(bytes)
+                oversized_marker(bytes, &head)
             }
             Ok(None) | Err(_) => break,
         };

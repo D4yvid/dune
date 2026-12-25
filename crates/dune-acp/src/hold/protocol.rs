@@ -6,7 +6,9 @@
 //! `{"seq":N,"line":"..."}` frames and finally `{"exit":"<stderr tail>"}`.
 //!
 //! The `bytes` of the `_dune/oversized` marker is the raw length when the raw line exceeds the
-//! cap, and the UTF-8-converted length when only the converted line exceeds it.
+//! cap, and the UTF-8-converted length when only the converted line exceeds it. The additive
+//! `head` is the first 1024 bytes of the dropped line, lossy UTF-8, cut on a char boundary, so a
+//! client can recognise what was lost (for example the `id` of a response).
 
 use serde::Deserialize;
 use serde_json::json;
@@ -14,8 +16,13 @@ use serde_json::json;
 use super::HOLD_PROTOCOL;
 
 /// The marker line journaled in place of an agent line over the cap.
-pub fn oversized_marker(bytes: usize) -> String {
-    json!({"jsonrpc": "2.0", "method": "_dune/oversized", "params": {"bytes": bytes}}).to_string()
+pub fn oversized_marker(bytes: usize, head: &str) -> String {
+    json!({
+        "jsonrpc": "2.0",
+        "method": "_dune/oversized",
+        "params": {"bytes": bytes, "head": head},
+    })
+    .to_string()
 }
 
 pub fn hello_frame(oldest: u64, last: u64) -> String {

@@ -8,8 +8,10 @@ use std::path::{Path, PathBuf};
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
+use dune_acp::client::AcpEvent;
 use dune_acp::hold::{HoldArgs, HoldConfig, HoldError};
 use serde_json::{Value, json};
+use tokio::sync::mpsc::UnboundedReceiver;
 
 pub struct Holder {
     pub dir: tempfile::TempDir,
@@ -159,4 +161,29 @@ pub fn wait_for(what: &str, mut check: impl FnMut() -> bool) {
         assert!(Instant::now() < end, "timed out waiting for {what}");
         std::thread::sleep(Duration::from_millis(20));
     }
+}
+
+pub const HELPERS: &str = r#"
+idof() { echo "$1" | sed 's/.*"id":\([0-9]*\).*/\1/'; }
+reply() { echo "{\"jsonrpc\":\"2.0\",\"id\":$1,\"result\":$2}"; }
+"#;
+
+pub fn script(body: &str) -> String {
+    format!("{HELPERS}\n{body}")
+}
+
+pub async fn events_until_exit(events: &mut UnboundedReceiver<AcpEvent>) -> Vec<AcpEvent> {
+    let mut all = Vec::new();
+
+    while let Some(event) = events.recv().await {
+        let done = matches!(event, AcpEvent::Exited(_));
+
+        all.push(event);
+
+        if done {
+            break;
+        }
+    }
+
+    all
 }

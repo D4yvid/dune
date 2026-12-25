@@ -120,7 +120,7 @@ fn a_line_over_the_cap_becomes_an_oversized_marker() {
 
     assert_eq!(
         marker,
-        json!({"jsonrpc": "2.0", "method": "_dune/oversized", "params": {"bytes": 9_000_000}})
+        json!({"jsonrpc": "2.0", "method": "_dune/oversized", "params": {"bytes": 9_000_000, "head": "a".repeat(1024)}})
     );
 
     assert_eq!(frames[2]["line"], r#"{"after":1}"#);

@@ -7,35 +7,9 @@ use std::time::Duration;
 
 use dune_acp::client::{AcpClient, AcpError, AcpEvent};
 use serde_json::{Value, json};
-use support::{config, join, start};
-use tokio::sync::mpsc::UnboundedReceiver;
+use support::{config, events_until_exit, join, script, start};
 
 const LIMIT: Duration = Duration::from_secs(10);
-const HELPERS: &str = r#"
-idof() { echo "$1" | sed 's/.*"id":\([0-9]*\).*/\1/'; }
-reply() { echo "{\"jsonrpc\":\"2.0\",\"id\":$1,\"result\":$2}"; }
-"#;
-
-fn script(body: &str) -> String {
-    format!("{HELPERS}\n{body}")
-}
-
-async fn events_until_exit(events: &mut UnboundedReceiver<AcpEvent>) -> Vec<AcpEvent> {
-    let mut all = Vec::new();
-
-    while let Some(event) = events.recv().await {
-        let done = matches!(event, AcpEvent::Exited(_));
-
-        all.push(event);
-
-        if done {
-            break;
-        }
-    }
-
-    all
-}
-
 async fn open(sock: &Path, meta: Value) -> (AcpClient, String) {
     let (client, _events, _hello) = AcpClient::attach(sock, 0).await.unwrap();
     let id = client
@@ -49,6 +23,7 @@ async fn open(sock: &Path, meta: Value) -> (AcpClient, String) {
 #[tokio::test(flavor = "multi_thread")]
 async fn open_session_uses_session_new_without_load_support() {
     let dir = tempfile::tempdir().unwrap();
+
     let seen = dir.path().join("seen");
     let holder = start(
         &script(&format!(
@@ -59,6 +34,7 @@ read l"#,
         )),
         config(),
     );
+
     let (client, id) = open(&holder.sock, json!({"resume": "old", "model": "m"})).await;
     let request: Value = serde_json::from_str(&std::fs::read_to_string(&seen).unwrap()).unwrap();
 
@@ -85,6 +61,7 @@ read l"#,
         )),
         config(),
     );
+
     let (client, id) = open(&holder.sock, json!({"resume": "old-1"})).await;
     let request: Value = serde_json::from_str(&std::fs::read_to_string(&seen).unwrap()).unwrap();
     let init: Value = serde_json::from_str(&std::fs::read_to_string(&init).unwrap()).unwrap();
@@ -107,6 +84,7 @@ echo 'not json'
 echo '{"jsonrpc":"2.0","method":"session/update","params":{"n":2}}'"#,
         config(),
     );
+
     let (client, mut events, hello) = AcpClient::attach(&holder.sock, 0).await.unwrap();
     let all = events_until_exit(&mut events).await;
 
@@ -132,6 +110,7 @@ async fn a_response_to_an_id_from_a_previous_daemon_is_an_orphan() {
         r#"echo '{"jsonrpc":"2.0","id":5,"result":{"stopReason":"end_turn"}}'"#,
         config(),
     );
+
     let (_client, mut events, _hello) = AcpClient::attach(&holder.sock, 0).await.unwrap();
     let all = events_until_exit(&mut events).await;
 
@@ -171,6 +150,7 @@ read l; echo "$l" > {}"#,
         ),
         config(),
     );
+
     let (_client, mut events, _hello) = AcpClient::attach(&holder.sock, 0).await.unwrap();
 
     events_until_exit(&mut events).await;
@@ -200,6 +180,7 @@ async fn open_session_times_out_and_kills_the_holder() {
         .await;
 
     assert!(matches!(opened, Err(AcpError::Timeout(1))));
+
     join(holder);
 }
 
@@ -241,6 +222,7 @@ read l"#,
         ),
         config(),
     );
+
     let (client, _events, _hello) = AcpClient::attach(&holder.sock, 0).await.unwrap();
     let first = client.request("one", json!({}));
     let second = client.request("two", json!({}));
@@ -258,6 +240,7 @@ async fn an_oversized_agent_line_arrives_as_a_marker_and_the_client_keeps_going(
 echo '{"jsonrpc":"2.0","method":"session/update","params":{"after":true}}'"#,
         config(),
     );
+
     let (_client, mut events, _hello) = AcpClient::attach(&holder.sock, 0).await.unwrap();
     let all = events_until_exit(&mut events).await;
 
@@ -276,15 +259,20 @@ read l"#,
         ),
         config(),
     );
+
     let (first, mut events, _hello) = AcpClient::attach(&holder.sock, 0).await.unwrap();
 
     assert_eq!(events.recv().await, Some(AcpEvent::Update(json!({"n": 1}))));
     assert_eq!(events.recv().await, Some(AcpEvent::Seq(1)));
     first.notify("go", json!({}));
 
-    while first.seq() < 2 {
-        tokio::time::sleep(Duration::from_millis(10)).await;
-    }
+    tokio::time::timeout(LIMIT, async {
+        while first.seq() < 2 {
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+    })
+    .await
+    .unwrap();
 
     let (second, mut events, hello) = AcpClient::attach(&holder.sock, 1).await.unwrap();
 

@@ -161,7 +161,7 @@ fn command_loop(holder: &Holder, reader: &mut BufReader<UnixStream>) -> io::Resu
     loop {
         match read_capped(reader, LINE_CAP_BYTES, Overflow::Stop)? {
             None => return Ok(()),
-            Some(Item::Oversized(bytes)) => {
+            Some(Item::Oversized { bytes, .. }) => {
                 tracing::warn!(bytes, "client line over the cap; closing the connection");
 
                 return Ok(());

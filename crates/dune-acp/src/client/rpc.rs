@@ -3,7 +3,7 @@
 
 use std::collections::HashMap;
 use std::io;
-use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Mutex, PoisonError, Weak};
 
 use serde_json::{Value, json};
@@ -16,11 +16,32 @@ use super::AcpError;
 pub type Reply = oneshot::Receiver<Result<Value, AcpError>>;
 type Responder = oneshot::Sender<Result<Value, AcpError>>;
 
+/// Why the connection ended.
+#[derive(Clone)]
+pub(super) enum Closed {
+    /// The holder sent its exit frame.
+    Exited,
+    /// The connection was lost without one.
+    Disconnected(String),
+}
+
+impl Closed {
+    fn error(&self) -> AcpError {
+        match self {
+            Self::Exited => AcpError::Exited,
+            Self::Disconnected(reason) => AcpError::Socket(io::Error::new(
+                io::ErrorKind::ConnectionReset,
+                reason.clone(),
+            )),
+        }
+    }
+}
+
 pub(super) struct Inner {
     outbox: mpsc::UnboundedSender<String>,
     next: AtomicU64,
     pub(super) seq: AtomicU64,
-    closed: AtomicBool,
+    closed: Mutex<Option<Closed>>,
     pending: Mutex<HashMap<u64, Responder>>,
 }
 
@@ -45,7 +66,7 @@ impl Inner {
             outbox,
             next: AtomicU64::new(id_base()),
             seq: AtomicU64::new(seq),
-            closed: AtomicBool::new(false),
+            closed: Mutex::new(None),
             pending: Mutex::new(HashMap::new()),
         });
 
@@ -61,12 +82,19 @@ impl Inner {
         let _ = self.outbox.send(value.to_string());
     }
 
+    fn closed(&self) -> Option<Closed> {
+        self.closed
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .clone()
+    }
+
     pub(super) fn request(&self, method: &str, params: Value) -> Reply {
         let id = self.next.fetch_add(1, Ordering::Relaxed);
         let (tx, rx) = oneshot::channel();
 
-        if self.closed.load(Ordering::SeqCst) {
-            let _ = tx.send(Err(AcpError::Exited));
+        if let Some(closed) = self.closed() {
+            let _ = tx.send(Err(closed.error()));
 
             return rx;
         }
@@ -74,11 +102,11 @@ impl Inner {
         self.pending().insert(id, tx);
         self.send(&json!({"jsonrpc": "2.0", "id": id, "method": method, "params": params}));
 
-        // `fail` sets the flag before it drains, so a drain that raced the insert is seen here.
-        if self.closed.load(Ordering::SeqCst)
+        // `fail` records the reason before it drains, so a drain that raced the insert is seen here.
+        if let Some(closed) = self.closed()
             && let Some(tx) = self.pending().remove(&id)
         {
-            let _ = tx.send(Err(AcpError::Exited));
+            let _ = tx.send(Err(closed.error()));
         }
 
         rx
@@ -89,17 +117,18 @@ impl Inner {
         let Some(tx) = self.pending().remove(&id) else {
             return false;
         };
+
         let _ = tx.send(result);
 
         true
     }
 
     /// The connection is gone: later requests fail at once and the pending ones now.
-    pub(super) fn fail(&self, error: impl Fn() -> AcpError) {
-        self.closed.store(true, Ordering::SeqCst);
+    pub(super) fn fail(&self, closed: &Closed) {
+        *self.closed.lock().unwrap_or_else(PoisonError::into_inner) = Some(closed.clone());
 
         for (_, tx) in self.pending().drain() {
-            let _ = tx.send(Err(error()));
+            let _ = tx.send(Err(closed.error()));
         }
     }
 }
@@ -115,9 +144,7 @@ pub(super) async fn write_loop(
 
         if let Err(error) = write.write_all(line.as_bytes()).await {
             if let Some(inner) = weak.upgrade() {
-                let kind = error.kind();
-
-                inner.fail(|| AcpError::Socket(io::Error::from(kind)));
+                inner.fail(&Closed::Disconnected(error.to_string()));
             }
 
             return;

@@ -6,6 +6,7 @@
 
 mod dispatch;
 mod rpc;
+mod scan;
 mod session;
 
 use std::io;
@@ -24,7 +25,7 @@ use crate::hold::HOLD_PROTOCOL;
 use rpc::Inner;
 pub use rpc::Reply;
 
-/// How long a holder gets to answer the attach with its hello.
+/// How long a holder gets to accept the attach and answer with its hello.
 const HELLO_TIMEOUT: Duration = Duration::from_secs(10);
 
 #[derive(Debug, thiserror::Error)]
@@ -52,10 +53,19 @@ pub enum AcpEvent {
     Permission { id: Value, params: Value },
     /// A response whose id this client never sent (a turn that ended while the daemon was away).
     Orphan(Value),
-    /// The holder seq of the last line handled, after the events of that line.
+    /// The holder seq of the last line handled, after the events of that line. A daemon persists
+    /// its replay point from this event, once the line's events are folded and stored, and not
+    /// from [`AcpClient::seq`], which runs ahead of what the consumer has handled.
     Seq(u64),
-    /// The agent or the connection ended; the text is the stderr tail.
+    /// The holder dropped an agent line over its cap (`_dune/oversized`); `bytes` is its size.
+    /// The transcript has a gap here.
+    Oversized { bytes: u64 },
+    /// The agent ended and the holder sent its exit frame; the text is the stderr tail. The
+    /// session needs a respawn. Terminal: nothing follows it.
     Exited(String),
+    /// The connection was lost without an exit frame; the agent may be alive, so re-attach
+    /// from the last persisted seq. Terminal: nothing follows it.
+    Disconnected,
 }
 
 #[derive(Clone, Copy, Debug, Deserialize, PartialEq, Eq)]
@@ -65,6 +75,9 @@ pub struct HoldHello {
     pub last: u64,
 }
 
+/// The channel of events is unbounded, as the protocol brief requires: a consumer must drain it
+/// promptly. Memory is bounded only by what the holder replays per attach (its journal, 64 MiB
+/// by default) plus live output.
 #[derive(Clone)]
 pub struct AcpClient {
     inner: Arc<Inner>,
@@ -76,23 +89,40 @@ impl AcpClient {
         socket: &Path,
         from_seq: u64,
     ) -> Result<(Self, mpsc::UnboundedReceiver<AcpEvent>, HoldHello), AcpError> {
+        Self::attach_within(socket, from_seq, HELLO_TIMEOUT).await
+    }
+
+    /// [`attach`](Self::attach) with its own limit on connecting, greeting and the hello.
+    #[doc(hidden)]
+    pub async fn attach_within(
+        socket: &Path,
+        from_seq: u64,
+        limit: Duration,
+    ) -> Result<(Self, mpsc::UnboundedReceiver<AcpEvent>, HoldHello), AcpError> {
         if from_seq == u64::MAX {
             return Err(AcpError::Protocol(
                 "attach from_seq u64::MAX is reserved".to_owned(),
             ));
         }
 
-        let stream = UnixStream::connect(socket).await?;
-        let (read, mut write) = stream.into_split();
-        let mut reader = BufReader::new(read);
-        let greeting = json!({"dune_hold": "attach", "v": HOLD_PROTOCOL, "from": from_seq});
+        let handshake = async {
+            let stream = UnixStream::connect(socket).await?;
+            let (read, mut write) = stream.into_split();
+            let mut reader = BufReader::new(read);
+            let greeting = json!({"dune_hold": "attach", "v": HOLD_PROTOCOL, "from": from_seq});
 
-        write.write_all(format!("{greeting}\n").as_bytes()).await?;
+            write.write_all(format!("{greeting}\n").as_bytes()).await?;
 
-        let hello = tokio::time::timeout(HELLO_TIMEOUT, dispatch::read_hello(&mut reader))
+            let hello = dispatch::read_hello(&mut reader).await?;
+
+            Ok::<_, AcpError>((reader, write, hello))
+        };
+
+        let (reader, write, hello) = tokio::time::timeout(limit, handshake)
             .await
-            .map_err(|_| AcpError::Timeout(HELLO_TIMEOUT.as_secs()))??;
+            .map_err(|_| AcpError::Timeout(limit.as_secs()))??;
         let (inner, outbox) = Inner::new(from_seq);
+
         let (events, receiver) = mpsc::unbounded_channel();
 
         tokio::spawn(rpc::write_loop(Arc::downgrade(&inner), outbox, write));
@@ -122,7 +152,8 @@ impl AcpClient {
         self.inner.send(&json!({"dune_hold": "kill"}));
     }
 
-    /// The holder seq of the last line handled; persist it and attach from it next time.
+    /// The holder seq of the last line read. It runs ahead of what the consumer has handled, so
+    /// persist the seq of [`AcpEvent::Seq`] (after folding the line's events), not this one.
     pub fn seq(&self) -> u64 {
         self.inner.seq.load(Ordering::Relaxed)
     }

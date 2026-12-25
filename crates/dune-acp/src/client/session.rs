@@ -49,6 +49,7 @@ impl AcpClient {
             }),
         ))
         .await?;
+
         let can_load = init["agentCapabilities"]["loadSession"] == true;
 
         if let (true, Some(id)) = (can_load, meta["resume"].as_str()) {
