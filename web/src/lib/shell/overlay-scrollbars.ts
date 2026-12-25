@@ -15,8 +15,17 @@ const MIN = 24;
 type Axis = 'y' | 'x';
 type Drag = { axis: Axis; from: number; scroll: number; ratio: number };
 
-const scrollable = (el: HTMLElement, axis: Axis) =>
-  axis === 'y' ? el.scrollHeight > el.clientHeight : el.scrollWidth > el.clientWidth;
+/**
+ * Whether the element really scrolls along the axis: content past its box by more than a rounding
+ * pixel, and an overflow that lets it scroll (hidden or clip on that axis never shows a thumb).
+ */
+const scrollable = (el: HTMLElement, axis: Axis) => {
+  const overflow = getComputedStyle(el)[axis === 'y' ? 'overflowY' : 'overflowX'];
+
+  if (overflow === 'hidden' || overflow === 'clip' || overflow === 'visible') return false;
+
+  return axis === 'y' ? el.scrollHeight > el.clientHeight + 1 : el.scrollWidth > el.clientWidth + 1;
+};
 
 /** Length and offset of a thumb along a track of `track` px, both whole pixels. */
 function thumbOf(track: number, content: number, scrolled: number) {
