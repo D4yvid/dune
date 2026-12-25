@@ -23,18 +23,53 @@ fn a_plan_after_a_queued_prompt_replaces_the_current_plan() {
 }
 
 #[test]
-fn user_chunks_merge_into_a_trailing_pending_user_item() {
+fn user_chunks_skip_a_trailing_pending_user_and_merge_into_the_sent_one() {
     let mut t = Transcript::default();
-    t.push_user("he".into(), 4, true);
+    t.push_user("he".into(), 4, false);
+    t.push_user("queued".into(), 5, true);
     let changes = t.apply(&chunk("user_message_chunk", "llo"));
 
     assert_eq!(changes, vec![0]);
+    assert!(
+        matches!(&t.items[0], SessionItem::User { text, pending: false, .. } if text == "hello")
+    );
+    assert!(
+        matches!(&t.items[1], SessionItem::User { text, pending: true, .. } if text == "queued")
+    );
+}
+
+#[test]
+fn a_user_chunk_after_a_turn_end_starts_a_new_non_pending_user_item() {
+    let mut t = Transcript::default();
+    t.push_user("old".into(), 1, false);
+    t.end_turn(&json!({"stopReason": "end_turn"}), 1);
+    t.push_user("queued".into(), 2, true);
+    let changes = t.apply(&chunk("user_message_chunk", "new"));
+
+    assert_eq!(changes, vec![3]);
+    assert_eq!(
+        t.items[3],
+        SessionItem::User {
+            text: "new".into(),
+            at: 0,
+            pending: false
+        }
+    );
+}
+
+#[test]
+fn an_error_swallows_the_agent_echo_of_itself_even_after_an_identical_error() {
+    let mut t = folded(&[update(json!({"sessionUpdate": "error", "message": "boom"}))]);
+    t.apply(&chunk("agent_message_chunk", "boom"));
+    let changes = t.apply(&update(
+        json!({"sessionUpdate": "error", "message": "boom"}),
+    ));
+
+    assert!(changes.is_empty());
     assert_eq!(
         t.items,
-        vec![SessionItem::User {
-            text: "hello".into(),
-            at: 4,
-            pending: true
+        vec![SessionItem::Error {
+            text: "boom".into()
         }]
     );
 }

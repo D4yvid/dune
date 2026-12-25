@@ -62,7 +62,8 @@ impl Transcript {
         fits.then_some(index)
     }
 
-    // A chunk after a TurnEnd starts a new item (per the task brief); moe's card #574 folds it into the answer before the TurnEnd.
+    // A chunk after a TurnEnd starts a new item (per the task brief).
+    // moe's card #574 folds it into the answer before the TurnEnd instead.
     fn agent_chunk(&mut self, u: &Value, thought: bool) -> Changes {
         let Some(text) = block_text(&u["content"]).filter(|t| !t.is_empty()) else {
             return Vec::new();
@@ -83,13 +84,21 @@ impl Transcript {
         }
     }
 
+    /// A user chunk echoes the prompt that was sent: it joins the last
+    /// non-pending item when that is a User, else starts a new User.
     fn user_chunk(&mut self, u: &Value) -> Changes {
         let text = block_text(&u["content"]).unwrap_or_default();
+        let last = self
+            .items
+            .iter()
+            .rposition(|i| !matches!(i, SessionItem::User { pending: true, .. }));
 
-        if let Some(SessionItem::User { text: t, .. }) = self.items.last_mut() {
+        if let Some(index) = last
+            && let SessionItem::User { text: t, .. } = &mut self.items[index]
+        {
             t.push_str(&text);
 
-            return vec![self.items.len() - 1];
+            return vec![index];
         }
 
         self.push(SessionItem::User {
@@ -162,7 +171,7 @@ impl Transcript {
         }
         // Claude Code often emits the error as an agent text block right
         // before the error itself; keep only the error item.
-        if matches!(self.items.last(), Some(SessionItem::Agent { text: prev }) if prev.trim().is_empty() || prev.trim() == text)
+        if matches!(self.items.last(), Some(SessionItem::Agent { text: prev }) if prev.trim() == text)
         {
             self.items.pop();
         }

@@ -134,17 +134,34 @@ fn tools(t: &Transcript) -> usize {
         .count()
 }
 
+fn echo_dropped(before: &[SessionItem], after: &Transcript, op: &Op) -> bool {
+    let (Some(SessionItem::Agent { text }), Op::Apply(v)) = (before.last(), op) else {
+        return false;
+    };
+    let u = &v["update"];
+    let message = u["message"]
+        .as_str()
+        .or_else(|| u["text"].as_str())
+        .unwrap_or_default();
+
+    u["sessionUpdate"] == "error"
+        && text.trim() == message.trim()
+        && after.items[..] == before[..before.len() - 1]
+}
+
 proptest! {
     #[test]
-    fn any_operation_sequence_keeps_indices_in_range_and_loses_nothing(ops in prop::collection::vec(op(), 0..40)) {
+    fn any_operation_sequence_keeps_indices_in_range_and_removes_only_an_error_echo(ops in prop::collection::vec(op(), 0..40)) {
         let mut t = Transcript::default();
         for op in &ops {
+            let snapshot = t.items.clone();
             let before = (t.items.len(), users(&t), tools(&t));
             for index in run(&mut t, op) {
                 prop_assert!(index < t.items.len());
             }
-            // The fold never removes items: replacements keep the count.
-            prop_assert!(t.items.len() >= before.0);
+            let removed = before.0.saturating_sub(t.items.len());
+            // Only an `error` update drops one trailing agent echo of its own message.
+            prop_assert!(removed == 0 || (removed == 1 && echo_dropped(&snapshot, &t, op)));
             prop_assert!(users(&t) >= before.1);
             prop_assert!(tools(&t) >= before.2);
         }
