@@ -26,6 +26,8 @@ test.each([
   [401, 'unauthorized'],
   [429, 'rate_limited'],
   [400, 'bad_request'],
+  [403, 'forbidden'],
+  [503, 'busy'],
 ])('live login maps HTTP %d to %s', async (status, code) => {
   const fetchFn = vi.fn(async () => reply(status, { code }));
 

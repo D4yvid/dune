@@ -19,18 +19,21 @@ const SESSION_KEY = 'session';
 
 type Session = { device: string; since: number };
 
-const ERROR_CODES: readonly string[] = [
-  'bad_request',
-  'unknown_command',
-  'unauthorized',
-  'not_available',
-  'unsupported_protocol',
-  'rate_limited',
-  'internal',
-] satisfies ErrorCode[];
+/** Every daemon error code; a `Record` so a code added to the protocol must be listed. */
+const ERROR_CODES: Record<ErrorCode, true> = {
+  bad_request: true,
+  unknown_command: true,
+  unauthorized: true,
+  forbidden: true,
+  not_available: true,
+  unsupported_protocol: true,
+  rate_limited: true,
+  busy: true,
+  internal: true,
+};
 
 function isErrorCode(value: unknown): value is ErrorCode {
-  return typeof value === 'string' && ERROR_CODES.includes(value);
+  return typeof value === 'string' && Object.hasOwn(ERROR_CODES, value);
 }
 
 async function failureCode(response: Response): Promise<ErrorCode> {
