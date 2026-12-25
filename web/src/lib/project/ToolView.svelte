@@ -3,10 +3,10 @@ import { workspace } from '../adapters/index.ts';
 import PaneHeader from '../components/PaneHeader.svelte';
 import ComingSoon from '../shell/ComingSoon.svelte';
 import NotFound from '../shell/NotFound.svelte';
-import CodegraphTool from './CodegraphTool.svelte';
 import ProjectGate from './ProjectGate.svelte';
 import MachinesTool from './MachinesTool.svelte';
 import SkillsTool from './SkillsTool.svelte';
+import SymbolsTool from './SymbolsTool.svelte';
 import StateMachinesTool from './StateMachinesTool.svelte';
 import TerminalTool from './TerminalTool.svelte';
 import { toolById } from './tools.ts';
@@ -19,8 +19,7 @@ const tool = $derived(toolById(toolId));
 
 <ProjectGate {projectId}>
 {#if toolId === 'symbols'}
-  <PaneHeader icon="circuit-board" title="Symbols" meta="code symbols in this project" />
-  <div class="body"><CodegraphTool symbols={workspace.symbols(projectId)} /></div>
+  <SymbolsTool {projectId} symbols={workspace.symbols(projectId)} />
 {:else if toolId === 'skills'}
   <PaneHeader icon="wand" title="Skills · {skills.length}" meta="global and project skills" />
   <div class="body"><SkillsTool {skills} /></div>

@@ -95,9 +95,14 @@ export type Worktree = {
   machine: string | null;
 };
 export type Skill = { name: string; scope: 'global' | 'project'; description: string };
+export type SymbolKind =
+  'class' | 'struct' | 'interface' | 'enum' | 'function' | 'method' | 'field' | 'constant';
+/** A symbol in the code; a member's name is `Owner.member`. */
 export type CodeSymbol = {
   name: string;
-  kind: 'class' | 'function' | 'method' | 'field';
+  kind: SymbolKind;
+  /** How it reads in code: `start(phone: String): Boolean`. */
+  signature?: string;
   file: string;
   line: number;
 };

@@ -1,4 +1,11 @@
-import type { AgentLimit, CodeSymbol, DocEntry, Skill, ViewEntry } from './workspace.ts';
+import type {
+  AgentLimit,
+  CodeSymbol,
+  DocEntry,
+  Skill,
+  SymbolKind,
+  ViewEntry,
+} from './workspace.ts';
 
 /** club-device's docs, views, skills and codegraph symbols (v9 sidebar). */
 
@@ -133,25 +140,61 @@ export const clubSkills: Skill[] = [
   { name: 'release-notes', scope: 'global', description: 'Write notes from merged work' },
 ];
 
+const LM = 'app/src/main/java/club/login/LoginManager.java';
+const TS = 'app/src/main/java/club/login/TokenStore.java';
+const LS = 'app/src/main/java/club/device/login/LinkState.kt';
+const DL = 'app/src/main/java/club/device/DeviceLink.java';
+const AB = 'tools/adb/AdbBridge.kt';
+
+const sym = (
+  name: string,
+  kind: SymbolKind,
+  file: string,
+  line: number,
+  signature?: string,
+): CodeSymbol => ({
+  name,
+  kind,
+  file,
+  line,
+  ...(signature ? { signature } : {}),
+});
+
 export const clubSymbols: CodeSymbol[] = [
-  ['LoginManager', 'class', 'app/src/main/java/club/login/LoginManager.java', 12],
-  ['LoginManager.start', 'method', 'app/src/main/java/club/login/LoginManager.java', 40],
-  ['LoginManager.link', 'method', 'app/src/main/java/club/login/LoginManager.java', 88],
-  ['TokenStore', 'class', 'app/src/main/java/club/login/TokenStore.java', 9],
-  ['TokenStore.save', 'method', 'app/src/main/java/club/login/TokenStore.java', 31],
-  ['TokenStore.load', 'method', 'app/src/main/java/club/login/TokenStore.java', 52],
-  ['TokenStore.token', 'field', 'app/src/main/java/club/login/TokenStore.java', 14],
-  ['DeviceLink', 'class', 'app/src/main/java/club/device/DeviceLink.java', 7],
-  ['DeviceLink.pair', 'method', 'app/src/main/java/club/device/DeviceLink.java', 25],
-  ['AdbBridge', 'class', 'tools/adb/AdbBridge.kt', 5],
-  ['AdbBridge.send', 'function', 'tools/adb/AdbBridge.kt', 30],
-  ['MainActivity', 'class', 'app/src/main/java/club/MainActivity.java', 10],
-].map(([name, kind, file, line]) => ({
-  name: String(name),
-  kind: kind === 'class' || kind === 'method' || kind === 'field' ? kind : 'function',
-  file: String(file),
-  line: Number(line),
-}));
+  sym('LoginManager', 'class', LM, 12),
+  sym('LoginManager.TIMEOUT_MS', 'constant', LM, 14, 'TIMEOUT_MS = 60_000'),
+  sym('LoginManager.store', 'field', LM, 16, 'store: TokenStore'),
+  sym('LoginManager.start', 'method', LM, 40, 'start(phone: String): Boolean'),
+  sym('LoginManager.link', 'method', LM, 88, 'link(code: String): LinkState'),
+  sym('LoginManager.cancel', 'method', LM, 120, 'cancel()'),
+  sym('TokenStore', 'class', TS, 9),
+  sym('TokenStore.token', 'field', TS, 14, 'token: String?'),
+  sym('TokenStore.save', 'method', TS, 31, 'save(token: String)'),
+  sym('TokenStore.load', 'method', TS, 52, 'load(): String?'),
+  sym('LinkState', 'enum', LS, 3),
+  sym('LinkState.IDLE', 'constant', LS, 4),
+  sym('LinkState.LINKING', 'constant', LS, 5),
+  sym('LinkState.LINKED', 'constant', LS, 6),
+  sym('LinkState.EXPIRED', 'constant', LS, 7),
+  sym('Session', 'struct', LS, 12),
+  sym('Session.phone', 'field', LS, 13, 'phone: String'),
+  sym('Session.expiresAt', 'field', LS, 14, 'expiresAt: Long'),
+  sym('Linkable', 'interface', DL, 5),
+  sym('Linkable.pair', 'method', DL, 6, 'pair(device: Device): Boolean'),
+  sym('DeviceLink', 'class', DL, 12),
+  sym('DeviceLink.pair', 'method', DL, 25, 'pair(device: Device): Boolean'),
+  sym('AdbBridge', 'class', AB, 5),
+  sym('AdbBridge.send', 'method', AB, 30, 'send(cmd: String): Result'),
+  sym('connectAll', 'function', AB, 80, 'connectAll(hosts: List<String>)'),
+  sym('MainActivity', 'class', 'app/src/main/java/club/MainActivity.java', 10),
+  sym(
+    'MainActivity.onCreate',
+    'method',
+    'app/src/main/java/club/MainActivity.java',
+    18,
+    'onCreate(state: Bundle?)',
+  ),
+];
 
 const HOUR = 3_600_000;
 
