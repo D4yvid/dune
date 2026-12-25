@@ -22,6 +22,7 @@ pub fn config() -> HoldConfig {
         journal_cap: 1 << 20,
         idle_ttl: Duration::from_secs(60),
         grace: Duration::from_secs(5),
+        client_uid: None,
     }
 }
 
@@ -47,6 +48,7 @@ pub fn start_in(dir: tempfile::TempDir, script: &str, config: HoldConfig) -> Hol
         program,
         args,
     };
+
     let sock = dir.path().join("hold.sock");
     let thread = std::thread::spawn(move || dune_acp::hold::run_with(hold, &config));
     let end = Instant::now() + Duration::from_secs(10);
@@ -88,6 +90,17 @@ pub fn attach(sock: &Path, from: u64) -> Conn {
     )
 }
 
+/// Attaches to an agent whose first line is its own pid.
+pub fn attach_for_pid(sock: &Path) -> (Conn, i32) {
+    let mut conn = attach(sock, 0);
+
+    conn.expect();
+
+    let pid = conn.expect()["line"].as_str().unwrap().parse().unwrap();
+
+    (conn, pid)
+}
+
 impl Conn {
     pub fn frame(&mut self) -> Option<Value> {
         let mut line = String::new();
@@ -114,6 +127,7 @@ impl Conn {
             let done = frame.get("exit").is_some();
 
             frames.push(frame);
+
             if done {
                 break;
             }

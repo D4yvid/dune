@@ -101,11 +101,23 @@ pub struct Holder {
     pub sock: PathBuf,
     pub id: SocketId,
     pub connections: AtomicUsize,
+    /// Serve only peers with this uid.
+    pub client_uid: Option<u32>,
+    /// Write end of the accept loop's wake-up pipe.
+    pub wake: UnixStream,
 }
 
 impl Holder {
     pub fn lock(&self) -> MutexGuard<'_, State> {
         self.state.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    /// Whether the listening socket was closed (the exit was delivered, or a kill).
+    pub fn listener_closed(&self) -> bool {
+        self.listener
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .is_none()
     }
 
     /// Stops accepting and unlinks the socket, unless a newer holder owns that path now.
@@ -137,7 +149,15 @@ impl Holder {
 
         if let Some(client) = old {
             let _ = client.ctl.shutdown(std::net::Shutdown::Both);
+            // Idle time counts from the moment nobody is attached.
+            self.lock().last_activity = Instant::now();
         }
+    }
+
+    /// Wakes the accept loop so it re-checks whether the holder is done.
+    pub fn wake(&self) {
+        // Non-blocking: a full pipe already means a wake-up is pending.
+        let _ = (&self.wake).write(&[1]);
     }
 
     /// Writes one frame to a client taken with [`State::target`]; one that cannot keep up is

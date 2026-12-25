@@ -49,6 +49,7 @@ pub fn read_capped<R: BufRead>(
         let used = data.len() + usize::from(newline.is_some());
 
         total += data.len();
+
         if over {
             // Already discarding.
         } else if total <= cap {
@@ -59,6 +60,7 @@ pub fn read_capped<R: BufRead>(
         }
 
         reader.consume(used);
+
         if newline.is_some() || (over && overflow == Overflow::Stop) {
             break;
         }
@@ -76,7 +78,14 @@ pub fn read_capped<R: BufRead>(
         buf.pop();
     }
 
-    Ok(Some(Item::Line(String::from_utf8_lossy(&buf).into_owned())))
+    // Invalid UTF-8 becomes U+FFFD (up to three times larger): the cap holds for what is forwarded.
+    let text = String::from_utf8_lossy(&buf).into_owned();
+
+    if text.len() > cap {
+        return Ok(Some(Item::Oversized(text.len())));
+    }
+
+    Ok(Some(Item::Line(text)))
 }
 
 #[cfg(test)]
@@ -122,6 +131,14 @@ mod tests {
         let item = read_capped(&mut reader, 5, Overflow::Stop).unwrap();
 
         assert!(matches!(item, Some(Item::Oversized(bytes)) if (6..20).contains(&bytes)));
+    }
+
+    #[test]
+    fn the_cap_applies_to_the_converted_size_too() {
+        // Four invalid bytes become four 3-byte replacement characters.
+        let items = read_all(b"\xff\xff\xff\xff\nok\n", 10, 8);
+
+        assert_eq!(items, [Item::Oversized(12), Item::Line("ok".into())]);
     }
 
     #[test]

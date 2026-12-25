@@ -3,7 +3,12 @@
 //! agent, journals its stdout with sequence numbers in RAM and replays to whichever daemon
 //! attaches over a Unix socket, so the daemon can restart without killing the agent.
 //!
-//! Access control is the socket's file mode (0660) and its directory, set up by the spawner.
+//! Access control, in two layers: the socket's file mode (0660) with its directory, set up by the
+//! spawner, and `HoldConfig::client_uid`, which closes any peer whose uid (read with
+//! `SO_PEERCRED`) differs before a byte is read from it.
+//!
+//! Agent lines are forwarded as UTF-8: invalid bytes become U+FFFD, and the line cap applies to
+//! the converted size.
 
 mod conn;
 mod journal;
@@ -76,6 +81,8 @@ pub struct HoldConfig {
     pub journal_cap: usize,
     pub idle_ttl: Duration,
     pub grace: Duration,
+    /// Serve only peers with this uid; `None` serves anyone who can reach the socket.
+    pub client_uid: Option<u32>,
 }
 
 impl Default for HoldConfig {
@@ -84,6 +91,7 @@ impl Default for HoldConfig {
             journal_cap: JOURNAL_CAP_BYTES,
             idle_ttl: IDLE_TTL,
             grace: EXIT_GRACE,
+            client_uid: None,
         }
     }
 }
@@ -96,6 +104,7 @@ impl HoldConfig {
                 .ok()
                 .and_then(|raw| raw.parse::<u64>().ok())
         };
+
         let defaults = Self::default();
 
         Self {
@@ -104,6 +113,7 @@ impl HoldConfig {
                 .unwrap_or(defaults.journal_cap),
             idle_ttl: number("DUNE_HOLD_IDLE_TTL").map_or(defaults.idle_ttl, Duration::from_secs),
             grace: defaults.grace,
+            client_uid: None,
         }
     }
 }

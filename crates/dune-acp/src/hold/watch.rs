@@ -25,10 +25,17 @@ pub struct Pipes {
 
 type Tail = Arc<Mutex<Vec<u8>>>;
 
+/// Which output stream reached end of file.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Eof {
+    Stdout,
+    Stderr,
+}
+
 /// Starts the four threads. `child` moves into the exit watcher, which reaps it.
 pub fn start(holder: &Arc<Holder>, child: Child, pipes: Pipes) -> Result<(), HoldError> {
     let tail: Tail = Arc::default();
-    let (eof_tx, eof_rx) = mpsc::channel::<()>();
+    let (eof_tx, eof_rx) = mpsc::channel::<Eof>();
     let Pipes {
         stdin,
         stdout,
@@ -42,16 +49,20 @@ pub fn start(holder: &Arc<Holder>, child: Child, pipes: Pipes) -> Result<(), Hol
     })?;
 
     let journaler = holder.clone();
+    let stdout_eof = eof_tx.clone();
 
     spawn_thread("dune-hold-stdout", move || {
         pump_stdout(&journaler, stdout);
-        let _ = eof_tx.send(());
+        let _ = stdout_eof.send(Eof::Stdout);
     })?;
 
     let stderr_tail = tail.clone();
 
+    let stderr_eof = eof_tx;
+
     spawn_thread("dune-hold-stderr", move || {
-        collect_stderr(stderr, &stderr_tail)
+        collect_stderr(stderr, &stderr_tail);
+        let _ = stderr_eof.send(Eof::Stderr);
     })?;
 
     let watcher = holder.clone();
@@ -129,6 +140,7 @@ fn collect_stderr(mut stderr: ChildStderr, tail: &Mutex<Vec<u8>>) {
         let mut kept = tail.lock().unwrap_or_else(PoisonError::into_inner);
 
         kept.extend_from_slice(&buf[..read]);
+
         if kept.len() > STDERR_TAIL_BYTES {
             let excess = kept.len() - STDERR_TAIL_BYTES;
 
@@ -150,14 +162,31 @@ fn tail_text(tail: &Mutex<Vec<u8>>) -> String {
 
 /// Waits for the agent itself (not stdout's EOF: a background child that kept the pipe would hide
 /// the exit forever), kills what it left behind, reaps it and delivers the exit.
-fn watch_exit(holder: &Holder, child: Child, tail: &Mutex<Vec<u8>>, eof_rx: &Receiver<()>) {
+fn watch_exit(holder: &Holder, child: Child, tail: &Mutex<Vec<u8>>, eof_rx: &Receiver<Eof>) {
     reap(holder, child);
 
-    if eof_rx.recv_timeout(STDOUT_DRAIN).is_err() {
-        tracing::warn!("agent exited but its stdout is still held open by another process");
-    }
-
+    drain(eof_rx);
     deliver_exit(holder, &tail_text(tail));
+}
+
+/// Waits for both streams to end, within one [`STDOUT_DRAIN`] budget: the exit must not overtake
+/// the last lines or the last of stderr.
+fn drain(eof_rx: &Receiver<Eof>) {
+    let deadline = Instant::now() + STDOUT_DRAIN;
+    let mut seen = Vec::new();
+
+    while seen.len() < 2 {
+        let left = deadline.saturating_duration_since(Instant::now());
+
+        match eof_rx.recv_timeout(left) {
+            Ok(eof) => seen.push(eof),
+            Err(_) => {
+                tracing::warn!(?seen, "agent exited but an output pipe is still held open");
+
+                return;
+            }
+        }
+    }
 }
 
 /// Waits for the agent to exit, kills what it left behind and reaps it.
@@ -169,27 +198,31 @@ fn reap(holder: &Holder, mut child: Child) {
 
     holder.group.kill();
 
-    let status = child.wait();
+    let status = holder.group.reap(|| child.wait());
 
-    holder.group.mark_reaped();
     tracing::info!(?status, "agent exited");
 }
 
 fn deliver_exit(holder: &Holder, tail: &str) {
-    let target = {
+    let (target, unlinked) = {
         let mut state = holder.lock();
 
         state.exit = Some((tail.to_owned(), Instant::now()));
 
         // Unlinked before the notice goes out, so a liveness check right after sees the agent as
         // gone. With no client the socket stays: a daemon that comes back can still collect it.
-        if state.client.is_some() {
+        let unlinked = state.client.is_some();
+
+        if unlinked {
             holder.close_and_remove();
         }
 
-        state.target()
+        (state.target(), unlinked)
     };
+
     let sent = holder.write_client(target, &exit_frame(tail));
 
-    holder.lock().delivered |= sent;
+    // Nobody can attach to an unlinked socket to collect the exit, even if this write failed.
+    holder.lock().delivered |= sent || unlinked;
+    holder.wake();
 }

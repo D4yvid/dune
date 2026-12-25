@@ -4,7 +4,7 @@ use std::os::unix::fs::PermissionsExt;
 use std::time::Duration;
 
 use serde_json::json;
-use support::{attach, attach_line, config, join, pid_alive, start, wait_for};
+use support::{attach, attach_for_pid, attach_line, config, join, pid_alive, start, wait_for};
 
 const TWO_LINES: &str = r#"echo '{"n":1}'; echo '{"n":2}'; read l; echo '{"id":99}'"#;
 
@@ -79,6 +79,7 @@ fn the_hello_reports_the_oldest_retained_seq_after_the_journal_drops_lines() {
         r#"for n in 1 2 3 4 5; do echo "line-number-$n-aaaa"; done"#,
         cfg,
     );
+
     let mut conn = attach(&holder.sock, 0);
     let frames = conn.until_exit();
     let hello = &frames[0];
@@ -111,6 +112,7 @@ fn a_line_over_the_cap_becomes_an_oversized_marker() {
         r#"head -c 9000000 /dev/zero | tr '\0' a; echo; echo '{"after":1}'"#,
         config(),
     );
+
     let mut conn = attach(&holder.sock, 0);
     let frames = conn.until_exit();
     let marker: serde_json::Value =
@@ -120,6 +122,7 @@ fn a_line_over_the_cap_becomes_an_oversized_marker() {
         marker,
         json!({"jsonrpc": "2.0", "method": "_dune/oversized", "params": {"bytes": 9_000_000}})
     );
+
     assert_eq!(frames[2]["line"], r#"{"after":1}"#);
     join(holder);
 }
@@ -148,8 +151,33 @@ fn an_idle_holder_kills_its_agent_after_the_ttl() {
 
     cfg.idle_ttl = Duration::from_secs(1);
 
-    let holder = start("read l", cfg);
+    let holder = start("echo $$; read l", cfg);
+    let (conn, pid) = attach_for_pid(&holder.sock);
 
+    drop(conn);
+    assert!(pid_alive(pid));
+    wait_for("the agent to be killed", || !pid_alive(pid));
+    join(holder);
+}
+
+#[test]
+fn the_idle_ttl_counts_only_while_no_client_is_attached() {
+    let mut cfg = config();
+
+    cfg.idle_ttl = Duration::from_secs(1);
+
+    let holder = start("echo $$; read l", cfg);
+    let (conn, pid) = attach_for_pid(&holder.sock);
+
+    std::thread::sleep(Duration::from_millis(1500));
+    drop(conn);
+    std::thread::sleep(Duration::from_millis(500));
+    assert!(pid_alive(pid), "the time spent attached must not count");
+
+    let mut again = attach(&holder.sock, 0);
+
+    again.expect();
+    again.send(r#"{"dune_hold":"kill"}"#);
     join(holder);
 }
 
@@ -175,12 +203,13 @@ fn join_after_exit(holder: &support::Holder) {
 
 #[test]
 fn the_holder_runs_with_umask_022() {
-    rustix::process::umask(rustix::fs::Mode::from_raw_mode(0o077));
-
+    // The umask is process-wide: this test relies on nextest running each test in its own process.
+    let previous = rustix::process::umask(rustix::fs::Mode::from_raw_mode(0o077));
     let holder = start("umask", config());
     let mut conn = attach(&holder.sock, 0);
     let frames = conn.until_exit();
 
+    rustix::process::umask(previous);
     assert_eq!(frames[1]["line"], "0022");
     join(holder);
 }

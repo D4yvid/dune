@@ -2,13 +2,15 @@
 //! `dune hold`: bind, start the agent in its own process group, then accept clients until the
 //! agent is gone and its exit delivered.
 
-use std::io;
+use std::io::{self, Read};
 use std::os::unix::net::{UnixListener, UnixStream};
+use std::path::Path;
 use std::process::Child;
 use std::sync::atomic::Ordering;
-use std::sync::{Arc, Mutex, PoisonError};
+use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
+use rustix::event::{PollFd, PollFlags, Timespec};
 use rustix::fs::Mode;
 
 use super::state::{Holder, State, StdinQueue};
@@ -18,7 +20,8 @@ use crate::process::{self, AgentGroup};
 
 /// Most connections handled at once: one real client plus probes. More are dropped.
 const MAX_CONNECTIONS: usize = 64;
-const ACCEPT_POLL: Duration = Duration::from_millis(20);
+/// The longest the accept loop sleeps without re-checking its deadlines.
+const MAX_SLEEP: Duration = Duration::from_secs(1);
 
 /// [`run_with`] using the environment overrides.
 pub fn run(args: HoldArgs) -> Result<(), HoldError> {
@@ -33,7 +36,13 @@ pub fn run_with(args: HoldArgs, config: &HoldConfig) -> Result<(), HoldError> {
     // Bound before the agent starts: a failed bind must not leave an agent running with no
     // holder. Connections that arrive before the accept loop starts wait in the backlog.
     let (listener, id) = socket::bind(&sock)?;
-    let holder = match start_agent(&args, config, listener, sock.clone(), id) {
+    let (wake, wake_rx) = UnixStream::pair()?;
+
+    wake.set_nonblocking(true)?;
+    wake_rx.set_nonblocking(true)?;
+
+    let accepting = listener.try_clone()?;
+    let holder = match start_agent(&args, config, (listener, wake), &sock, id) {
         Ok(holder) => holder,
         Err(error) => {
             socket::remove_if_same(&sock, id);
@@ -43,7 +52,7 @@ pub fn run_with(args: HoldArgs, config: &HoldConfig) -> Result<(), HoldError> {
     };
 
     tracing::info!(session = %args.session, sock = %sock.display(), "holder listening");
-    accept_loop(&holder, config);
+    accept_loop(&holder, config, accepting, wake_rx);
     holder.close_and_remove();
     tracing::info!("holder done");
 
@@ -53,8 +62,8 @@ pub fn run_with(args: HoldArgs, config: &HoldConfig) -> Result<(), HoldError> {
 fn start_agent(
     args: &HoldArgs,
     config: &HoldConfig,
-    listener: UnixListener,
-    sock: std::path::PathBuf,
+    (listener, wake): (UnixListener, UnixStream),
+    sock: &Path,
     id: socket::SocketId,
 ) -> Result<Arc<Holder>, HoldError> {
     let mut child =
@@ -64,16 +73,18 @@ fn start_agent(
                 source,
             }
         })?;
-    let group = AgentGroup::new(child.id());
     let (queue, rx, pending) = StdinQueue::new();
+
     let holder = Arc::new(Holder {
         state: Mutex::new(State::new(config.journal_cap)),
-        group,
+        group: AgentGroup::new(child.id()),
         stdin: queue,
         listener: Mutex::new(Some(listener)),
-        sock,
+        sock: sock.to_path_buf(),
         id,
         connections: Default::default(),
+        client_uid: config.client_uid,
+        wake,
     });
 
     let (Some(stdin), Some(stdout), Some(stderr)) =
@@ -83,6 +94,7 @@ fn start_agent(
 
         return Err(HoldError::Pipe("stdio"));
     };
+
     let pipes = Pipes {
         stdin,
         stdout,
@@ -104,15 +116,32 @@ fn start_agent(
 /// Kills and reaps an agent that never got a holder.
 fn discard(holder: &Holder, child: &mut Child) {
     holder.group.kill();
-    let _ = child.wait();
-    holder.group.mark_reaped();
+    holder.group.reap(|| child.wait()).ok();
 }
 
-fn accept_loop(holder: &Arc<Holder>, config: &HoldConfig) {
+fn accept_loop(
+    holder: &Arc<Holder>,
+    config: &HoldConfig,
+    listener: UnixListener,
+    mut wake_rx: UnixStream,
+) {
+    let mut listener = Some(listener);
     let mut expired = false;
 
     loop {
-        accept_one(holder);
+        // Once the socket is closed (exit delivered, kill) nothing more is accepted.
+        if holder.listener_closed() {
+            listener = None;
+        }
+
+        let sleep = next_deadline(holder, config, expired);
+
+        wait(listener.as_ref(), &wake_rx, sleep);
+        drain_wake(&mut wake_rx);
+
+        if let Some(open) = &listener {
+            accept_ready(holder, open);
+        }
 
         if finished(holder, config, &mut expired) {
             break;
@@ -120,21 +149,58 @@ fn accept_loop(holder: &Arc<Holder>, config: &HoldConfig) {
     }
 }
 
-fn accept_one(holder: &Arc<Holder>) {
-    let accepted = holder
-        .listener
-        .lock()
-        .unwrap_or_else(PoisonError::into_inner)
-        .as_ref()
-        .map(UnixListener::accept);
+/// How long until something needs checking: the idle TTL or the exit grace, at most a second.
+fn next_deadline(holder: &Holder, config: &HoldConfig, expired: bool) -> Duration {
+    let state = holder.lock();
+    let left = match &state.exit {
+        Some((_, at)) => config.grace.saturating_sub(at.elapsed()),
+        None if state.client.is_none() && !expired => config
+            .idle_ttl
+            .saturating_sub(state.last_activity.elapsed()),
+        None => MAX_SLEEP,
+    };
 
-    match accepted {
-        Some(Ok((stream, _))) => serve_connection(holder, stream),
-        Some(Err(error)) if error.kind() != io::ErrorKind::WouldBlock => {
-            tracing::warn!(%error, "accept failed");
-            std::thread::sleep(ACCEPT_POLL);
+    left.min(MAX_SLEEP)
+}
+
+/// Blocks until a connection or a wake-up arrives, or `timeout` passes.
+fn wait(listener: Option<&UnixListener>, wake_rx: &UnixStream, timeout: Duration) {
+    let mut fds = vec![PollFd::new(wake_rx, PollFlags::IN)];
+
+    if let Some(listener) = listener {
+        fds.push(PollFd::new(listener, PollFlags::IN));
+    }
+
+    let Ok(secs) = i64::try_from(timeout.as_secs()) else {
+        return;
+    };
+
+    let limit = Timespec {
+        tv_sec: secs,
+        tv_nsec: i64::from(timeout.subsec_nanos()),
+    };
+
+    // An interrupted or failed poll just means the loop runs its checks early.
+    let _ = rustix::event::poll(&mut fds, Some(&limit));
+}
+
+fn drain_wake(wake_rx: &mut UnixStream) {
+    let mut buf = [0u8; 64];
+
+    while wake_rx.read(&mut buf).is_ok_and(|read| read > 0) {}
+}
+
+fn accept_ready(holder: &Arc<Holder>, listener: &UnixListener) {
+    loop {
+        match listener.accept() {
+            Ok((stream, _)) => serve_connection(holder, stream),
+            Err(error) if error.kind() == io::ErrorKind::WouldBlock => return,
+            Err(error) => {
+                tracing::warn!(%error, "accept failed");
+
+                return;
+            }
         }
-        Some(Err(_)) | None => std::thread::sleep(ACCEPT_POLL),
     }
 }
 

@@ -27,7 +27,7 @@ pub fn exit_frame(tail: &str) -> String {
     json!({"exit": tail}).to_string()
 }
 
-pub fn unsupported_frame(version: u32) -> String {
+pub fn unsupported_frame(version: u64) -> String {
     json!({
         "dune_hold": "error",
         "message": format!("holder protocol {HOLD_PROTOCOL} cannot serve v{version}"),
@@ -40,15 +40,11 @@ pub fn unsupported_frame(version: u32) -> String {
 #[serde(tag = "dune_hold", rename_all = "snake_case")]
 pub enum Greeting {
     Attach {
-        #[serde(default = "default_version")]
-        v: u32,
+        /// Required: an attach without it is not one of ours.
+        v: u64,
         #[serde(default)]
         from: u64,
     },
-}
-
-fn default_version() -> u32 {
-    HOLD_PROTOCOL
 }
 
 /// `Some` for an attach; anything else is a liveness probe or noise.

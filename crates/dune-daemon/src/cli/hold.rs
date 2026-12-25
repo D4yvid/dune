@@ -16,12 +16,17 @@ pub struct HoldArgs {
     /// Working directory of the agent.
     #[arg(long)]
     cwd: PathBuf,
+    /// Serve only peers with this uid (checked with `SO_PEERCRED`); unset serves anyone who can
+    /// reach the socket.
+    #[arg(long)]
+    client_uid: Option<u32>,
     /// The agent program and its arguments, after `--`.
     #[arg(last = true, required = true, num_args = 1..)]
     command: Vec<String>,
 }
 
 pub async fn execute(args: HoldArgs) -> anyhow::Result<()> {
+    let client_uid = args.client_uid;
     let mut command = args.command.into_iter();
     let program = command.next().context("missing agent program")?;
     let hold = dune_acp::hold::HoldArgs {
@@ -32,7 +37,12 @@ pub async fn execute(args: HoldArgs) -> anyhow::Result<()> {
         args: command.collect(),
     };
 
-    tokio::task::spawn_blocking(move || dune_acp::hold::run(hold))
+    let config = dune_acp::hold::HoldConfig {
+        client_uid,
+        ..dune_acp::hold::HoldConfig::from_env()
+    };
+
+    tokio::task::spawn_blocking(move || dune_acp::hold::run_with(hold, &config))
         .await
         .context("holder task failed")??;
 

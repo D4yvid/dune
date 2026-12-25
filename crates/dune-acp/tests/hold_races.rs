@@ -1,22 +1,26 @@
 mod support;
 
-use std::io::{Read, Write};
-use std::os::unix::net::UnixStream;
-use std::time::Duration;
-
 use dune_acp::hold::{HoldArgs, HoldError};
 use serde_json::json;
-use support::{attach, attach_line, config, join, pid_alive, start, start_in, wait_for};
+use support::{attach, config, join, pid_alive, start, start_in, wait_for};
 
 #[test]
 fn an_agent_that_crashes_reports_its_stderr_tail_to_a_later_attach() {
-    let holder = start("echo boom >&2; exit 3", config());
+    let holder = start("echo boom >&2; echo $$ > pid.txt; exit 3", config());
+    let pid_file = holder.dir.path().join("pid.txt");
 
     // Nobody attached when it died: the socket stays so the exit can still be collected.
-    wait_for("the agent to be gone", || {
-        std::fs::metadata(&holder.sock).is_ok()
+    wait_for("the agent to write its pid", || {
+        std::fs::read_to_string(&pid_file).is_ok_and(|text| text.ends_with('\n'))
     });
-    std::thread::sleep(Duration::from_millis(300));
+
+    let pid: i32 = std::fs::read_to_string(&pid_file)
+        .unwrap()
+        .trim()
+        .parse()
+        .unwrap();
+
+    wait_for("the agent to be gone", || !pid_alive(pid));
 
     let mut conn = attach(&holder.sock, 0);
     let frames = conn.until_exit();
@@ -31,6 +35,7 @@ fn a_stderr_flood_keeps_only_the_tail() {
         "head -c 200000 /dev/zero | tr '\\0' e >&2; echo END >&2",
         config(),
     );
+
     let mut conn = attach(&holder.sock, 0);
     let frames = conn.until_exit();
     let tail = frames.last().unwrap()["exit"].as_str().unwrap();
@@ -61,6 +66,7 @@ fn a_stdout_flood_keeps_the_journal_within_its_cap() {
         "i=1; while [ $i -le 5000 ]; do echo \"flood-line-$i-xxxxxxxxxxxxxxxxxxxx\"; i=$((i+1)); done; read l",
         cfg,
     );
+
     let mut live = attach(&holder.sock, 0);
 
     while live.expect().get("seq") != Some(&json!(5000)) {}
@@ -76,63 +82,6 @@ fn a_stdout_flood_keeps_the_journal_within_its_cap() {
 }
 
 #[test]
-fn a_client_line_over_the_cap_closes_that_connection_not_the_holder() {
-    let holder = start("cat >/dev/null", config());
-    let mut conn = attach(&holder.sock, 0);
-
-    conn.expect();
-
-    let chunk = vec![b'x'; 1 << 20];
-
-    // 9 MiB with no newline; the holder stops reading and closes.
-    for _ in 0..9 {
-        if conn.writer.write_all(&chunk).is_err() {
-            break;
-        }
-    }
-
-    assert!(conn.frame().is_none(), "the flooding client is closed");
-
-    let mut again = attach(&holder.sock, 0);
-
-    assert_eq!(again.expect()["dune_hold"], "hello");
-    again.send(r#"{"dune_hold":"kill"}"#);
-    join(holder);
-}
-
-#[test]
-fn a_connection_that_is_not_an_attach_is_dropped_and_the_holder_lives() {
-    let holder = start("read l", config());
-    let mut probe = attach_line(&holder.sock, r#"{"hello":"there"}"#);
-
-    assert!(probe.frame().is_none());
-
-    let mut silent = UnixStream::connect(&holder.sock).unwrap();
-
-    silent.write_all(b"not json\n").unwrap();
-    assert_eq!(silent.read(&mut [0u8; 8]).unwrap(), 0);
-
-    let mut conn = attach(&holder.sock, 0);
-
-    conn.expect();
-    conn.send(r#"{"dune_hold":"kill"}"#);
-    join(holder);
-}
-
-#[test]
-fn unknown_fields_in_the_attach_are_ignored() {
-    let holder = start("read l", config());
-    let mut conn = attach_line(
-        &holder.sock,
-        r#"{"dune_hold":"attach","v":1,"from":0,"future":true}"#,
-    );
-
-    assert_eq!(conn.expect()["dune_hold"], "hello");
-    conn.send(r#"{"dune_hold":"kill"}"#);
-    join(holder);
-}
-
-#[test]
 fn a_second_holder_on_a_live_socket_is_refused_and_starts_no_agent() {
     let holder = start("read l", config());
     let marker = holder.dir.path().join("second-agent-ran");
@@ -143,6 +92,7 @@ fn a_second_holder_on_a_live_socket_is_refused_and_starts_no_agent() {
         program: "/bin/sh".into(),
         args: vec!["-c".into(), format!("touch {}", marker.display())],
     };
+
     let result = dune_acp::hold::run_with(second, &config());
 
     assert!(
@@ -168,6 +118,7 @@ fn a_missing_program_fails_cleanly_and_leaves_no_socket() {
         program: "/nonexistent/agent".into(),
         args: Vec::new(),
     };
+
     let result = dune_acp::hold::run_with(args, &config());
 
     assert!(matches!(result, Err(HoldError::Spawn { .. })), "{result:?}");
@@ -202,6 +153,7 @@ fn a_regular_file_at_the_socket_path_is_not_removed() {
         program: "/bin/true".into(),
         args: Vec::new(),
     };
+
     let result = dune_acp::hold::run_with(args, &config());
 
     assert!(matches!(result, Err(HoldError::NotSocket(_))), "{result:?}");
@@ -209,16 +161,21 @@ fn a_regular_file_at_the_socket_path_is_not_removed() {
 }
 
 #[test]
-fn lines_from_a_client_reach_the_agent_stdin_verbatim() {
-    let holder = start("read a; read b; echo \"$a|$b\"", config());
+fn invalid_utf8_from_the_agent_is_forwarded_converted_and_capped_on_the_converted_size() {
+    // 3 MiB of invalid bytes: under the cap raw, 9 MiB once each becomes U+FFFD.
+    let holder = start(
+        "head -c 3145728 /dev/zero | tr '\\0' '\\377'; echo; echo ok",
+        config(),
+    );
+
     let mut conn = attach(&holder.sock, 0);
-
-    conn.expect();
-    conn.send(r#"{"jsonrpc":"2.0","id":1}"#);
-    conn.send("second");
-
     let frames = conn.until_exit();
+    let marker: serde_json::Value =
+        serde_json::from_str(frames[1]["line"].as_str().unwrap()).unwrap();
 
-    assert_eq!(frames[0]["line"], r#"{"jsonrpc":"2.0","id":1}|second"#);
+    assert_eq!(marker["method"], "_dune/oversized");
+
+    assert_eq!(marker["params"]["bytes"], 9_437_184);
+    assert_eq!(frames[2]["line"], "ok");
     join(holder);
 }

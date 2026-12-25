@@ -18,10 +18,15 @@ const HANDSHAKE_TIMEOUT: Duration = Duration::from_secs(5);
 const HANDSHAKE_LINE_BYTES: usize = 64 << 10;
 
 pub fn handle(conn: UnixStream, holder: &Holder) -> io::Result<()> {
+    if !peer_allowed(&conn, holder.client_uid) {
+        return Ok(());
+    }
+
     let mut reader = BufReader::new(conn.try_clone()?);
     let Some(from) = handshake(&conn, &mut reader)? else {
         return Ok(());
     };
+
     let Some(generation) = attach(holder, &conn, from)? else {
         return Ok(());
     };
@@ -31,6 +36,28 @@ pub fn handle(conn: UnixStream, holder: &Holder) -> io::Result<()> {
     detach(holder, generation);
 
     result
+}
+
+/// Whether the peer's uid (`SO_PEERCRED`) is the allowed one, if any is set. Anything that cannot
+/// be read is refused.
+fn peer_allowed(conn: &UnixStream, allowed: Option<u32>) -> bool {
+    let Some(allowed) = allowed else {
+        return true;
+    };
+
+    match rustix::net::sockopt::socket_peercred(conn) {
+        Ok(cred) if cred.uid.as_raw() == allowed => true,
+        Ok(cred) => {
+            tracing::warn!(uid = cred.uid.as_raw(), "refusing a peer with another uid");
+
+            false
+        }
+        Err(error) => {
+            tracing::warn!(%error, "cannot read the peer credentials; refusing it");
+
+            false
+        }
+    }
 }
 
 /// The `from` of a valid attach. A first line that is not one is a liveness probe or noise; a
@@ -45,11 +72,12 @@ fn handshake(conn: &UnixStream, reader: &mut BufReader<UnixStream>) -> io::Resul
     let Some(Item::Line(first)) = first else {
         return Ok(None);
     };
+
     let Some(Greeting::Attach { v, from }) = parse_greeting(&first) else {
         return Ok(None);
     };
 
-    if v > HOLD_PROTOCOL {
+    if v > u64::from(HOLD_PROTOCOL) {
         let mut out = conn.try_clone()?;
 
         out.set_write_timeout(Some(CLIENT_WRITE_TIMEOUT))?;
@@ -76,6 +104,7 @@ fn attach(holder: &Holder, conn: &UnixStream, from: u64) -> io::Result<Option<u6
         let old = state.client.take();
 
         state.generation += 1;
+        state.last_activity = Instant::now();
 
         let generation = state.generation;
         let hello = hello_frame(state.journal.oldest(), state.journal.last());
@@ -83,6 +112,7 @@ fn attach(holder: &Holder, conn: &UnixStream, from: u64) -> io::Result<Option<u6
         let exit = state.exit.as_ref().map(|(tail, _)| tail.clone());
 
         tracing::info!(from, last = state.journal.last(), "client attached");
+
         if exit.is_some() {
             // Before the notice: nobody can attach again to collect an exit already delivered.
             holder.close_and_remove();
@@ -114,6 +144,7 @@ fn attach(holder: &Holder, conn: &UnixStream, from: u64) -> io::Result<Option<u6
     if exit.is_some() {
         // Even if the write failed, lingering for the grace is pointless: the socket is unlinked.
         holder.lock().delivered = true;
+        holder.wake();
     }
 
     if !sent {
@@ -155,6 +186,7 @@ fn kill(holder: &Holder) {
     // The client asked for it, so it already knows: without this the holder would linger.
     holder.lock().delivered = true;
     holder.group.kill();
+    holder.wake();
 }
 
 fn detach(holder: &Holder, generation: u64) {
@@ -166,6 +198,7 @@ fn detach(holder: &Holder, generation: u64) {
         .is_some_and(|client| client.generation == generation)
     {
         state.client = None;
+        state.last_activity = Instant::now();
         tracing::info!("client detached; the agent keeps running");
     }
 }

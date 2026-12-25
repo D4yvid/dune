@@ -40,7 +40,9 @@ pub fn remove_if_same(path: &Path, id: SocketId) {
 pub fn bind(path: &Path) -> Result<(UnixListener, SocketId), HoldError> {
     clear_stale(path)?;
 
-    // Created already restricted: a umask of 022 would expose it for a moment.
+    // Created already restricted: a umask of 022 would expose it for a moment. The umask is
+    // process-wide; a holder is a process of its own and sets it before it starts any thread
+    // (tests rely on nextest's process-per-test model for the same reason).
     let previous = rustix::process::umask(Mode::from_raw_mode(0o117));
     let bound = UnixListener::bind(path);
 

@@ -90,8 +90,15 @@ impl AgentGroup {
         }
     }
 
-    /// Records that the leader is reaped, after the caller killed what was left of the group.
-    pub fn mark_reaped(&self) {
-        *self.reaped.lock().unwrap_or_else(PoisonError::into_inner) = true;
+    /// Runs `reap` (which must wait for the leader) with the lock held, then records the leader
+    /// as reaped: a concurrent [`kill`](Self::kill) either signals before the reap or not at all,
+    /// never a group id that was already freed.
+    pub fn reap<T>(&self, reap: impl FnOnce() -> T) -> T {
+        let mut reaped = self.reaped.lock().unwrap_or_else(PoisonError::into_inner);
+        let result = reap();
+
+        *reaped = true;
+
+        result
     }
 }

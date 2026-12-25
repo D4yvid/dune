@@ -4,6 +4,10 @@
 use std::collections::VecDeque;
 use std::sync::Arc;
 
+/// What an entry costs besides its text (deque slot, `Arc` header, sequence number), so a flood of
+/// empty lines cannot grow the journal without bound.
+const ENTRY_OVERHEAD: usize = 64;
+
 #[derive(Debug)]
 pub struct Journal {
     lines: VecDeque<(u64, Arc<str>)>,
@@ -26,12 +30,12 @@ impl Journal {
     /// always kept, even when it alone is over the cap.
     pub fn push(&mut self, line: String) -> u64 {
         self.last += 1;
-        self.bytes += line.len();
+        self.bytes += line.len() + ENTRY_OVERHEAD;
         self.lines.push_back((self.last, Arc::from(line)));
 
         while self.bytes > self.cap && self.lines.len() > 1 {
             if let Some((_, old)) = self.lines.pop_front() {
-                self.bytes -= old.len();
+                self.bytes -= old.len() + ENTRY_OVERHEAD;
             }
         }
 
@@ -63,7 +67,7 @@ mod tests {
 
     #[test]
     fn replays_from_a_seq_and_drops_the_oldest() {
-        let mut journal = Journal::new(10);
+        let mut journal = Journal::new(2 * (4 + ENTRY_OVERHEAD));
 
         for line in ["aaaa", "bbbb", "cccc"] {
             journal.push(line.into());
@@ -78,8 +82,23 @@ mod tests {
     }
 
     #[test]
+    fn empty_lines_still_cost_their_entry_overhead() {
+        let mut journal = Journal::new(1024);
+
+        for _ in 0..100_000 {
+            journal.push(String::new());
+        }
+
+        assert!(
+            journal.since(0).len() <= 1024 / ENTRY_OVERHEAD,
+            "{}",
+            journal.since(0).len()
+        );
+    }
+
+    #[test]
     fn an_empty_journal_has_oldest_zero() {
-        assert_eq!(Journal::new(10).oldest(), 0);
+        assert_eq!(Journal::new(2 * (4 + ENTRY_OVERHEAD)).oldest(), 0);
     }
 
     #[test]
