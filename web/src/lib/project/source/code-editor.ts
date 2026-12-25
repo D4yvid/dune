@@ -1,4 +1,4 @@
-import { bracketMatching, codeFolding, foldGutter } from '@codemirror/language';
+import { bracketMatching, codeFolding, foldGutter, indentUnit } from '@codemirror/language';
 import { highlightSelectionMatches, search, searchKeymap } from '@codemirror/search';
 import { Compartment, EditorState, type Extension, RangeSet, type Text } from '@codemirror/state';
 import {
@@ -13,6 +13,7 @@ import {
 } from '@codemirror/view';
 import { indentationMarkers } from '@replit/codemirror-indentation-markers';
 import { codeTheme } from './code-theme.ts';
+import { detectIndent } from './indent.ts';
 import { languageFor } from './languages.ts';
 
 class TargetGutter extends GutterMarker {
@@ -60,6 +61,7 @@ export type CodeStateOptions = {
 
 export function codeState({ text, path, line, label, onlinepick }: CodeStateOptions): EditorState {
   const doc = EditorState.create({ doc: text }).doc;
+  const indent = detectIndent(text);
 
   return EditorState.create({
     doc,
@@ -75,6 +77,8 @@ export function codeState({ text, path, line, label, onlinepick }: CodeStateOpti
       }),
       foldGutter({ openText: '▾', closedText: '▸' }),
       codeFolding(),
+      indentUnit.of(indent.unit),
+      EditorState.tabSize.of(indent.size),
       indentationMarkers({
         thickness: 1,
         colors: {
