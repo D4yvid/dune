@@ -1,5 +1,5 @@
 <script lang="ts">
-import { paintIdenticon } from './identicon.ts';
+import { identicon, paintIdenticon } from './identicon.ts';
 import { devicePixels, snapIconSize } from './pixel-grid.svelte.ts';
 import StatusSquare, { type Status } from './StatusSquare.svelte';
 
@@ -22,6 +22,7 @@ let {
 let failed = $state<string | null>(null);
 const px = $derived(snapIconSize(size, devicePixels.ratio, 8, fit ? 'fit' : 'nearest'));
 const showImage = $derived(Boolean(src) && failed !== src);
+const face = $derived(identicon(name).color);
 
 function identiconOf(canvas: HTMLCanvasElement) {
   paintIdenticon(canvas, name);
@@ -33,7 +34,7 @@ function identiconOf(canvas: HTMLCanvasElement) {
     <img {src} alt={name} width={px} height={px} onerror={() => (failed = src)} />
   {:else}
     {#key name}
-      <span class="art" role="img" aria-label={name}>
+      <span class="art" role="img" aria-label={name} style:--face={face}>
         <canvas width="8" height="8" aria-hidden="true" {@attach identiconOf}></canvas>
       </span>
     {/key}
@@ -44,6 +45,11 @@ function identiconOf(canvas: HTMLCanvasElement) {
 </span>
 
 <style>
+  /* A face without a picture sits on a dark shade of its own colour. */
+  .art {
+    background: color-mix(in srgb, var(--face) 20%, var(--bg-dim));
+  }
+
   .avatar {
     position: relative;
     display: inline-flex;

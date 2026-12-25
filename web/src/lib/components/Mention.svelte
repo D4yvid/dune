@@ -51,19 +51,20 @@ let {
 {/if}
 
 <style>
+  /* One line tall exactly: an inset outline instead of a border, so the chip never grows its line. */
   .mention {
     font-size: var(--size);
-    display: inline-flex;
-    align-items: baseline;
-    gap: var(--space-2);
+    display: inline-block;
     max-width: 100%;
-    padding: 0 5px 0 var(--space-1);
-    border: 1px solid var(--border-mention);
+    padding: 0 4px 0 2px;
+    border: 0;
+    box-shadow: inset 0 0 0 1px var(--border-mention);
     background: var(--bg-purple);
     color: var(--fg-bright);
     font-family: inherit;
     line-height: inherit;
-    vertical-align: baseline;
+    white-space: nowrap;
+    vertical-align: top;
   }
 
   button.mention,
@@ -80,13 +81,16 @@ let {
 
   .mention :global(.avatar),
   .mention :global(.icon) {
-    align-self: center;
+    display: inline-block;
+    margin-right: var(--space-2);
+    vertical-align: -0.125em;
   }
 
   .name {
+    display: inline-block;
     max-width: 16ch;
     overflow: hidden;
     text-overflow: ellipsis;
-    white-space: nowrap;
+    vertical-align: top;
   }
 </style>

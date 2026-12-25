@@ -12,7 +12,7 @@ import MachineDocView from './MachineDocView.svelte';
 import CodeView from './source/CodeView.svelte';
 import type { LogFilter } from './logbook.ts';
 import { liveWorkspace } from './live.svelte.ts';
-import { renderMarkdown } from './markdown.ts';
+import { renderMarkdown } from '../components/markdown.ts';
 
 let {
   projectId,

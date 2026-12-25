@@ -19,7 +19,10 @@ test('Home shows the three tiles and Ask anything', async () => {
   expect(screen.getByRole('link', { name: /New project/ })).toHaveAttribute('href', '/new');
   expect(screen.getByRole('link', { name: /Open existing/ })).toHaveAttribute('href', '/open');
   expect(screen.getByRole('link', { name: /Clone repository/ })).toHaveAttribute('href', '/clone');
-  expect(screen.getByPlaceholderText('Ask anything…')).toBeInTheDocument();
+  expect(screen.getByRole('textbox', { name: 'Message' })).toHaveAttribute(
+    'aria-placeholder',
+    'Ask anything…',
+  );
 });
 
 test('sending from Home creates a conversation and opens it', async () => {
@@ -94,7 +97,7 @@ test('switching conversations clears the draft', async () => {
   await userEvent.type(screen.getByRole('textbox', { name: 'Message' }), 'draft for A');
   await view.rerender({ data: { id: b.id } });
 
-  expect(screen.getByRole('textbox', { name: 'Message' })).toHaveValue('');
+  expect(screen.getByRole('textbox', { name: 'Message' })).toHaveTextContent('');
 });
 
 test('while a start is opening, Send shows busy', async () => {

@@ -1,5 +1,6 @@
 <script lang="ts">
 import Composer from '../../components/Composer.svelte';
+import RichText from '../../components/RichText.svelte';
 import ChatMessage from '../../components/ChatMessage.svelte';
 import QuickTile from '../../components/QuickTile.svelte';
 import ServerIcon from '../../components/ServerIcon.svelte';
@@ -31,6 +32,16 @@ let sent = $state<string[]>([]);
 <KitSection title="Composer">
   <Composer placeholder="Ask anything…" onsend={(body) => (sent = [...sent, body])} />
   {#each sent as line, i (i)}<p class="sent">{line}</p>{/each}
+</KitSection>
+
+<KitSection title="RichText">
+  <RichText
+    text="Reproduced on the devbox: a wrong pairing code prints the token at `Log.w`. Patch is **small**, @Tony will take it after CLUB-30, a long line so the chip lands mid-paragraph and wraps."
+    mentionables={[
+      { kind: 'agent', id: 'Tony', label: 'Tony', icon: 'user' },
+      { kind: 'work', id: 'CLUB-30', label: 'CLUB-30', icon: 'git-pull-request', href: '#' },
+    ]}
+  />
 </KitSection>
 
 <KitSection title="ChatMessage">

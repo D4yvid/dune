@@ -4,12 +4,20 @@ import AttachMenu from './AttachMenu.svelte';
 import Avatar from './Avatar.svelte';
 import FileChips from './FileChips.svelte';
 import Icon from './Icon.svelte';
-import { KIND_TITLE, type Mentionable, searchMentionables, tokenOf } from './mentionables.ts';
-import { findQuery } from './mentions.ts';
+import { KIND_TITLE, type Mentionable, searchMentionables } from './mentionables.ts';
+import {
+  caretToEnd,
+  insertChip,
+  insertText,
+  queryAt,
+  type RichQuery,
+  serialize,
+} from './rich-text.ts';
 
 /**
  * The one text box for everything written in markdown (chat, comments, replies): Enter sends,
- * Shift+Enter breaks the line, + attaches a picture or files, and `@` cites anything in the project.
+ * Shift+Enter breaks the line, + attaches a picture or files, and `@` cites anything in the project,
+ * shown as a chip in the field and sent as its token.
  */
 let {
   placeholder,
@@ -28,29 +36,33 @@ let {
 const id = $props.id();
 let body = $state('');
 let files = $state<File[]>([]);
-let caret = $state(0);
+let query = $state<RichQuery | null>(null);
 let chosen = $state(0);
 let dismissed = $state(false);
-let field = $state<HTMLTextAreaElement | null>(null);
+let field = $state<HTMLDivElement | null>(null);
 
-const query = $derived(findQuery(body, caret));
 const options = $derived(query && !dismissed ? searchMentionables(mentionables, query.query) : []);
 const open = $derived(options.length > 0);
 const ready = $derived(body.trim() !== '' || files.length > 0);
 
 /** Focuses the field, optionally putting a prefix before the draft (Comment on an approval). */
 export function focus(prefill?: string) {
-  if (prefill !== undefined && !body.startsWith(prefill)) body = prefill + body;
+  if (!field) return;
 
-  void tick().then(() => {
-    field?.focus();
-    field?.setSelectionRange(body.length, body.length);
-    caret = body.length;
-  });
+  if (prefill !== undefined && !body.startsWith(prefill)) {
+    field.prepend(prefill);
+    body = serialize(field);
+  }
+
+  field.focus();
+  caretToEnd(field);
 }
 
 function track() {
-  caret = field?.selectionStart ?? body.length;
+  if (!field) return;
+
+  body = serialize(field);
+  query = queryAt(field);
   dismissed = false;
   chosen = 0;
 }
@@ -63,22 +75,26 @@ function onkeyup(event: KeyboardEvent) {
 }
 
 function insert(mention: Mentionable) {
-  if (!query) return;
+  if (!query || !field) return;
 
-  const before = `${body.slice(0, query.start)}${tokenOf(mention)} `;
-  body = before + body.slice(caret);
-  focus();
-  void tick().then(() => {
-    field?.setSelectionRange(before.length, before.length);
-    caret = before.length;
-  });
+  insertChip(query, mention);
+  track();
+}
+
+function write(text: string) {
+  if (!field) return;
+
+  insertText(field, text);
+  track();
 }
 
 function send() {
   if (busy || !ready) return;
 
   onsend(body.trim(), files);
+  field?.replaceChildren();
   body = '';
+  query = null;
   files = [];
 }
 
@@ -107,10 +123,12 @@ function onkeydown(event: KeyboardEvent) {
     return;
   }
 
-  if (event.key === 'Enter' && !event.shiftKey) {
-    event.preventDefault();
-    send();
-  }
+  if (event.key !== 'Enter') return;
+
+  event.preventDefault();
+
+  if (event.shiftKey) write('\n');
+  else send();
 }
 </script>
 
@@ -150,25 +168,30 @@ function onkeydown(event: KeyboardEvent) {
   <FileChips bind:files />
   <div class="row">
     <AttachMenu onfiles={(picked) => (files = [...files, ...picked])} />
-    <label class="visually-hidden" for="{id}-body">Message</label>
-    <textarea
+    <span class="visually-hidden" id="{id}-label">Message</span>
+    <div
       id="{id}-body"
-      class="body grow"
-      rows="1"
-      role={mentionables.length ? 'combobox' : undefined}
-      aria-expanded={mentionables.length ? open : undefined}
-      aria-controls={mentionables.length ? `${id}-list` : undefined}
-      aria-autocomplete={mentionables.length ? 'list' : undefined}
+      class="body rich"
+      contenteditable="true"
+      role="textbox"
+      tabindex="0"
+      aria-multiline="true"
+      aria-labelledby="{id}-label"
+      aria-controls="{id}-list"
+      aria-autocomplete="list"
       aria-activedescendant={open ? `${id}-${chosen}` : undefined}
-      {placeholder}
-      bind:value={body}
+      aria-placeholder={placeholder}
+      data-empty={body === ''}
       bind:this={field}
       oninput={track}
       onclick={track}
-      onselect={track}
       {onkeyup}
       {onkeydown}
-    ></textarea>
+      onpaste={(event) => {
+        event.preventDefault();
+        write(event.clipboardData?.getData('text/plain') ?? '');
+      }}
+    ></div>
     {#if ready}
       <button class="composer-button" type="submit" aria-label="Send" disabled={busy}><Icon name="send" /></button>
     {/if}
@@ -192,8 +215,29 @@ function onkeydown(event: KeyboardEvent) {
     gap: var(--space-3);
   }
 
-  .body {
+  /* Grows with its text up to four lines, then scrolls; chips sit inline and go as one piece. */
+  .rich {
     flex: 1;
+    min-width: 0;
+    min-height: 1lh;
+    max-height: 4lh;
+    overflow-y: auto;
+    color: var(--fg-bright);
+    font-size: var(--text);
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+    outline: none;
+    cursor: text;
+  }
+
+  .rich[data-empty='true']::before {
+    color: var(--grey-dim);
+    content: attr(aria-placeholder);
+    pointer-events: none;
+  }
+
+  .rich :global(.mention-ref) {
+    cursor: default;
   }
 
   .options {

@@ -18,6 +18,7 @@ test('kit page has a heading and the foundation sections', () => {
     'Avatar',
     'QuickTile',
     'Composer',
+    'RichText',
     'ChatMessage',
     'MessageParts',
     'ApprovalCard',

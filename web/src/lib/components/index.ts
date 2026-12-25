@@ -22,6 +22,7 @@ export { default as TextInput } from './TextInput.svelte';
 export { default as ToolLine } from './ToolLine.svelte';
 export type { TextSize } from './text-size.ts';
 export { default as Composer } from './Composer.svelte';
+export { default as RichText } from './RichText.svelte';
 export { default as ChatMessage } from './ChatMessage.svelte';
 export { default as QuickTile } from './QuickTile.svelte';
 export { default as AgentHoverCard } from './AgentHoverCard.svelte';

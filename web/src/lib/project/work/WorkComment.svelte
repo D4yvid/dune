@@ -1,14 +1,12 @@
 <script lang="ts">
-import '../../styles/markdown.css';
 import { Popover } from 'bits-ui';
 import { REACTIONS, type WorkActivity } from '../../adapters/work-items.ts';
 import Avatar from '../../components/Avatar.svelte';
 import Composer from '../../components/Composer.svelte';
 import Icon from '../../components/Icon.svelte';
 import type { Mentionable } from '../../components/mentionables.ts';
+import RichText from '../../components/RichText.svelte';
 import type { IconName } from '../../icons/paths.ts';
-import { renderMarkdown } from '../markdown.ts';
-import { linkMentionsHtml } from '../mention-html.ts';
 import { ago } from './work-tone.ts';
 
 type Comment = Extract<WorkActivity, { kind: 'comment' }>;
@@ -42,8 +40,7 @@ const pick = (id: string, reaction: string) => {
 
 {#snippet said(who: string, at: number, body: string)}
   <p class="who"><span class="name">{who}</span><span class="when">{ago(at)}</span></p>
-  <!-- Sanitized by renderMarkdown (DOMPurify); the chips are built from known mentions. -->
-  <div class="markdown body">{@html linkMentionsHtml(renderMarkdown(body), mentionables)}</div>
+  <RichText text={body} {mentionables} />
 {/snippet}
 
 {#snippet actions(id: string, reactions: Record<string, string[]> | undefined)}
@@ -125,9 +122,6 @@ const pick = (id: string, reaction: string) => {
     color: var(--grey);
   }
 
-  .body {
-    max-width: none;
-  }
 
   .actions {
     display: flex;

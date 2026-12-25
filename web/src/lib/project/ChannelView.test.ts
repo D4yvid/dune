@@ -60,16 +60,16 @@ test('Comment prefills the composer', async () => {
 
   await userEvent.click(screen.getByRole('button', { name: 'Comment' }));
 
-  await vi.waitFor(() => expect(screen.getByRole('combobox', { name: 'Message' })).toHaveFocus());
-  expect(screen.getByRole('combobox', { name: 'Message' })).toHaveValue(
-    'Re: plan v2: WA login flow — ',
+  await vi.waitFor(() => expect(screen.getByRole('textbox', { name: 'Message' })).toHaveFocus());
+  expect(screen.getByRole('textbox', { name: 'Message' })).toHaveTextContent(
+    'Re: plan v2: WA login flow —',
   );
 });
 
 test('sending posts an owner message that appears in the feed', async () => {
   await view();
 
-  await userEvent.type(screen.getByRole('combobox', { name: 'Message' }), 'ship it{Enter}');
+  await userEvent.type(screen.getByRole('textbox', { name: 'Message' }), 'ship it{Enter}');
 
   expect(await screen.findByText('ship it')).toBeInTheDocument();
   expect(screen.getByText('You')).toBeInTheDocument();
@@ -80,7 +80,11 @@ test('the placeholder names the channel and phones get the people button', async
   const spy = vi.spyOn(viewport, 'narrow', 'get').mockReturnValue(true);
   await view('club-agents');
 
-  expect(screen.getByPlaceholderText('Message # agents · @mention to steer')).toBeInTheDocument();
+  expect(screen.getByRole('textbox', { name: 'Message' })).toHaveAttribute(
+    'aria-placeholder',
+    'Message # agents · @mention to steer',
+  );
+
   expect(screen.getByRole('link', { name: 'Team and machines' })).toHaveAttribute(
     'href',
     '/p/club-device/people',
@@ -136,8 +140,8 @@ test('the Chat is with the orchestrator and links the channels it names', async 
     '/p/club-device/c/club-agents',
   );
 
-  expect(screen.getByRole('combobox', { name: 'Message' })).toHaveAttribute(
-    'placeholder',
+  expect(screen.getByRole('textbox', { name: 'Message' })).toHaveAttribute(
+    'aria-placeholder',
     'Message Pearl · @mention to steer',
   );
 });

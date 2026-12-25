@@ -34,7 +34,7 @@ const setup = (props: Partial<{ busy: boolean }> = {}) => {
     ...props,
   });
 
-  return { onsend, view, field: screen.getByRole('combobox', { name: 'Message' }) };
+  return { onsend, view, field: screen.getByRole('textbox', { name: 'Message' }) };
 };
 
 const names = () => screen.getAllByRole('option').map((o) => o.getAttribute('aria-label'));
@@ -43,21 +43,20 @@ test('typing @Pe lists Pearl and Pentest, and Enter inserts @Pearl', async () =>
   const { field } = setup();
 
   await userEvent.type(field, 'ask @Pe');
-  expect(field).toHaveAttribute('aria-expanded', 'true');
   expect(names()).toEqual(['Pearl', 'Pentest']);
   expect(screen.getAllByRole('option')[0]).toHaveAttribute('aria-selected', 'true');
   await userEvent.keyboard('{Enter}');
-  expect(field).toHaveValue('ask @Pearl ');
   expect(screen.queryByRole('listbox')).toBeNull();
+  expect(field.querySelector('.mention-ref')).toHaveTextContent('Pearl');
 });
 
 test('@ cites more than agents: a work item goes in as @work:id', async () => {
-  const { field } = setup();
+  const { field, onsend } = setup();
 
   await userEvent.type(field, 'see @club');
   expect(names()).toEqual(['CLUB-28']);
-  await userEvent.keyboard('{Enter}');
-  expect(field).toHaveValue('see @work:CLUB-28 ');
+  await userEvent.keyboard('{Enter}{Enter}');
+  expect(onsend).toHaveBeenCalledWith('see @work:CLUB-28', []);
 });
 
 test('arrows move the choice and Tab inserts it', async () => {
@@ -68,7 +67,7 @@ test('arrows move the choice and Tab inserts it', async () => {
   expect(screen.getAllByRole('option')[1]).toHaveAttribute('aria-selected', 'true');
   expect(field.getAttribute('aria-activedescendant')).toBe(screen.getAllByRole('option')[1]?.id);
   await userEvent.keyboard('{Tab}');
-  expect(field).toHaveValue('@Pentest ');
+  expect(field.querySelector('.mention-ref')).toHaveTextContent('Pentest');
 });
 
 test('clicking an option inserts it', async () => {
@@ -76,7 +75,7 @@ test('clicking an option inserts it', async () => {
 
   await userEvent.type(field, '@To');
   await userEvent.click(screen.getByRole('option', { name: 'Tony' }));
-  expect(field).toHaveValue('@Tony ');
+  expect(field.querySelector('.mention-ref')).toHaveTextContent('Tony');
 });
 
 test('no match shows no list', async () => {
@@ -84,7 +83,6 @@ test('no match shows no list', async () => {
 
   await userEvent.type(field, '@zz');
   expect(screen.queryByRole('listbox')).toBeNull();
-  expect(field).toHaveAttribute('aria-expanded', 'false');
 });
 
 test('Escape closes the list and does not bubble', async () => {
@@ -106,15 +104,16 @@ test('Enter sends the trimmed markdown with its tokens and clears', async () => 
   await userEvent.type(field, '  hey @Tony');
   await userEvent.keyboard('{Escape}{Enter}');
   expect(onsend).toHaveBeenCalledWith('hey @Tony', []);
-  expect(field).toHaveValue('');
+  expect(field).toHaveTextContent('');
 });
 
 test('Shift+Enter adds a newline', async () => {
   const { field, onsend } = setup();
 
   await userEvent.type(field, 'a{Shift>}{Enter}{/Shift}b');
-  expect(field).toHaveValue('a\nb');
   expect(onsend).not.toHaveBeenCalled();
+  await userEvent.keyboard('{Enter}');
+  expect(onsend).toHaveBeenCalledWith('a\nb', []);
 });
 
 test('Send shows only once there is something to send, and busy blocks it', async () => {
@@ -147,7 +146,7 @@ test('focus with a prefill keeps a draft and puts the prefix before it', async (
 
   view.component.focus('Re: plan v2 — ');
 
-  await vi.waitFor(() => expect(field).toHaveValue('Re: plan v2 — my draft'));
+  await vi.waitFor(() => expect(field).toHaveTextContent('Re: plan v2 — my draft'));
   expect(field).toHaveFocus();
 });
 
@@ -161,8 +160,15 @@ test('moving the caret away from the @word closes the list, so Enter sends', asy
   expect(onsend).toHaveBeenCalledWith('@Pe', []);
 });
 
-test('the field is the borderless one that grows with its text', () => {
-  const { field } = setup();
+test('a chosen mention shows as a chip in the field and goes out as its token', async () => {
+  const { field, onsend } = setup();
 
-  expect(field).toHaveClass('grow');
+  await userEvent.type(field, 'look at @out');
+  await userEvent.keyboard('{Enter}');
+  const chip = field.querySelector('.mention-ref');
+
+  expect(chip).toHaveTextContent('Outbox.kt');
+  expect(chip).toHaveAttribute('contenteditable', 'false');
+  await userEvent.keyboard('{Enter}');
+  expect(onsend).toHaveBeenCalledWith('look at @file:app/Outbox.kt', []);
 });

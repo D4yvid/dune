@@ -1,13 +1,11 @@
 <script lang="ts">
-import '../../styles/markdown.css';
 import { goto } from '$app/navigation';
 import { onMount } from 'svelte';
 import { workItems, workspace } from '../../adapters/index.ts';
 import Icon from '../../components/Icon.svelte';
 import PaneHeader from '../../components/PaneHeader.svelte';
+import RichText from '../../components/RichText.svelte';
 import NotFound from '../../shell/NotFound.svelte';
-import { renderMarkdown } from '../markdown.ts';
-import { linkMentionsHtml } from '../mention-html.ts';
 import { projectMentionables } from '../mentionables.ts';
 import PriorityGlyph from './PriorityGlyph.svelte';
 import StateGlyph from './StateGlyph.svelte';
@@ -74,8 +72,7 @@ const step = (by: -1 | 1) => {
       <p class="facts"><StateGlyph state={item.state} /> {STATE_LABEL[item.state]} · <PriorityGlyph priority={item.priority} /> · {item.id}</p>
       <h2 class="title">{item.title}</h2>
       {#if description}
-        <!-- Sanitized by renderMarkdown (DOMPurify). -->
-        <div class="markdown">{@html linkMentionsHtml(renderMarkdown(description), mentionables)}</div>
+        <RichText text={description} {mentionables} />
       {:else}
         <p class="empty">No description yet.</p>
       {/if}

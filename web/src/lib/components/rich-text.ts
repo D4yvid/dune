@@ -1,0 +1,94 @@
+import { mentionChip } from './mention-chip.ts';
+import type { Mentionable } from './mentionables.ts';
+import { findQuery } from './mentions.ts';
+
+/** Keeps a line break at the very end visible; never part of the text. */
+const FILLER = '​';
+
+/** The field's text: chips as their tokens, breaks as newlines. */
+export function serialize(root: Node): string {
+  let out = '';
+
+  for (const node of root.childNodes) {
+    if (node instanceof Text) out += node.data;
+    else if (node instanceof HTMLElement && node.dataset.token) out += node.dataset.token;
+    else if (node instanceof HTMLBRElement) out += '\n';
+    else if (node instanceof HTMLElement)
+      out += (out && !out.endsWith('\n') ? '\n' : '') + serialize(node);
+  }
+
+  return out.replaceAll(FILLER, '');
+}
+
+export type RichQuery = { node: Text; start: number; end: number; query: string };
+
+/** The `@word` ending at the caret, when the caret sits in the field's text. */
+export function queryAt(root: HTMLElement): RichQuery | null {
+  const selection = root.ownerDocument.getSelection();
+  const node = selection?.anchorNode;
+
+  if (!selection?.isCollapsed || !(node instanceof Text) || !root.contains(node)) return null;
+
+  const end = selection.anchorOffset;
+  // The filler counts as a space, so a line it starts still opens the picker and offsets stay put.
+  const found = findQuery(node.data.slice(0, end).replaceAll(FILLER, ' '), end);
+
+  return found ? { node, start: found.start, end, query: found.query } : null;
+}
+
+const caretAfter = (node: Node) => {
+  const selection = node.ownerDocument?.getSelection();
+  const range = node.ownerDocument?.createRange();
+
+  if (!selection || !range) return;
+
+  range.setStartAfter(node);
+  range.collapse(true);
+  selection.removeAllRanges();
+  selection.addRange(range);
+};
+
+/** Replaces the `@word` with the mention's chip and a space, the caret after them. */
+export function insertChip(q: RichQuery, mention: Mentionable): void {
+  const range = q.node.ownerDocument.createRange();
+  range.setStart(q.node, q.start);
+  range.setEnd(q.node, q.end);
+  range.deleteContents();
+  const chip = mentionChip(mention, false);
+  chip.setAttribute('contenteditable', 'false');
+  const space = q.node.ownerDocument.createTextNode(' ');
+  range.insertNode(space);
+  range.insertNode(chip);
+  caretAfter(space);
+}
+
+/** Types text at the caret (a pasted string, a Shift+Enter break), or at the end without one. */
+export function insertText(root: HTMLElement, text: string): void {
+  const selection = root.ownerDocument.getSelection();
+  const inside = selection?.rangeCount && root.contains(selection.getRangeAt(0).startContainer);
+  const range = inside && selection ? selection.getRangeAt(0) : root.ownerDocument.createRange();
+
+  if (!inside) {
+    range.selectNodeContents(root);
+    range.collapse(false);
+  }
+
+  range.deleteContents();
+  const node = root.ownerDocument.createTextNode(text);
+  range.insertNode(node);
+
+  if (text.endsWith('\n') && !node.nextSibling)
+    node.after(root.ownerDocument.createTextNode(FILLER));
+
+  caretAfter(node);
+}
+
+/** Puts the caret at the end of the field. */
+export function caretToEnd(root: HTMLElement): void {
+  const selection = root.ownerDocument.getSelection();
+  const range = root.ownerDocument.createRange();
+  range.selectNodeContents(root);
+  range.collapse(false);
+  selection?.removeAllRanges();
+  selection?.addRange(range);
+}
