@@ -1,6 +1,8 @@
 <script lang="ts">
 import { workspace } from '../adapters/index.ts';
+import Checkbox from '../components/Checkbox.svelte';
 import SectionHeader from '../components/SectionHeader.svelte';
+import Select from '../components/Select.svelte';
 import { liveWorkspace } from './live.svelte.ts';
 
 let { viewId }: { viewId: string } = $props();
@@ -16,21 +18,25 @@ const options = $derived.by(() => {
 <section class="options" aria-label="View options">
   <SectionHeader>VIEW OPTIONS</SectionHeader>
   {#each options as option (option.id)}
-    <label class="option side-card">
-      <span class="label">{option.label}</span>
+    <div class="option side-card">
       {#if option.kind === 'toggle'}
-        <input
-          type="checkbox"
-          role="switch"
+        <Checkbox
+          label={option.label}
+          showLabel
           checked={option.value}
-          onchange={(event) => workspace.setViewOption(viewId, option.id, event.currentTarget.checked)}
+          onchange={(checked) => workspace.setViewOption(viewId, option.id, checked)}
         />
       {:else}
-        <select value={option.value} onchange={(event) => workspace.setViewOption(viewId, option.id, event.currentTarget.value)}>
-          {#each option.choices as choice (choice)}<option value={choice}>{choice}</option>{/each}
-        </select>
+        <span class="label">{option.label}</span>
+        <Select
+          label={option.label}
+          hideLabel
+          value={option.value}
+          options={option.choices.map((c) => ({ value: c, label: c }))}
+          onchange={(value) => workspace.setViewOption(viewId, option.id, value)}
+        />
       {/if}
-    </label>
+    </div>
   {:else}
     <p class="none">This view has no options.</p>
   {/each}
@@ -45,7 +51,6 @@ const options = $derived.by(() => {
     display: flex;
     align-items: center;
     gap: var(--space-4);
-    cursor: pointer;
   }
 
   .label {
@@ -53,18 +58,7 @@ const options = $derived.by(() => {
     color: var(--fg);
   }
 
-  input {
-    accent-color: var(--purple);
-  }
 
-  /* Inputs stay at 16px or more, so phones do not zoom on focus. */
-  select {
-    border: 1px solid var(--bg3);
-    background: var(--bg-dim);
-    color: var(--fg);
-    font: inherit;
-    font-size: var(--text);
-  }
 
   .none {
     padding: var(--space-2) var(--space-6);

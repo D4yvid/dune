@@ -2,6 +2,7 @@
 import Logo from '#lib/components/Logo.svelte';
 import ActionsDemo from '#lib/kit/demos/ActionsDemo.svelte';
 import CardDemo from '#lib/kit/demos/CardDemo.svelte';
+import FormDemo from '#lib/kit/demos/FormDemo.svelte';
 import AvatarDemo from '#lib/kit/demos/AvatarDemo.svelte';
 import MentionDemo from '#lib/kit/demos/MentionDemo.svelte';
 import LoginDemo from '#lib/kit/demos/LoginDemo.svelte';
@@ -53,6 +54,7 @@ import TypeSpecimen from '#lib/kit/TypeSpecimen.svelte';
     <LoginDemo />
     <OnboardingDemo />
     <ShellDemo />
+  <FormDemo />
     <ProjectDemo />
   </main>
 </div>
