@@ -500,6 +500,7 @@ dependencies = [
  "directories",
  "dune-acp",
  "dune-adapters",
+ "dune-launcher",
  "dune-proto",
  "dune-store",
  "futures-util",
@@ -507,6 +508,7 @@ dependencies = [
  "ipnet",
  "reqwest",
  "rpassword",
+ "rustix",
  "serde",
  "serde_json",
  "sha2",
@@ -516,6 +518,20 @@ dependencies = [
  "tokio-tungstenite 0.30.0",
  "tracing",
  "tracing-subscriber",
+]
+
+[[package]]
+name = "dune-launcher"
+version = "0.1.0"
+dependencies = [
+ "dune-acp",
+ "rustix",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "thiserror",
+ "tokio",
+ "tracing",
 ]
 
 [[package]]

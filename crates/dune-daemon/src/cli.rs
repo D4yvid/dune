@@ -2,6 +2,7 @@
 
 mod acp;
 mod hold;
+mod launcher;
 mod limits;
 
 use std::net::SocketAddr;
@@ -37,6 +38,11 @@ pub enum CliCommand {
     Hold(hold::HoldArgs),
     /// Speak ACP on stdio for an engine (`claude`, `codex` or `fake`).
     Acp(acp::AcpArgs),
+    /// Run as root: supervise `dune serve` and spawn sandboxed agents for it.
+    Launcher(launcher::LauncherArgs),
+    /// Ask the launcher to import a folder (a check that its socket answers).
+    #[command(hide = true)]
+    LauncherPing(launcher::PingArgs),
     /// Manage the owner account.
     Owner {
         #[command(subcommand)]
@@ -74,6 +80,9 @@ pub struct ServeArgs {
         value_parser = limits::at_least_one_ms()
     )]
     pub fixtures_tick_ms: u64,
+    /// The launcher socket that spawns agents (set by `dune launcher`; used from Task 9 on).
+    #[arg(long, env = "DUNE_LAUNCHER")]
+    pub launcher: Option<PathBuf>,
     #[command(flatten)]
     pub limits: LimitArgs,
 }
@@ -95,6 +104,10 @@ pub enum OwnerCommand {
 pub async fn execute(cli: Cli) -> anyhow::Result<()> {
     match cli.command {
         CliCommand::Serve(args) => {
+            if let Some(socket) = &args.launcher {
+                tracing::info!(socket = %socket.display(), "launcher socket");
+            }
+
             let config = ServerConfig {
                 listen: args.listen,
                 data_dir: resolve_data_dir(args.data_dir)?,
@@ -110,6 +123,8 @@ pub async fn execute(cli: Cli) -> anyhow::Result<()> {
         }
         CliCommand::Hold(args) => hold::execute(args).await,
         CliCommand::Acp(args) => acp::execute(args).await,
+        CliCommand::Launcher(args) => launcher::execute(args).await,
+        CliCommand::LauncherPing(args) => launcher::ping(args).await,
         CliCommand::Owner {
             command: OwnerCommand::SetPassword { data_dir, stdin },
         } => set_password(resolve_data_dir(data_dir)?, stdin).await,

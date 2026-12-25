@@ -1,0 +1,171 @@
+//! The launcher socket, run unprivileged: the peer check and the requests that need no root.
+#![allow(clippy::unwrap_used)]
+
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
+
+use dune_launcher::client::send;
+use dune_launcher::protocol::{ErrorCode, Reply, Request, SpawnHolder};
+use dune_launcher::{Context, Holders, Identity};
+use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
+use tokio::net::{UnixListener, UnixStream};
+
+struct Fixture {
+    _dir: tempfile::TempDir,
+    root: PathBuf,
+    socket: PathBuf,
+}
+
+fn me(uid: u32) -> Identity {
+    Identity {
+        name: "me".to_owned(),
+        uid,
+        gid: rustix::process::getegid().as_raw(),
+    }
+}
+
+/// A launcher whose serve user has `serve_uid`, over a projects root holding `alpha/`.
+fn start(serve_uid: u32) -> Fixture {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path().join("work");
+    let socket = dir.path().join("launcher.sock");
+
+    std::fs::create_dir_all(root.join("alpha")).unwrap();
+
+    let euid = rustix::process::geteuid().as_raw();
+    let context = Context {
+        projects_root: root.clone(),
+        agent_home: dir.path().join("home"),
+        dune_bin: PathBuf::from(env!("CARGO_MANIFEST_DIR")),
+        agent: me(euid),
+        serve: me(serve_uid),
+        setpriv: PathBuf::from("/nonexistent/setpriv"),
+        bwrap: PathBuf::from("/nonexistent/bwrap"),
+        holders: Holders::default(),
+    };
+
+    let listener = UnixListener::bind(&socket).unwrap();
+
+    tokio::spawn(dune_launcher::server::serve(listener, Arc::new(context)));
+
+    Fixture {
+        _dir: dir,
+        root,
+        socket,
+    }
+}
+
+fn import(path: &Path) -> Request {
+    Request::ImportProject {
+        path: path.to_path_buf(),
+    }
+}
+
+fn code(reply: Reply) -> ErrorCode {
+    match reply {
+        Reply::Error { error, .. } => error,
+        other => panic!("expected an error, got {other:?}"),
+    }
+}
+
+fn spawn(session: &str, project: Option<&str>, argv0: &str) -> Request {
+    Request::SpawnHolder(SpawnHolder {
+        session: session.to_owned(),
+        engine_argv: vec![argv0.to_owned()],
+        project: project.map(str::to_owned),
+        account: None,
+        env: Default::default(),
+    })
+}
+
+#[tokio::test]
+async fn the_serve_user_imports_a_project() {
+    let fixture = start(rustix::process::geteuid().as_raw());
+    let reply = send(&fixture.socket, &import(&fixture.root.join("alpha")))
+        .await
+        .unwrap();
+
+    assert_eq!(
+        reply,
+        Reply::Project {
+            path: fixture.root.canonicalize().unwrap().join("alpha")
+        }
+    );
+}
+
+#[tokio::test]
+async fn another_uid_is_forbidden() {
+    let fixture = start(rustix::process::geteuid().as_raw() + 1);
+    let reply = send(&fixture.socket, &import(&fixture.root.join("alpha")))
+        .await
+        .unwrap();
+
+    assert_eq!(code(reply), ErrorCode::Forbidden);
+}
+
+#[tokio::test]
+async fn path_tricks_are_bad_requests() {
+    let fixture = start(rustix::process::geteuid().as_raw());
+
+    for path in [
+        fixture.root.join("alpha/../alpha"),
+        fixture.root.join("missing"),
+        fixture.root.clone(),
+        PathBuf::from("/etc"),
+    ] {
+        let reply = send(&fixture.socket, &import(&path)).await.unwrap();
+
+        assert_eq!(code(reply), ErrorCode::BadRequest, "{}", path.display());
+    }
+}
+
+#[tokio::test]
+async fn a_bad_spawn_is_refused_before_anything_is_created() {
+    let fixture = start(rustix::process::geteuid().as_raw());
+    let session = "s_0123456789abcdef";
+
+    for request in [
+        spawn("s_nothex", None, "dune"),
+        spawn(session, Some("missing"), "dune"),
+        spawn(session, Some("../alpha"), "dune"),
+        spawn(session, None, "/bin/sh"),
+        spawn(session, None, "/nix/store/nothing-here/bin/agent"),
+    ] {
+        let reply = send(&fixture.socket, &request).await.unwrap();
+
+        assert_eq!(code(reply), ErrorCode::BadRequest, "{request:?}");
+    }
+
+    assert!(!fixture.root.parent().unwrap().join("home").exists());
+}
+
+#[tokio::test]
+async fn a_newer_protocol_and_garbage_get_a_readable_error() {
+    let fixture = start(rustix::process::geteuid().as_raw());
+
+    for (line, expected) in [
+        (
+            r#"{"v":2,"op":"import_project","path":"/work/a"}"#,
+            "launcher protocol 1 cannot serve v2",
+        ),
+        ("{", ""),
+    ] {
+        let mut stream = UnixStream::connect(&fixture.socket).await.unwrap();
+
+        stream
+            .write_all(format!("{line}\n").as_bytes())
+            .await
+            .unwrap();
+
+        let mut reply = String::new();
+
+        BufReader::new(stream).read_line(&mut reply).await.unwrap();
+
+        let Reply::Error { error, message } = Reply::decode(&reply).unwrap() else {
+            panic!("{reply}");
+        };
+
+        assert_eq!(error, ErrorCode::BadRequest);
+        assert!(message.contains(expected), "{message}");
+    }
+}
