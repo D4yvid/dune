@@ -1,6 +1,6 @@
 import { render, screen, within } from '@testing-library/svelte';
 import { expect, test } from 'vitest';
-import { agents, languages, tools } from '../catalog';
+import { agents, tools } from '../catalog';
 import DoneStep from './DoneStep.svelte';
 
 const noop = () => {};

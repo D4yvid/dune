@@ -46,3 +46,9 @@ test('a failed card offers to retry', async () => {
 
   expect(oninstall).toHaveBeenCalledOnce();
 });
+
+test('the agent name is a level-2 heading under the page title', () => {
+  render(AgentCard, { ...codex, status: 'idle', progress: 0, oninstall: () => {} });
+
+  expect(screen.getByRole('heading', { level: 2, name: 'Codex' })).toBeInTheDocument();
+});

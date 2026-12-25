@@ -202,3 +202,15 @@ test('the summary step is centered too', async () => {
 
   expect(document.querySelector('.body')).toHaveAttribute('data-align', 'center');
 });
+
+test('changing step moves focus to the new title, so it is announced', async () => {
+  const user = userEvent.setup();
+  await open();
+  await user.click(await screen.findByRole('button', { name: 'Continue' }));
+
+  await vi.waitFor(() =>
+    expect(document.activeElement).toBe(
+      screen.getByRole('heading', { level: 1, name: 'Which tools do you use?' }),
+    ),
+  );
+});

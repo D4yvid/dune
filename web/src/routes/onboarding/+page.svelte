@@ -27,6 +27,13 @@ let flow = $state<OnboardingState | null>(null);
 let installs = $state<Record<string, Install>>({});
 /** Which way the last step change went, for the slide. */
 let travel = $state<1 | -1>(1);
+/** Set by a step change, so only the new step's title takes focus (not the first load). */
+let moved = false;
+
+/** Moves focus to a step's title after a step change, so screen readers announce it. */
+function announce(node: HTMLElement) {
+  if (moved) node.focus({ preventScroll: true });
+}
 
 onMount(() => {
   if (!auth.signedIn()) {
@@ -68,6 +75,7 @@ function update(patch: Partial<OnboardingState>) {
 }
 
 function go(step: number) {
+  moved = true;
   travel = step < (flow?.step ?? 0) ? -1 : 1;
   update({ step: Math.max(0, Math.min(STEPS.length - 1, step)) });
 }
@@ -110,7 +118,7 @@ const pick = (list: typeof tools, ids: string[]) => list.filter((item) => ids.in
           in:axisTransition={slide(travel, 'in')}
           out:axisTransition={slide(travel, 'out')}
         >
-          <h1 class="title">{STEPS[flow.step]?.title}</h1>
+          <h1 class="title" tabindex="-1" {@attach announce}>{STEPS[flow.step]?.title}</h1>
           <p class="hint">{STEPS[flow.step]?.hint}</p>
           {#if flow.step === 0}
             <AgentsStep items={agents} {installs} oninstall={install} />
@@ -211,6 +219,10 @@ const pick = (list: typeof tools, ids: string[]) => list.filter((item) => ids.in
   .hint {
     margin: var(--space-2) 0 var(--space-7);
     color: var(--grey);
+  }
+
+  .title:focus {
+    outline: none;
   }
 
   .title {

@@ -25,6 +25,8 @@ const pct = $derived(Number.isFinite(value) ? Math.round(Math.min(100, Math.max(
   /* Whole pixels only: the fill snaps to the pixel grid as it grows. */
   .fill {
     display: block;
+    /* Fallback first: browsers without round() keep the plain width. */
+    width: calc(var(--pct) * 1%);
     width: round(down, calc(var(--pct) * 1%), 1px);
     height: 100%;
     background: var(--purple);

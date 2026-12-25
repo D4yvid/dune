@@ -27,7 +27,7 @@ let {
 <article class="card" data-status={status}>
   <img class="logo" src={logo} alt="" width="48" height="48" />
   <div class="text">
-    <h3 class="name">{name}</h3>
+    <h2 class="name">{name}</h2>
     <p class="desc">{description}</p>
   </div>
   <div class="action">
