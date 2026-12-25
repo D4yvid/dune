@@ -26,7 +26,14 @@ export const target = new Compartment();
 /** Read-only now; the same editor turns editable when the owner (or an agent) writes. */
 export const editing = new Compartment();
 
-export const readOnly: Extension = [EditorState.readOnly.of(true), EditorView.editable.of(false)];
+/** No caret while read-only: there is nowhere to type. It comes back with `editing`. */
+const noCursor = EditorView.theme({ '.cm-cursorLayer': { display: 'none' } });
+
+export const readOnly: Extension = [
+  EditorState.readOnly.of(true),
+  EditorView.editable.of(false),
+  noCursor,
+];
 
 /** Lights line `n` in the text and its number in the gutter; nothing when it is out of range. */
 export const targetLine = (doc: Text, n: number | undefined): Extension => {
