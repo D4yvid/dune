@@ -8,7 +8,7 @@ export type WorkItemEntry = WorkItem & { updated_at: number; labels: string[] };
 
 /** What the owner can change on an item from its side column or the board. */
 export type WorkItemEdit = Partial<
-  Pick<WorkItemEntry, 'state' | 'team_id' | 'priority' | 'assignee' | 'labels'>
+  Pick<WorkItemEntry, 'state' | 'team_id' | 'priority' | 'assignee' | 'labels' | 'kind'>
 >;
 
 export type WorkReply = {
@@ -55,6 +55,8 @@ const KEY = 'dune.work-items';
 /** The timeline line for a change: "moved it to review", "set the priority to 2". */
 const describeEdit = (edit: WorkItemEdit) => {
   if (edit.state) return `moved it to ${edit.state.replace('_', ' ')}`;
+
+  if (edit.kind) return `made it a ${edit.kind}`;
 
   if (edit.labels) return `set the labels to ${edit.labels.join(', ') || 'none'}`;
 

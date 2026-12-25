@@ -4,6 +4,7 @@ import type { Agent, WorkItemState } from '../../proto/index.ts';
 import Avatar from '../../components/Avatar.svelte';
 import PriorityGlyph from './PriorityGlyph.svelte';
 import StateGlyph from './StateGlyph.svelte';
+import WorkField from './WorkField.svelte';
 import WorkLabels from './WorkLabels.svelte';
 import { STATE_LABEL, STATES, shortDate } from './work-tone.ts';
 
@@ -69,11 +70,16 @@ const target = (state: WorkItemState) => ({
             >
               <div class="top">
                 <span class="id">{item.id}</span>
-                {#if item.assignee}<Avatar name={item.assignee} src={pictureOf(item.assignee)} size={20} />{/if}
+                <WorkField {item} field="assignee">
+                  {#if item.assignee}<Avatar name={item.assignee} src={pictureOf(item.assignee)} size={20} />{:else}<span class="nobody"></span>{/if}
+                </WorkField>
               </div>
-              <a class="name" href="/p/{projectId}/w/{item.id}" draggable="false"><StateGlyph state={item.state} /><span>{item.title}</span></a>
+              <div class="name">
+                <WorkField {item} field="state"><StateGlyph state={item.state} /></WorkField>
+                <a href="/p/{projectId}/w/{item.id}" draggable="false">{item.title}</a>
+              </div>
               <div class="chips">
-                <span class="chip"><PriorityGlyph priority={item.priority} /></span>
+                <WorkField {item} field="priority"><span class="chip"><PriorityGlyph priority={item.priority} /></span></WorkField>
                 <WorkLabels {item} />
               </div>
               <span class="date">Updated {shortDate(item.updated_at)}</span>
@@ -190,13 +196,19 @@ const target = (state: WorkItemState) => ({
 
   .name {
     display: flex;
+    align-items: flex-start;
     gap: var(--icon-gap);
     margin: 0;
     color: var(--fg-bright);
     text-decoration: none;
   }
 
-  .name:hover span {
+  .name a {
+    color: inherit;
+    text-decoration: none;
+  }
+
+  .name a:hover {
     text-decoration: underline;
   }
 
@@ -236,5 +248,11 @@ const target = (state: WorkItemState) => ({
 
   .hidden-row .count {
     margin-left: auto;
+  }
+
+  .nobody {
+    width: 20px;
+    height: 20px;
+    border: 2px dashed var(--grey-dim);
   }
 </style>

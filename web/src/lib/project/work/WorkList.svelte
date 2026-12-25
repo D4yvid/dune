@@ -5,6 +5,7 @@ import Avatar from '../../components/Avatar.svelte';
 import Icon from '../../components/Icon.svelte';
 import PriorityGlyph from './PriorityGlyph.svelte';
 import StateGlyph from './StateGlyph.svelte';
+import WorkField from './WorkField.svelte';
 import WorkLabels from './WorkLabels.svelte';
 import { STATE_LABEL, STATES, shortDate } from './work-tone.ts';
 
@@ -41,15 +42,17 @@ const pictureOf = (name: string | null) => agents.find((a) => a.name === name)?.
       {#if !folded[group.key]}
         <ul class="rows">
           {#each group.items as item (item.id)}
-            <li><a class="row" href="/p/{projectId}/w/{item.id}">
-              <PriorityGlyph priority={item.priority} />
+            <li class="row">
+              <WorkField {item} field="priority"><PriorityGlyph priority={item.priority} /></WorkField>
               <span class="id">{item.id}</span>
-              <StateGlyph state={item.state} />
-              <span class="name">{item.title}</span>
+              <WorkField {item} field="state"><StateGlyph state={item.state} /></WorkField>
+              <a class="name" href="/p/{projectId}/w/{item.id}">{item.title}</a>
               <span class="labels"><WorkLabels {item} /></span>
-              {#if item.assignee}<Avatar name={item.assignee} src={pictureOf(item.assignee)} size={20} />{:else}<span class="nobody" title="Unassigned"></span>{/if}
+              <WorkField {item} field="assignee">
+                {#if item.assignee}<Avatar name={item.assignee} src={pictureOf(item.assignee)} size={20} />{:else}<span class="nobody"></span>{/if}
+              </WorkField>
               <span class="date">{shortDate(item.updated_at)}</span>
-            </a></li>
+            </li>
           {/each}
         </ul>
       {/if}
@@ -95,15 +98,15 @@ const pictureOf = (name: string | null) => agents.find((a) => a.name === name)?.
     list-style: none;
   }
 
+  /* The title's link stretches over the row; the fields sit above it and open their own choices. */
   .row {
+    position: relative;
     display: flex;
     align-items: center;
     gap: var(--space-5);
     height: 40px;
     padding: 0 var(--space-5) 0 calc(var(--space-5) + 18px);
     border-bottom: 1px solid var(--bg1);
-    color: inherit;
-    text-decoration: none;
   }
 
   .row:hover {
@@ -121,8 +124,15 @@ const pictureOf = (name: string | null) => agents.find((a) => a.name === name)?.
     min-width: 0;
     overflow: hidden;
     color: var(--fg-bright);
+    text-decoration: none;
     text-overflow: ellipsis;
     white-space: nowrap;
+  }
+
+  .name::after {
+    position: absolute;
+    inset: 0;
+    content: '';
   }
 
   .labels {
