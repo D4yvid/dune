@@ -4,6 +4,7 @@
 mod data;
 mod script;
 
+use std::collections::{HashMap, VecDeque};
 use std::sync::{Arc, Mutex, PoisonError};
 
 use dune_proto::model::channel::{Message, Thread};
@@ -30,7 +31,7 @@ pub struct Fixtures {
     messages: Vec<Message>,
     /// Messages the script posted, shared by every clone so `thread.messages`
     /// returns them; bounded to the last `POSTED_PER_THREAD` per thread.
-    posted: Arc<Mutex<Vec<Message>>>,
+    posted: Arc<Mutex<HashMap<String, VecDeque<Message>>>>,
     inbox: Vec<InboxItem>,
     work_items: Vec<WorkItem>,
     machines: Vec<Machine>,
@@ -92,8 +93,8 @@ impl Fixtures {
         let thread: Vec<&Message> = self
             .messages
             .iter()
-            .chain(posted.iter())
             .filter(|m| m.thread_id == thread_id)
+            .chain(posted.get(thread_id).into_iter().flatten())
             .collect();
 
         let end = match before {
@@ -136,18 +137,13 @@ impl Fixtures {
     /// Keeps a message the script posted so later `thread.messages` include it.
     pub(crate) fn record(&self, message: Message) {
         let mut posted = self.posted.lock().unwrap_or_else(PoisonError::into_inner);
-        let in_thread = posted
-            .iter()
-            .filter(|m| m.thread_id == message.thread_id)
-            .count();
+        let thread = posted.entry(message.thread_id.clone()).or_default();
 
-        if in_thread >= POSTED_PER_THREAD
-            && let Some(oldest) = posted.iter().position(|m| m.thread_id == message.thread_id)
-        {
-            posted.remove(oldest);
+        if thread.len() >= POSTED_PER_THREAD {
+            thread.pop_front();
         }
 
-        posted.push(message);
+        thread.push_back(message);
     }
 
     pub(crate) fn wa_thread_id(&self) -> &'static str {
@@ -189,16 +185,10 @@ mod tests {
         fixtures.record(message("thr-other", 0));
 
         let posted = fixtures.posted.lock().unwrap();
-        let wa: Vec<&Message> = posted
-            .iter()
-            .filter(|m| m.thread_id == "thr-wa-login")
-            .collect();
+        let wa = &posted["thr-wa-login"];
 
         assert_eq!(wa.len(), POSTED_PER_THREAD);
         assert_eq!(wa[0].id, "p-5");
-        assert_eq!(
-            posted.iter().filter(|m| m.thread_id == "thr-other").count(),
-            1
-        );
+        assert_eq!(posted["thr-other"].len(), 1);
     }
 }

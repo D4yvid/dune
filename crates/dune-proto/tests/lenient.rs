@@ -194,10 +194,10 @@ fn a_hello_with_a_resume_point_decodes_both_fields() {
 }
 
 #[test]
-fn a_frame_without_type_is_an_unknown_frame_type() {
+fn a_frame_without_a_type_is_a_missing_type_error() {
     assert_eq!(
         decode_client(r#"{"protocol":1}"#),
-        Err(WireError::UnknownFrameType(String::new()))
+        Err(WireError::MissingType)
     );
 }
 
@@ -213,7 +213,7 @@ fn a_known_event_type_with_a_bad_payload_is_an_error_not_unknown() {
 }
 
 #[test]
-fn encoding_an_envelope_reports_failure_instead_of_hiding_it() {
+fn an_envelope_roundtrips_through_try_encode() {
     let env: Envelope =
         serde_json::from_str(r#"{"v":1,"seq":3,"ts":1,"type":"resync","data":{"head_seq":7}}"#)
             .unwrap();

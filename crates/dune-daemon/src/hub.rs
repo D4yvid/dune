@@ -22,6 +22,13 @@ pub enum Backlog {
     Resync { head_seq: u64 },
 }
 
+/// Why the hub refused to publish.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
+pub enum HubError {
+    #[error("sequence numbers are exhausted for this run")]
+    Exhausted,
+}
+
 /// A subscription: the backlog to replay, then the live stream.
 ///
 /// The receiver is created before the backlog is read, so no event falls
@@ -83,13 +90,16 @@ impl Hub {
     /// broadcast order.
     ///
     /// Returns only the sequence so the envelope is cloned once (ring plus
-    /// broadcast) instead of twice. If the counter would overflow `u64` (not
-    /// reachable in practice: 2^64 events) it saturates at `u64::MAX`, so
-    /// later events repeat that number rather than wrapping to a small one
-    /// that resumes would treat as old.
-    pub fn publish(&self, event: Event) -> u64 {
+    /// broadcast) instead of twice.
+    ///
+    /// # Errors
+    ///
+    /// [`HubError::Exhausted`] when `u64::MAX` sequence numbers have been
+    /// handed out (not reachable in practice). Nothing is published then:
+    /// handing out a duplicate or wrapped number would corrupt resume.
+    pub fn publish(&self, event: Event) -> Result<u64, HubError> {
         let mut state = self.lock();
-        let seq = state.head.saturating_add(1);
+        let seq = state.head.checked_add(1).ok_or(HubError::Exhausted)?;
         let envelope = Envelope {
             v: ENVELOPE_VERSION,
             seq,
@@ -107,7 +117,7 @@ impl Hub {
         // An error only means nobody is listening, which is fine.
         let _ = self.inner.tx.send(envelope);
 
-        seq
+        Ok(seq)
     }
 
     /// Sequence number of the latest published envelope, 0 if none.
@@ -198,16 +208,17 @@ mod tests {
     use super::*;
 
     #[test]
-    fn the_sequence_saturates_instead_of_wrapping() {
+    fn an_exhausted_sequence_is_an_error_and_publishes_nothing() {
         let hub = Hub::new(4, "run".into());
 
         hub.lock().head = u64::MAX - 1;
 
-        let seqs: Vec<u64> = (0..3)
-            .map(|_| hub.publish(Event::Resync { head_seq: 0 }))
-            .collect();
-
-        assert_eq!(seqs, vec![u64::MAX, u64::MAX, u64::MAX]);
+        assert_eq!(hub.publish(Event::Resync { head_seq: 0 }), Ok(u64::MAX));
+        assert_eq!(
+            hub.publish(Event::Resync { head_seq: 0 }),
+            Err(HubError::Exhausted)
+        );
         assert_eq!(hub.head_seq(), u64::MAX);
+        assert_eq!(hub.lock().ring.len(), 1);
     }
 }

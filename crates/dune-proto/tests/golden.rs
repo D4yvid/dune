@@ -1,6 +1,6 @@
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
-use dune_proto::{ClientFrame, Envelope, Welcome, encode_envelope};
+use dune_proto::{ClientFrame, Envelope, Welcome, try_encode_envelope};
 use serde_json::Value;
 
 fn fixture(name: &str) -> Value {
@@ -19,7 +19,7 @@ fn assert_client_roundtrip(name: &str) {
 fn assert_envelope_roundtrip(name: &str) {
     let expected = fixture(name);
     let env: Envelope = serde_json::from_value(expected.clone()).unwrap();
-    let encoded: Value = serde_json::from_str(&encode_envelope(&env)).unwrap();
+    let encoded: Value = serde_json::from_str(&try_encode_envelope(&env).unwrap()).unwrap();
 
     assert_eq!(encoded, expected);
 }

@@ -17,6 +17,9 @@ pub enum WireError {
     BadCommand { id: Option<String>, message: String },
     #[error("unknown frame type: {0}")]
     UnknownFrameType(String),
+    /// The frame has no string `type` field.
+    #[error("frame has no type")]
+    MissingType,
     #[error("bad stream header")]
     BadStreamHeader,
     #[error("encode failed: {0}")]
@@ -51,7 +54,7 @@ pub fn decode_client(text: &str) -> Result<ClientFrame, WireError> {
     let kind = value
         .get("type")
         .and_then(serde_json::Value::as_str)
-        .unwrap_or_default()
+        .ok_or(WireError::MissingType)?
         .to_owned();
 
     if kind != "hello" && kind != "command" {
@@ -72,15 +75,30 @@ pub fn decode_client(text: &str) -> Result<ClientFrame, WireError> {
     })
 }
 
-/// Encodes an envelope as a JSON text frame, reporting serialization failure.
+/// Encodes an envelope as a JSON text frame.
+///
+/// Every `Envelope` serializes today (string keys only, finite numbers become
+/// `null`), so [`WireError::Encode`] is not expected; it is reported rather
+/// than hidden so a future non-serializable event fails visibly.
 pub fn try_encode_envelope(env: &Envelope) -> Result<String, WireError> {
-    serde_json::to_string(env).map_err(|e| WireError::Encode(e.to_string()))
+    encode(env)
 }
 
-/// Encodes an envelope, falling back to `{}` when serialization fails.
-///
-/// Lossy: the failure is swallowed (this crate has no logging). Callers that
-/// can report errors should use [`try_encode_envelope`].
-pub fn encode_envelope(env: &Envelope) -> String {
-    try_encode_envelope(env).unwrap_or_else(|_| String::from("{}"))
+fn encode<T: Serialize>(value: &T) -> Result<String, WireError> {
+    serde_json::to_string(value).map_err(|e| WireError::Encode(e.to_string()))
+}
+
+#[cfg(test)]
+mod tests {
+    use std::collections::BTreeMap;
+
+    use super::*;
+
+    #[test]
+    fn a_value_that_cannot_serialize_is_an_encode_error() {
+        // JSON object keys must be strings; a map keyed by a pair is not.
+        let value = BTreeMap::from([((1, 2), 3)]);
+
+        assert!(matches!(encode(&value), Err(WireError::Encode(_))));
+    }
 }

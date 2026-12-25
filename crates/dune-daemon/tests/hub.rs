@@ -1,5 +1,11 @@
+#![allow(clippy::unwrap_used, clippy::expect_used)]
+
+use std::sync::Arc;
+use std::time::Duration;
+
 use dune_daemon::hub::{Backlog, Hub};
 use dune_proto::Event;
+use tokio::sync::Barrier;
 
 const RUN: &str = "run-a";
 
@@ -13,7 +19,7 @@ fn event(n: u64) -> Event {
 fn hub_with(capacity: usize, count: u64) -> Hub {
     let hub = Hub::new(capacity, RUN.into());
     for n in 0..count {
-        hub.publish(event(n));
+        hub.publish(event(n)).unwrap();
     }
     hub
 }
@@ -28,7 +34,7 @@ fn seqs(backlog: Backlog) -> Vec<u64> {
 #[test]
 fn seq_starts_at_one_and_increments() {
     let hub = Hub::new(8, RUN.into());
-    let got: Vec<u64> = (0..3).map(|n| hub.publish(event(n))).collect();
+    let got: Vec<u64> = (0..3).map(|n| hub.publish(event(n)).unwrap()).collect();
 
     assert_eq!(got, vec![1, 2, 3]);
     assert_eq!(hub.head_seq(), 3);
@@ -86,7 +92,7 @@ fn resume_ahead_of_head_resyncs() {
 async fn live_receives_after_subscribe() {
     let hub = Hub::new(8, RUN.into());
     let mut sub = hub.subscribe(None);
-    let published = hub.publish(event(1));
+    let published = hub.publish(event(1)).unwrap();
 
     let received = sub.live.recv().await.unwrap();
 
@@ -149,43 +155,67 @@ fn resume_just_past_the_head_resyncs() {
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn backlog_plus_live_covers_every_seq_exactly_once_under_concurrent_publishing() {
     const PUBLISHERS: u64 = 4;
-    const EACH: u64 = 250;
-    const TOTAL: u64 = PUBLISHERS * EACH;
+    const BEFORE: u64 = 100;
+    const AFTER: u64 = 150;
+    // One extra event published by the subscriber itself, so live is never empty.
+    const TOTAL: u64 = PUBLISHERS * (BEFORE + AFTER) + 1;
 
     let hub = Hub::new(2048, RUN.into());
+    let barrier = Arc::new(Barrier::new(usize::try_from(PUBLISHERS).unwrap() + 1));
     let publishers: Vec<_> = (0..PUBLISHERS)
         .map(|p| {
-            let hub = hub.clone();
+            let (hub, barrier) = (hub.clone(), barrier.clone());
 
             tokio::spawn(async move {
-                for n in 0..EACH {
-                    hub.publish(event(p * EACH + n));
+                for n in 0..BEFORE {
+                    hub.publish(event(p * 1000 + n)).unwrap();
+                }
+
+                // Everyone has published its first part; subscribe happens now,
+                // while the second parts race with it.
+                barrier.wait().await;
+
+                for n in 0..AFTER {
+                    hub.publish(event(p * 1000 + BEFORE + n)).unwrap();
                     tokio::task::yield_now().await;
                 }
             })
         })
         .collect();
 
-    // Subscribe while the publishers are running.
-    tokio::task::yield_now().await;
+    barrier.wait().await;
 
     let mut sub = hub.subscribe(Some(0));
     let mut seen = seqs(sub.backlog);
+
+    hub.publish(event(9999)).unwrap();
+
+    assert!(seen.len() >= usize::try_from(PUBLISHERS * BEFORE).unwrap());
+
     let mut last = seen.last().copied().unwrap_or(0);
+    let mut live = 0;
 
-    while last < TOTAL {
-        let envelope = sub.live.recv().await.unwrap();
+    let collect = async {
+        while last < TOTAL {
+            let envelope = sub.live.recv().await.unwrap();
 
-        // Live envelopes at or below the last replayed one are duplicates.
-        if envelope.seq > last {
-            last = envelope.seq;
-            seen.push(envelope.seq);
+            // Live envelopes at or below the last replayed one are duplicates.
+            if envelope.seq > last {
+                last = envelope.seq;
+                seen.push(envelope.seq);
+                live += 1;
+            }
         }
-    }
+    };
+
+    tokio::time::timeout(Duration::from_secs(10), collect)
+        .await
+        .expect("live stream stalled");
 
     for publisher in publishers {
         publisher.await.unwrap();
     }
 
+    assert!(live > 0);
     assert_eq!(seen, (1..=TOTAL).collect::<Vec<_>>());
 }

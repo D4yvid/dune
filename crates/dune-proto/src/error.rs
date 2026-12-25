@@ -18,6 +18,8 @@ pub enum ErrorCode {
     /// later.
     Unavailable,
     Internal,
+    /// Decode-only sentinel for a code this build does not know; never sent
+    /// on purpose.
     #[serde(other)]
     #[ts(skip)]
     Unknown,

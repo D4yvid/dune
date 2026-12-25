@@ -3,7 +3,7 @@
   "minTokens": 70,
   "threshold": 0,
   "path": ["crates", "web/src"],
-  "ignore": ["**/target/**", "**/node_modules/**", "**/proto/**", "**/golden/**"],
+  "ignore": ["**/target/**", "**/proto/**", "**/golden/**"],
   "reporters": ["console"],
   "gitignore": true
 }

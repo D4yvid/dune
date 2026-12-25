@@ -21,6 +21,8 @@ pub enum StoreError {
     WalUnavailable(String),
     #[error("the database is not initialized; start `dune serve` once to create it")]
     NotInitialized,
+    #[error("the database path is not valid UTF-8, which the backup step requires")]
+    NonUtf8Path,
     #[error("not found")]
     NotFound,
     #[error("timestamp does not fit the database integer range")]

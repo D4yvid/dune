@@ -48,6 +48,8 @@ pub(crate) fn check_version(path: &Path) -> Result<Option<u32>, StoreError> {
 pub(crate) fn backup_if_needed(path: &Path, found: Option<u32>) -> Result<(), StoreError> {
     if let Some(old) = found.filter(|old| *old < SCHEMA_VERSION) {
         let backup = sibling(path, &format!("bak-v{old}"));
+        // VACUUM INTO takes its target as SQL text, so it must be valid UTF-8.
+        let target = backup.to_str().ok_or(StoreError::NonUtf8Path)?;
 
         // A leftover from an interrupted earlier attempt would make VACUUM INTO fail.
         match std::fs::remove_file(&backup) {
@@ -61,7 +63,7 @@ pub(crate) fn backup_if_needed(path: &Path, found: Option<u32>) -> Result<(), St
         let conn = Connection::open(path)?;
 
         // SQLite accepts an existing target only when it is empty.
-        conn.execute("VACUUM INTO ?1", [backup.to_string_lossy()])?;
+        conn.execute("VACUUM INTO ?1", [target])?;
     }
 
     Ok(())

@@ -41,7 +41,11 @@ pub fn spawn_script(hub: Hub, fixtures: Fixtures, tick: Duration) -> JoinHandle<
             timer.tick().await;
 
             for event in events_for_tick(&fixtures, n) {
-                hub.publish(event);
+                if hub.publish(event).is_err() {
+                    tracing::warn!("fixtures script stopped: hub sequence exhausted");
+
+                    return;
+                }
             }
         }
     })

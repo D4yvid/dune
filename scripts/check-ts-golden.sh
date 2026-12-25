@@ -30,5 +30,10 @@ cat > "$tmp/tsconfig.json" <<JSON
 { "compilerOptions": { "strict": true, "noEmit": true, "target": "ES2022", "module": "ESNext", "moduleResolution": "bundler", "skipLibCheck": true, "allowImportingTsExtensions": true }, "files": ["golden.ts"] }
 JSON
 
-bunx -p typescript tsc -p "$tmp/tsconfig.json"
+# Use web's pinned TypeScript so the check matches `bun run check`.
+tsc=web/node_modules/.bin/tsc
+if [ ! -x "$tsc" ]; then
+  (cd web && bun install --frozen-lockfile >/dev/null)
+fi
+"$tsc" -p "$tmp/tsconfig.json"
 echo "golden fixtures match the generated TypeScript types"

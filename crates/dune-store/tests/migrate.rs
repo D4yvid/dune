@@ -192,3 +192,18 @@ fn a_leftover_backup_is_replaced() {
 
     backup.execute_batch("SELECT x FROM dummy").unwrap();
 }
+
+#[test]
+fn a_non_utf8_database_path_cannot_be_backed_up_and_is_refused() {
+    use std::os::unix::ffi::OsStrExt;
+
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join(std::ffi::OsStr::from_bytes(b"d\xffb.db"));
+    let conn = Connection::open(&path).unwrap();
+
+    conn.execute_batch("CREATE TABLE dummy (x INTEGER);")
+        .unwrap();
+    drop(conn);
+
+    assert!(matches!(Store::open(&path), Err(StoreError::NonUtf8Path)));
+}

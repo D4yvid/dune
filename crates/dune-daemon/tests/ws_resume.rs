@@ -25,7 +25,7 @@ async fn hello_with_a_resume_point_replays_the_events_after_it() {
     let run_id = server.ws(&token).await.hello(None).await.run_id;
 
     for n in 1..=3 {
-        server.hub.publish(seen(n));
+        server.hub.publish(seen(n)).unwrap();
     }
 
     let mut client = server.ws(&token).await;
@@ -35,7 +35,7 @@ async fn hello_with_a_resume_point_replays_the_events_after_it() {
     assert_eq!(welcome.head_seq, 3);
     assert_eq!(replayed.map(|e| e.seq), [2, 3]);
 
-    server.hub.publish(seen(4));
+    server.hub.publish(seen(4)).unwrap();
 
     assert_eq!(client.next_envelope().await.seq, 4);
 }
@@ -76,7 +76,7 @@ async fn a_lagging_session_gets_a_resync_then_live_events() {
     // The test and the server share one thread: the session cannot read
     // while these are published, so its receiver falls behind the ring.
     for n in 1..=10 {
-        server.hub.publish(seen(n));
+        server.hub.publish(seen(n)).unwrap();
     }
 
     let resync = client.next_envelope().await;
@@ -84,7 +84,7 @@ async fn a_lagging_session_gets_a_resync_then_live_events() {
     assert_eq!(resync.seq, 0);
     assert_eq!(resync.event, Event::Resync { head_seq: 10 });
 
-    server.hub.publish(seen(11));
+    server.hub.publish(seen(11)).unwrap();
 
     let live = client.next_envelope().await;
 
