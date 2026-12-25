@@ -4,7 +4,9 @@
 
 mod support;
 
+use std::collections::BTreeMap;
 use std::sync::Arc;
+use std::sync::atomic::Ordering;
 use std::time::Duration;
 
 use dune_acp::client::AcpClient;
@@ -13,7 +15,7 @@ use dune_proto::Reply;
 use dune_proto::model::session::SessionState;
 use dune_proto::model::transcript::SessionItem;
 use support::restart_env::*;
-use support::sessions_doubles::{Stub, shell_profile};
+use support::sessions_doubles::{Slow, Stub, shell_profile};
 use support::sessions_env::*;
 
 #[tokio::test]
@@ -167,4 +169,29 @@ async fn a_daemon_stopped_during_its_reattach_leaves_the_agent_running() {
 
     assert!(said(&items).contains("tick 3"), "{items:?}");
     assert_eq!(errors(&items), Vec::<String>::new());
+}
+
+#[tokio::test]
+async fn prompts_dropped_at_close_bring_no_agent_up_after_a_restart() {
+    let (root, holders) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
+    let counting = Arc::new(Slow {
+        inner: spawner(root.path(), holders.path()),
+        delay: Duration::ZERO,
+        spawned: Arc::default(),
+        env: BTreeMap::new(),
+    });
+    let mut env = env_with(vec![fake_profile()], Some(counting.clone())).await;
+    let id = dropped_then_reopened(&mut env).await;
+
+    let parked = env.stop().await;
+
+    kill_holder_at(&holder_socket(holders.path(), &id)).await;
+
+    let spawned = counting.spawned.load(Ordering::SeqCst);
+    let mut env = parked.start_with(counting.clone()).await;
+
+    settles(&mut env, &id, SessionState::Idle, 5).await;
+    tokio::time::sleep(Duration::from_millis(500)).await;
+
+    assert_eq!(counting.spawned.load(Ordering::SeqCst), spawned);
 }

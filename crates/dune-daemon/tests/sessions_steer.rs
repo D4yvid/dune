@@ -204,14 +204,7 @@ async fn a_steer_the_agent_never_took_is_sent_after_the_turn() {
 #[tokio::test]
 async fn prompts_dropped_at_close_are_never_sent_after_a_reopen() {
     let mut env = env().await;
-    let id = warmed_up(&mut env).await;
-
-    prompt(&mut env.client, &id, "sleep 3").await;
-    events_until(&mut env.client, |event| says(event, "tick 1")).await;
-    prompt(&mut env.client, &id, "stale").await;
-    close(&mut env.client, &id).await;
-    prompt(&mut env.client, &id, "fresh").await;
-    until_said(&mut env, &id, "fresh", 5).await;
+    let id = dropped_then_reopened(&mut env).await;
     // Room for a wrongly queued prompt to go out after the turn.
     tokio::time::sleep(Duration::from_millis(500)).await;
 

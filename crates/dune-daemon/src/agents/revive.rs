@@ -7,6 +7,7 @@ use dune_store::sessions::{self, SessionRow};
 use tokio::net::UnixStream;
 
 use super::connect::stop_holder;
+use super::queue::queued;
 use super::session::Seed;
 use super::{seed, stored};
 use crate::hub::now_ms;
@@ -124,12 +125,9 @@ async fn stop_leftover(state: &SharedState, row: &SessionRow) -> Result<(), Fail
 /// then sends them.
 async fn resume_queue(state: &SharedState, id: &str) -> Result<(), Failure> {
     let seed = seed::load(state, id).await?;
-    let queued = seed
-        .items
-        .iter()
-        .any(|item| matches!(item, SessionItem::User { pending: true, .. }));
+    let waiting = (0..seed.items.len()).any(|index| queued(&seed.items, index).is_some());
 
-    if queued {
+    if waiting {
         state.sessions.kick(state, seed);
     }
 

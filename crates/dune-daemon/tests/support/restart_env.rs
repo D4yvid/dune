@@ -15,7 +15,8 @@ use tempfile::TempDir;
 
 use super::sessions_doubles::Slow;
 use super::sessions_env::{
-    Env, ask, connect, listed, spawner, start, state as wait_state, transcript, turn_end,
+    Env, ask, close, connect, events_until, listed, prompt, spawner, start, state as wait_state,
+    transcript, turn_end,
 };
 use super::{Setup, TestServer, start_in};
 
@@ -256,4 +257,19 @@ pub async fn kill_holder_at(socket: &Path) {
     }
 
     panic!("the holder did not stop");
+}
+
+/// A session closed with the prompt `stale` queued, then reopened with `fresh`, which the agent
+/// has answered; returns its id.
+pub async fn dropped_then_reopened(env: &mut Env) -> String {
+    let id = warmed_up(env).await;
+
+    prompt(&mut env.client, &id, "sleep 3").await;
+    events_until(&mut env.client, |event| says(event, "tick 1")).await;
+    prompt(&mut env.client, &id, "stale").await;
+    close(&mut env.client, &id).await;
+    prompt(&mut env.client, &id, "fresh").await;
+    until_said(env, &id, "fresh", 5).await;
+
+    id
 }
