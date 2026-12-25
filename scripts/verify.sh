@@ -13,6 +13,9 @@ cargo clippy --workspace --all-targets -- -D warnings
 echo "==> file length"
 scripts/check-file-length.sh
 
+echo "==> commit subject rule"
+scripts/check-commits.test.sh
+
 echo "==> machete"
 cargo machete
 

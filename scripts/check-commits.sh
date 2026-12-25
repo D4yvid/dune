@@ -1,18 +1,33 @@
 #!/usr/bin/env bash
 # Fails when a commit in <base>..HEAD does not follow Conventional Commits.
+# `--subject <text>` checks one subject instead (used by check-commits.test.sh).
 set -euo pipefail
 
-if [ $# -ne 1 ]; then
-  echo "usage: $0 <base>" >&2
+usage() {
+  echo "usage: $0 <base> | --subject <text>" >&2
   exit 2
+}
+
+# Types from AGENTS.md; one or more comma-separated scopes
+# (`fix(store,daemon): ...`); the description starts with a non-space.
+pattern='^(feat|fix|chore|docs|refactor|test|ci|perf|build)(\([a-z0-9-]+(,[a-z0-9-]+)*\))?!?: [^[:space:]].*'
+
+valid() {
+  [[ "$1" =~ $pattern ]]
+}
+
+if [ "${1:-}" = "--subject" ]; then
+  [ $# -eq 2 ] || usage
+  valid "$2"
+  exit
 fi
 
-# One or more comma-separated scopes: `fix(store,daemon): ...`.
-pattern='^(feat|fix|chore|docs|refactor|test|ci|perf|build)(\([a-z0-9-]+(,[a-z0-9-]+)*\))?!?: .+'
+[ $# -eq 1 ] || usage
+
 status=0
 
 while IFS=$'\t' read -r sha subject; do
-  if ! [[ "$subject" =~ $pattern ]]; then
+  if ! valid "$subject"; then
     echo "bad commit subject: $sha $subject"
     status=1
   fi
