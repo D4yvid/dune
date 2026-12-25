@@ -9,6 +9,7 @@ import AppShell from '#lib/shell/AppShell.svelte';
 import { asideFor } from '#lib/project/aside.ts';
 import DocInfoPanel from '#lib/project/DocInfoPanel.svelte';
 import FileTreePanel from '#lib/project/FileTreePanel.svelte';
+import WorkItemPanel from '#lib/project/work/WorkItemPanel.svelte';
 import PeoplePanel from '#lib/project/PeoplePanel.svelte';
 import ViewOptionsPanel from '#lib/project/ViewOptionsPanel.svelte';
 import MachinePanel from '#lib/project/MachinePanel.svelte';
@@ -109,6 +110,8 @@ const rightPanel = $derived.by(() => {
     <FileTreePanel {projectId} activeFile={page.url.searchParams.get('file') ?? 'README.md'} />
   {:else if projectId && rightPanel === 'worktrees'}
     <WorktreesPanel {projectId} />
+  {:else if projectId && rightPanel === 'work-item' && page.params.item}
+    <WorkItemPanel {projectId} itemId={page.params.item} />
   {:else if projectId && rightPanel === 'machine'}
     <MachinePanel {projectId} />
   {:else if projectId && rightPanel === 'doc-info' && page.params.doc}

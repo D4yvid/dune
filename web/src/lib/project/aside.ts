@@ -1,4 +1,5 @@
-export type Aside = 'people' | 'files' | 'worktrees' | 'view-options' | 'doc-info' | 'machine';
+export type Aside =
+  'people' | 'files' | 'worktrees' | 'view-options' | 'doc-info' | 'machine' | 'work-item';
 
 /** What the right column shows on a project route: it follows the page, or nothing. */
 export function asideFor(
@@ -10,6 +11,8 @@ export function asideFor(
   if (routeId === '/(app)/p/[project]/v/[view]') return 'view-options';
 
   if (routeId === '/(app)/p/[project]/d/[doc]') return 'doc-info';
+
+  if (routeId === '/(app)/p/[project]/w/[item]') return 'work-item';
 
   if (routeId !== '/(app)/p/[project]/t/[tool]') return null;
 

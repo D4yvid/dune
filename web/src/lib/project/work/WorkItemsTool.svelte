@@ -1,22 +1,21 @@
 <script lang="ts">
 import { goto } from '$app/navigation';
 import { page } from '$app/state';
-import { onMount } from 'svelte';
 import { workItems, workspace } from '../../adapters/index.ts';
 import Icon from '../../components/Icon.svelte';
 import PaneHeader from '../../components/PaneHeader.svelte';
 import SearchInput from '../../components/SearchInput.svelte';
 import WorkBoard from './WorkBoard.svelte';
 import WorkList from './WorkList.svelte';
+import { workVersion } from './work-live.svelte.ts';
 
 /** The project's work: a list by default (`?view=board` for the board), scoped by tabs and a search. */
 let { projectId }: { projectId: string } = $props();
 
-let version = $state(0);
-onMount(() => workItems.subscribe(() => version++));
+const version = workVersion();
 
 const all = $derived.by(() => {
-  void version;
+  void version.value;
 
   return workItems.list(projectId);
 });
@@ -74,9 +73,9 @@ const items = $derived(
 </div>
 
 {#if view === 'board'}
-  <WorkBoard {items} {agents} onmove={(id, state) => workItems.move(id, state)} />
+  <WorkBoard {projectId} {items} {agents} onmove={(id, state) => workItems.move(id, state)} />
 {:else}
-  <WorkList {items} {agents} />
+  <WorkList {projectId} {items} {agents} />
 {/if}
 
 <style>

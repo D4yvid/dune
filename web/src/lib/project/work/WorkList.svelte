@@ -9,7 +9,8 @@ import WorkLabels from './WorkLabels.svelte';
 import { STATE_LABEL, STATES, shortDate } from './work-tone.ts';
 
 /** Linear's list: urgent work first, then a folding group per state, one dense row per item. */
-let { items, agents }: { items: WorkItemEntry[]; agents: Agent[] } = $props();
+let { projectId, items, agents }: { projectId: string; items: WorkItemEntry[]; agents: Agent[] } =
+  $props();
 
 type Group = { key: string; title: string; state: WorkItemState | null; items: WorkItemEntry[] };
 const urgent = (w: WorkItemEntry) => w.priority === 1 && w.state !== 'done';
@@ -40,7 +41,7 @@ const pictureOf = (name: string | null) => agents.find((a) => a.name === name)?.
       {#if !folded[group.key]}
         <ul class="rows">
           {#each group.items as item (item.id)}
-            <li class="row">
+            <li><a class="row" href="/p/{projectId}/w/{item.id}">
               <PriorityGlyph priority={item.priority} />
               <span class="id">{item.id}</span>
               <StateGlyph state={item.state} />
@@ -48,7 +49,7 @@ const pictureOf = (name: string | null) => agents.find((a) => a.name === name)?.
               <span class="labels"><WorkLabels {item} /></span>
               {#if item.assignee}<Avatar name={item.assignee} src={pictureOf(item.assignee)} size={20} />{:else}<span class="nobody" title="Unassigned"></span>{/if}
               <span class="date">{shortDate(item.updated_at)}</span>
-            </li>
+            </a></li>
           {/each}
         </ul>
       {/if}
@@ -101,6 +102,8 @@ const pictureOf = (name: string | null) => agents.find((a) => a.name === name)?.
     height: 40px;
     padding: 0 var(--space-5) 0 calc(var(--space-5) + 18px);
     border-bottom: 1px solid var(--bg1);
+    color: inherit;
+    text-decoration: none;
   }
 
   .row:hover {

@@ -9,11 +9,16 @@ import { STATE_LABEL, STATES, shortDate } from './work-tone.ts';
 
 /** Linear's board: a column per state that holds work, the empty ones listed aside; drag a card to move it. */
 let {
+  projectId,
   items,
   agents,
   onmove,
-}: { items: WorkItemEntry[]; agents: Agent[]; onmove: (id: string, state: WorkItemState) => void } =
-  $props();
+}: {
+  projectId: string;
+  items: WorkItemEntry[];
+  agents: Agent[];
+  onmove: (id: string, state: WorkItemState) => void;
+} = $props();
 
 const inState = (state: WorkItemState) => items.filter((w) => w.state === state);
 const shown = $derived(STATES.filter((s) => inState(s).length > 0));
@@ -66,7 +71,7 @@ const target = (state: WorkItemState) => ({
                 <span class="id">{item.id}</span>
                 {#if item.assignee}<Avatar name={item.assignee} src={pictureOf(item.assignee)} size={20} />{/if}
               </div>
-              <p class="name"><StateGlyph state={item.state} /><span>{item.title}</span></p>
+              <a class="name" href="/p/{projectId}/w/{item.id}" draggable="false"><StateGlyph state={item.state} /><span>{item.title}</span></a>
               <div class="chips">
                 <span class="chip"><PriorityGlyph priority={item.priority} /></span>
                 <WorkLabels {item} />
@@ -188,6 +193,11 @@ const target = (state: WorkItemState) => ({
     gap: var(--icon-gap);
     margin: 0;
     color: var(--fg-bright);
+    text-decoration: none;
+  }
+
+  .name:hover span {
+    text-decoration: underline;
   }
 
   .name :global(.glyph) {
