@@ -2,6 +2,7 @@
 import { workItems, workspace } from '../adapters/index.ts';
 import Avatar from '../components/Avatar.svelte';
 import InboxCard from '../components/InboxCard.svelte';
+import PaneHeader from '../components/PaneHeader.svelte';
 import { liveWorkspace } from './live.svelte.ts';
 import { sessionHref } from './sessions.ts';
 import StateGlyph from './work/StateGlyph.svelte';
@@ -36,12 +37,13 @@ const data = $derived.by(() => {
 const base = $derived(`/p/${projectId}`);
 </script>
 
+<PaneHeader icon="inbox" title="Inbox" meta={data.project?.name ?? projectId} />
 <div class="overview">
 <div class="inner">
   <header class="title">
     <Avatar name={data.project?.name ?? projectId} src={data.project?.icon ?? null} size={48} />
     <div>
-      <h1>{data.project?.name ?? projectId}</h1>
+      <p class="project-name">{data.project?.name ?? projectId}</p>
       <p class="hint">Pick something on the left; Esc brings you back here.</p>
     </div>
   </header>
@@ -100,10 +102,13 @@ const base = $derived(`/p/${projectId}`);
     flex: 1;
     min-height: 0;
     padding: var(--space-8) var(--space-7);
+    overflow-x: hidden;
     overflow-y: auto;
   }
 
+  /* min-width 0: a long title ellipsizes inside instead of widening the column past the screen. */
   .inner {
+    min-width: 0;
     display: flex;
     flex-direction: column;
     gap: var(--space-7);
@@ -128,7 +133,7 @@ const base = $derived(`/p/${projectId}`);
     gap: var(--space-5);
   }
 
-  h1 {
+  .project-name {
     color: var(--fg-bright);
   }
 

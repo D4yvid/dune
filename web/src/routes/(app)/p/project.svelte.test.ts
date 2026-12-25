@@ -20,7 +20,7 @@ test('opening a project opens no view: wide screens show its overview', async ()
   await projectPage('club-device');
 
   expect(goto).not.toHaveBeenCalled();
-  expect(screen.getByRole('heading', { name: 'club-device' })).toBeInTheDocument();
+  expect(screen.getByRole('heading', { name: 'Inbox' })).toBeInTheDocument();
   expect(screen.getByText('Waiting on you', { selector: 'dt' })).toBeInTheDocument();
 });
 

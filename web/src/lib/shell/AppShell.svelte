@@ -1,5 +1,7 @@
 <script lang="ts">
 import { type Snippet, tick } from 'svelte';
+import { providePaneBack } from '../components/pane-back.ts';
+import { backSlide } from '../navigation/platform.js';
 import ViewStack from '../navigation/ViewStack.svelte';
 
 let {
@@ -27,6 +29,17 @@ let {
 const panels = $derived(pushed || !narrow ? [{ id: 'center', axis: 'x' as const }] : []);
 
 let center = $state<HTMLElement | null>(null);
+
+// The page's own header carries the phone's back button, merged into it as one bar.
+providePaneBack({
+  get show() {
+    return narrow && pushed;
+  },
+  back() {
+    backSlide.ownBack();
+    onback();
+  },
+});
 
 // A pushed level covers the opener (inert), so focus would fall to <body>:
 // move it into the new level for keyboards and screen readers.
@@ -78,6 +91,8 @@ $effect(() => {
     flex-direction: column;
     min-height: 0;
     padding-top: var(--pwa-safe-top, 0px);
+    /* Never sideways: a long row ellipsizes instead of scrolling the sidebar. */
+    overflow-x: hidden;
     overflow-y: auto;
     border-right: 1px solid var(--bg3);
     background: var(--bg-dim);
@@ -97,6 +112,7 @@ $effect(() => {
   .right {
     min-height: 0;
     padding-top: var(--pwa-safe-top, 0px);
+    overflow-x: hidden;
     overflow-y: auto;
     border-left: 1px solid var(--bg3);
     background: var(--bg-dim);

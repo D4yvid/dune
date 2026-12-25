@@ -2,6 +2,7 @@
 import type { Snippet } from 'svelte';
 import type { IconName } from '../icons/paths.ts';
 import Icon from './Icon.svelte';
+import { paneBack } from './pane-back.ts';
 
 let {
   icon,
@@ -20,11 +21,15 @@ let {
   leading?: Snippet;
   trailing?: Snippet;
 } = $props();
+
+const back = paneBack();
 </script>
 
 <!-- The v9 pane header: icon, title, a dim meta line, then actions on the right. -->
 <div class="head">
-  {#if leading}{@render leading()}{/if}
+  {#if back?.show}
+    <button type="button" class="pane-back" aria-label="Back" onclick={back.back}><Icon name="chevron-left" /></button>
+  {:else if leading}{@render leading()}{/if}
   <span class="icon-box" style:color={iconColor}><Icon name={icon} /></span>
   <h1 class="title">{title}</h1>
   {#if meta}<span class="meta">{meta}</span>{/if}
@@ -32,6 +37,25 @@ let {
 </div>
 
 <style>
+  /* A phone's back, in the header's own row: a 44px target flush with the left edge. */
+  .pane-back {
+    display: grid;
+    flex: none;
+    place-items: center;
+    width: 44px;
+    height: 44px;
+    margin-left: calc(-1 * var(--space-4));
+    padding: 0;
+    border: 0;
+    background: none;
+    color: var(--fg-bright);
+    cursor: pointer;
+  }
+
+  .pane-back:active {
+    background: var(--bg1);
+  }
+
   .icon-box {
     display: flex;
     flex: none;
