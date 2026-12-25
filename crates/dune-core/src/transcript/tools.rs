@@ -102,7 +102,10 @@ fn tool_payload(u: &Value) -> (Option<String>, Option<Vec<Diff>>) {
         .as_array()
         .map(|content| content_blocks(content));
     let (output, diffs) = match blocks {
-        Some((output, diffs)) => (Some(output).filter(|o| !o.is_empty()), Some(diffs)),
+        Some((output, diffs)) => (
+            Some(output).filter(|o| !o.is_empty()),
+            Some(diffs).filter(|d| !d.is_empty()),
+        ),
         None => (None, None),
     };
 
@@ -122,27 +125,23 @@ impl Transcript {
     }
 
     pub(super) fn tool_call(&mut self, u: &Value) -> Changes {
-        let id = u["toolCallId"].as_str().unwrap_or_default().to_string();
+        // Some adapters re-send tool_call for an id they already announced:
+        // merge, so what the re-send omits (output, diffs) is kept.
+        let known = u["toolCallId"].as_str().and_then(|id| self.tool_index(id));
+        if known.is_some() {
+            return self.tool_call_update(u);
+        }
         let (output, diffs) = tool_payload(u);
-        let item = SessionItem::Tool {
-            id: id.clone(),
+
+        self.push(SessionItem::Tool {
+            id: u["toolCallId"].as_str().unwrap_or_default().to_string(),
             title: u["title"].as_str().unwrap_or_default().to_string(),
             tool_kind: tool_kind(u["kind"].as_str().unwrap_or("other")),
             status: tool_status(u["status"].as_str().unwrap_or("pending")),
             command: command_of(&u["rawInput"]),
             output,
             diffs: diffs.unwrap_or_default(),
-        };
-
-        // Some adapters re-send tool_call for an id they already announced.
-        match self.tool_index(&id) {
-            Some(index) => {
-                self.items[index] = item;
-
-                vec![index]
-            }
-            None => self.push(item),
-        }
+        })
     }
 
     pub(super) fn tool_call_update(&mut self, u: &Value) -> Changes {

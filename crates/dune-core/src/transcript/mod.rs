@@ -28,7 +28,10 @@ impl Transcript {
     /// Marks the queued user message at `message_index` as delivered.
     pub fn steer_taken(&mut self, message_index: usize) -> Changes {
         match self.items.get_mut(message_index) {
-            Some(SessionItem::User { pending, .. }) => {
+            Some(SessionItem::User {
+                pending: pending @ true,
+                ..
+            }) => {
                 *pending = false;
 
                 vec![message_index]
@@ -45,11 +48,8 @@ impl Transcript {
     /// Closes the turn with the `session/prompt` response: running tools of
     /// this turn are settled, then a `TurnEnd` is pushed.
     pub fn end_turn(&mut self, result: &Value, secs: u32) -> Changes {
-        let stop_reason = result["stopReason"]
-            .as_str()
-            .unwrap_or("end_turn")
-            .to_string();
-        let settled = if stop_reason == "cancelled" {
+        let cancelled = result["stopReason"].as_str() == Some("cancelled");
+        let settled = if cancelled {
             ToolStatus::Failed
         } else {
             ToolStatus::Done
@@ -70,7 +70,15 @@ impl Transcript {
                 changes.push(index);
             }
         }
-        changes.extend(self.push(SessionItem::TurnEnd { stop_reason, secs }));
+        changes.extend(
+            self.push(SessionItem::TurnEnd {
+                stop_reason: result["stopReason"]
+                    .as_str()
+                    .unwrap_or("end_turn")
+                    .to_string(),
+                secs,
+            }),
+        );
 
         changes
     }

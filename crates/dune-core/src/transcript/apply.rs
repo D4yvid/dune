@@ -62,6 +62,7 @@ impl Transcript {
         fits.then_some(index)
     }
 
+    // A chunk after a TurnEnd starts a new item (per the task brief); moe's card #574 folds it into the answer before the TurnEnd.
     fn agent_chunk(&mut self, u: &Value, thought: bool) -> Changes {
         let Some(text) = block_text(&u["content"]).filter(|t| !t.is_empty()) else {
             return Vec::new();
@@ -105,7 +106,12 @@ impl Transcript {
         let turn_start = self
             .items
             .iter()
-            .rposition(|i| matches!(i, SessionItem::User { .. }))
+            .rposition(|i| {
+                matches!(
+                    i,
+                    SessionItem::User { pending: false, .. } | SessionItem::TurnEnd { .. }
+                )
+            })
             .map_or(0, |i| i + 1);
         let existing = self
             .items
