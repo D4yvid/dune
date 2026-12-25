@@ -13,6 +13,8 @@ export DUNE_SUBNET=172.30.142.0/24 DUNE_GATEWAY=172.30.142.1
 # Loopback, whatever a local .env says: shell variables win over .env, so
 # the smoke never publishes on the LAN and the loopback check below holds.
 export DUNE_BIND=127.0.0.1
+# Its own host port, so it can run next to a real deployment on 7420.
+export DUNE_PORT=17420
 
 compose() { docker compose -p dune-smoke "$@"; }
 
@@ -20,11 +22,17 @@ compose() { docker compose -p dune-smoke "$@"; }
 # DOCKER_HOST that is the remote machine, not this one). A throwaway container
 # creates and removes it, so the script needs no access to that filesystem.
 work_name="dune-smoke-work-$$"
+secret_name="dune-smoke-secret-$$"
 export DUNE_WORK_DIR="/tmp/$work_name"
 on_host() { docker run --rm -v /tmp:/host alpine sh -c "$@"; }
 
+# A compose override that passes the owner password as a file secret.
+override="$(mktemp)"
+
 cleanup() {
   compose down -v >/dev/null 2>&1 || true
+  rm -f "$override"
+  on_host "rm -rf /host/$secret_name" >/dev/null 2>&1 || true
   docker image rm dune-smoke:local >/dev/null 2>&1 || true
   on_host "rm -rf /host/$work_name" >/dev/null 2>&1 || true
 }
@@ -131,5 +139,47 @@ for ids in DUNE_UID=0 DUNE_UID=900 DUNE_GID=900; do
     || { echo "smoke failed: $ids: unexpected output: $refused" >&2; exit 1; }
   echo "$ids refused"
 done
+
+echo "==> a 0600 secret file owned by the host user sets the owner password"
+# Compose mounts a file secret with the host file's owner and mode; dune
+# (uid 900) could not read it without the entrypoint's copy.
+agent_ids="${DUNE_UID:-1000}:${DUNE_GID:-1000}"
+on_host "mkdir -p /host/$secret_name && printf '%s\n' 'smoke-secret-pw' > /host/$secret_name/password \
+  && chown $agent_ids /host/$secret_name/password && chmod 600 /host/$secret_name/password"
+cat > "$override" <<YAML
+services:
+  dune:
+    environment:
+      DUNE_SERVER_PASSWORD_FILE: /run/secrets/dune_password
+    secrets:
+      - dune_password
+secrets:
+  dune_password:
+    file: /tmp/$secret_name/password
+YAML
+compose down >/dev/null
+compose -f compose.yaml -f "$override" up -d
+healthy=false
+for _ in $(seq 1 60); do
+  if in_dune dune curl -fsS http://127.0.0.1:7420/v1/health >/dev/null 2>&1; then
+    healthy=true
+    break
+  fi
+  sleep 2
+done
+if [ "$healthy" != true ]; then
+  compose logs dune >&2
+  echo "smoke failed: no health with a file secret" >&2
+  exit 1
+fi
+status=$(in_dune dune curl -sS -o /dev/null -w '%{http_code}' \
+  -H 'content-type: application/json' \
+  -d '{"password":"smoke-secret-pw","device_name":"secret"}' \
+  http://127.0.0.1:7420/v1/auth/login)
+echo "login with the secret password: $status"
+[ "$status" = 200 ] || { compose logs dune >&2; echo "smoke failed: secret login $status" >&2; exit 1; }
+copy=$(in_dune dune stat -c '%U %a' /dev/shm/dune/password)
+echo "secret copy on tmpfs: $copy"
+[ "$copy" = "dune 600" ] || { echo "smoke failed: secret copy is $copy" >&2; exit 1; }
 
 echo "smoke ok"

@@ -3,7 +3,7 @@
 set -euo pipefail
 
 # The daemon itself must use the store directly, not NIX_REMOTE=daemon.
-NIX_REMOTE= nix-daemon &
+NIX_REMOTE='' nix-daemon &
 
 for _ in $(seq 1 50); do
   [ -S /nix/var/nix/daemon-socket/socket ] && break
@@ -55,6 +55,22 @@ usermod -a -G dune-agent dune
 chown dune:dune "$data_dir"
 chmod 700 "$data_dir"
 chown "$agent_uid:$agent_gid" /home/dune-agent
+
+# A compose file secret keeps the host file's owner and mode (often 600 and
+# the host user), so `dune` could not read it. While still root, copy it to
+# an in-memory file only `dune` can read and point dune at the copy.
+if [ -n "${DUNE_SERVER_PASSWORD_FILE:-}" ]; then
+  secret_dir=/dev/shm/dune
+
+  if ! [ -f "$DUNE_SERVER_PASSWORD_FILE" ] || ! cat "$DUNE_SERVER_PASSWORD_FILE" >/dev/null 2>&1; then
+    echo "cannot read DUNE_SERVER_PASSWORD_FILE $DUNE_SERVER_PASSWORD_FILE (even as root)" >&2
+    exit 1
+  fi
+
+  install -d -m 700 -o dune -g dune "$secret_dir"
+  install -m 600 -o dune -g dune "$DUNE_SERVER_PASSWORD_FILE" "$secret_dir/password"
+  export DUNE_SERVER_PASSWORD_FILE="$secret_dir/password"
+fi
 
 # All settings come from DUNE_* variables (see docs/install/docker.md);
 # arguments to the container are passed to `dune serve`. The umask keeps every

@@ -37,7 +37,12 @@ Set the password in one of these ways:
 - Recommended: a Docker secret. Put the password in a file, define the secret
   in `compose.yaml` (the commented `secrets:` blocks) and set
   `DUNE_SERVER_PASSWORD_FILE: /run/secrets/dune_password`. The file wins over
-  the plain variable and a trailing newline is trimmed.
+  the plain variable and a trailing newline is trimmed. Keep the file private
+  to you (`chmod 600 dune-password.txt`): compose mounts it with its host
+  owner and mode, so the entrypoint, still running as root, copies it to
+  `/dev/shm/dune/password` (in memory, owned by `dune`, mode 600) and points
+  dune at the copy. If even root cannot read it, the container stops with an
+  error naming the file.
 - `DUNE_SERVER_PASSWORD`: simple, but the value is visible in `docker inspect`.
 - Interactive, one time, kept in the data volume:
 
@@ -208,6 +213,7 @@ entry and empty entries. The numeric limits must be at least 1.
 | `DUNE_WS_PING_INTERVAL_MS` | Milliseconds between the server's WebSocket pings | `30000` |
 | `DUNE_WS_MISSED_PONGS` | Unanswered pings in a row after which a connection is dropped | `2` |
 | `DUNE_BIND` | Compose only: host address the port is published on | `127.0.0.1` |
+| `DUNE_PORT` | Compose only: host port the service is published on | `7420` |
 
 ## Volumes and the work folder
 
