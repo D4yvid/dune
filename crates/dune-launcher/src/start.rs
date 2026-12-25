@@ -70,7 +70,7 @@ pub async fn run(config: LauncherConfig) -> io::Result<()> {
     };
 
     // The socket closes as soon as the stop signal arrives: no spawn starts during shutdown.
-    supervise::run(&spec, &ctx.holders, &mut stop, || {
+    supervise::run(&spec, &ctx.holders, &ctx.pending, &mut stop, || {
         server.abort();
         let _ = std::fs::remove_file(&config.socket);
     })

@@ -11,8 +11,8 @@ use rustix::process::{Pid, Signal};
 use tokio::process::Child;
 use tokio::signal::unix::{Signal as Stream, SignalKind, signal};
 
-use crate::Holders;
 use crate::users::lookup_home;
+use crate::{Holders, Pending};
 
 const FIRST_DELAY: Duration = Duration::from_secs(1);
 const MAX_DELAY: Duration = Duration::from_secs(30);
@@ -20,6 +20,8 @@ const MAX_DELAY: Duration = Duration::from_secs(30);
 const HEALTHY_UPTIME: Duration = Duration::from_secs(60);
 /// How long serve gets to stop after SIGTERM before it is killed (Docker waits 10 s).
 const STOP_GRACE: Duration = Duration::from_secs(8);
+/// How long shutdown waits for spawns in flight before it kills every holder.
+const SPAWN_DRAIN: Duration = Duration::from_secs(5);
 
 /// How `dune serve` is started.
 #[derive(Clone, Debug)]
@@ -135,27 +137,41 @@ impl StopSignal {
 }
 
 /// Runs serve until a stop signal, restarting it whenever it exits; then kills every holder.
-/// `on_stop` runs as soon as the signal arrives, before serve is stopped (the launcher closes its
-/// socket there, so no spawn starts during shutdown).
+/// As soon as the signal arrives, before serve is stopped, `pending` refuses new spawns and
+/// `on_stop` runs (the launcher closes its socket there). Spawns already in flight get up to 5 s
+/// to finish before every holder is killed.
 pub async fn run(
     spec: &ServeSpec,
     holders: &Holders,
+    pending: &Pending,
     stop: &mut StopSignal,
     on_stop: impl FnOnce() + Send,
 ) {
-    let mut backoff = Backoff::default();
     let mut on_stop = Some(on_stop);
     let mut announce = || {
         if let Some(on_stop) = on_stop.take() {
+            pending.stop();
             on_stop();
         }
     };
 
+    restart_until_stopped(spec, stop, &mut announce).await;
+    shut_down(holders, pending).await;
+}
+
+/// Runs serve, restarting it with the backoff, until the stop signal (announced at once).
+async fn restart_until_stopped(
+    spec: &ServeSpec,
+    stop: &mut StopSignal,
+    announce: &mut (dyn FnMut() + Send),
+) {
+    let mut backoff = Backoff::default();
+
     loop {
         let started = Instant::now();
 
-        if run_once(spec, stop, &mut announce).await == Outcome::Stopped {
-            break;
+        if run_once(spec, stop, announce).await == Outcome::Stopped {
+            return;
         }
 
         let delay = backoff.after_exit(started.elapsed());
@@ -165,8 +181,16 @@ pub async fn run(
         if stopped_first(tokio::time::sleep(delay), stop).await {
             announce();
 
-            break;
+            return;
         }
+    }
+}
+
+/// A spawn accepted before the stop may still be forking its holder: let it finish (bounded), so
+/// `kill_all` sees that holder too.
+async fn shut_down(holders: &Holders, pending: &Pending) {
+    if !pending.wait_idle(SPAWN_DRAIN).await {
+        tracing::warn!("a holder spawn was still in flight at shutdown");
     }
 
     tracing::info!("stopping every holder");

@@ -11,6 +11,7 @@ use std::process::{Command, Stdio};
 
 use crate::Context;
 use crate::fsdirs::{Owner, ensure_dir, is_socket, open_log, read_tail};
+use crate::holders::Busy;
 use crate::policy::{
     PolicyError, check_env, check_name, check_session_id, engine_program, project_dir,
 };
@@ -31,14 +32,18 @@ pub fn spawn_holder(ctx: &Context, request: &SpawnHolder) -> Reply {
     };
 
     // Released when this function returns, whatever the outcome.
-    let Some(_claim) = ctx.pending.claim(&request.session) else {
-        return Reply::error(
-            ErrorCode::Conflict,
-            format!(
-                "a holder is already being started for session {}",
-                request.session
-            ),
-        );
+    let _claim = match ctx.pending.claim(&request.session) {
+        Ok(claim) => claim,
+        Err(Busy::InFlight) => {
+            return Reply::error(
+                ErrorCode::Conflict,
+                format!(
+                    "a holder is already being started for session {}",
+                    request.session
+                ),
+            );
+        }
+        Err(Busy::Stopping) => return Reply::failed("the launcher is stopping"),
     };
 
     match prepare(ctx, &spec, request) {

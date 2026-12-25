@@ -3,6 +3,7 @@
 
 use std::collections::{HashMap, HashSet};
 use std::sync::{Arc, Mutex, PoisonError};
+use std::time::{Duration, Instant};
 
 use dune_acp::process::AgentGroup;
 
@@ -34,24 +35,73 @@ impl Holders {
     }
 }
 
-/// Sessions whose `spawn_holder` is in flight: a second one for the same session is a conflict.
+/// Sessions whose `spawn_holder` is in flight: a second one for the same session is a conflict,
+/// and none starts once the launcher is stopping.
 #[derive(Clone, Debug, Default)]
-pub struct Pending(Arc<Mutex<HashSet<String>>>);
+pub struct Pending(Arc<Mutex<PendingState>>);
+
+#[derive(Debug, Default)]
+struct PendingState {
+    sessions: HashSet<String>,
+    stopping: bool,
+}
+
+/// Why a session cannot be claimed.
+#[derive(Debug, PartialEq, Eq)]
+pub(crate) enum Busy {
+    /// A spawn for this session is already in flight.
+    InFlight,
+    /// The launcher is stopping: no new holder may start.
+    Stopping,
+}
+
+/// How often [`Pending::wait_idle`] looks again.
+const IDLE_POLL: Duration = Duration::from_millis(20);
 
 impl Pending {
-    /// Claims `session`, or `None` when a spawn for it is already in flight. The claim is
-    /// released when the returned value is dropped, on every exit path.
-    pub(crate) fn claim(&self, session: &str) -> Option<Claim> {
-        let mut sessions = self.0.lock().unwrap_or_else(PoisonError::into_inner);
+    /// Claims `session`. The claim is released when the returned value is dropped, on every exit
+    /// path.
+    pub(crate) fn claim(&self, session: &str) -> Result<Claim, Busy> {
+        let mut state = self.lock();
 
-        if !sessions.insert(session.to_owned()) {
-            return None;
+        if state.stopping {
+            return Err(Busy::Stopping);
         }
 
-        Some(Claim {
+        if !state.sessions.insert(session.to_owned()) {
+            return Err(Busy::InFlight);
+        }
+
+        Ok(Claim {
             pending: self.clone(),
             session: session.to_owned(),
         })
+    }
+
+    /// Refuses every later claim; claims already taken run to their end.
+    pub fn stop(&self) {
+        self.lock().stopping = true;
+    }
+
+    /// Waits until no claim is left, for at most `limit`; `false` when some still were.
+    pub async fn wait_idle(&self, limit: Duration) -> bool {
+        let deadline = Instant::now() + limit;
+
+        loop {
+            if self.lock().sessions.is_empty() {
+                return true;
+            }
+
+            if Instant::now() >= deadline {
+                return false;
+            }
+
+            tokio::time::sleep(IDLE_POLL).await;
+        }
+    }
+
+    fn lock(&self) -> std::sync::MutexGuard<'_, PendingState> {
+        self.0.lock().unwrap_or_else(PoisonError::into_inner)
     }
 }
 
@@ -63,10 +113,57 @@ pub(crate) struct Claim {
 
 impl Drop for Claim {
     fn drop(&mut self) {
-        self.pending
-            .0
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .remove(&self.session);
+        self.pending.lock().sessions.remove(&self.session);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_claim_after_stop_is_refused() {
+        let pending = Pending::default();
+
+        assert!(pending.claim("s_1").is_ok());
+
+        pending.stop();
+
+        assert!(matches!(pending.claim("s_2"), Err(Busy::Stopping)));
+    }
+
+    #[test]
+    fn a_claim_in_flight_refuses_a_second_one_until_dropped() {
+        let pending = Pending::default();
+        let claim = pending.claim("s_1");
+
+        assert!(matches!(pending.claim("s_1"), Err(Busy::InFlight)));
+        drop(claim);
+        assert!(pending.claim("s_1").is_ok());
+    }
+
+    #[tokio::test]
+    async fn the_idle_wait_ends_when_the_last_claim_drops() {
+        let pending = Pending::default();
+        let claim = pending.claim("s_1");
+        let started = Instant::now();
+
+        std::thread::spawn(move || {
+            std::thread::sleep(Duration::from_millis(100));
+            drop(claim);
+        });
+
+        assert!(pending.wait_idle(Duration::from_secs(5)).await);
+        assert!(started.elapsed() < Duration::from_secs(2));
+    }
+
+    #[tokio::test]
+    async fn the_idle_wait_is_bounded() {
+        let pending = Pending::default();
+        let _claim = pending.claim("s_1");
+        let started = Instant::now();
+
+        assert!(!pending.wait_idle(Duration::from_millis(200)).await);
+        assert!(started.elapsed() < Duration::from_secs(2));
     }
 }

@@ -8,10 +8,10 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
-use dune_launcher::Holders;
 use dune_launcher::supervise::{
     Backoff, ServeSpec, StopSignal, check_serve_args, run, serve_argv, serve_home,
 };
+use dune_launcher::{Holders, Pending};
 
 fn spec(home: &str) -> ServeSpec {
     ServeSpec {
@@ -129,9 +129,15 @@ async fn the_stop_is_announced_before_serve_has_stopped() {
     let announced = Arc::new(AtomicBool::new(false));
     let flag = Arc::clone(&announced);
     let task = tokio::spawn(async move {
-        run(&spec, &Holders::default(), &mut stop, move || {
-            flag.store(true, Ordering::SeqCst);
-        })
+        run(
+            &spec,
+            &Holders::default(),
+            &Pending::default(),
+            &mut stop,
+            move || {
+                flag.store(true, Ordering::SeqCst);
+            },
+        )
         .await;
     });
 
