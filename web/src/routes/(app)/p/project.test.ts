@@ -63,3 +63,12 @@ test('a channel route is a pushed level showing the thread', async () => {
   expect(data.pushed).toBe(true);
   expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent('agents › WA login flow');
 });
+
+test('the inbox is a pushed level across projects', async () => {
+  const { load } = await import('./[project]/inbox/+page.ts');
+  const { default: Page } = await import('./[project]/inbox/+page.svelte');
+  render(Page);
+
+  expect(load({ params: { project: 'club-device' } }).pushed).toBe(true);
+  expect(screen.getByText('3 pending · across all projects')).toBeInTheDocument();
+});

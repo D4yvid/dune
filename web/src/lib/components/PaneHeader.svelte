@@ -1,0 +1,54 @@
+<script lang="ts">
+import type { Snippet } from 'svelte';
+import type { IconName } from '../icons/paths.ts';
+import Icon from './Icon.svelte';
+
+let {
+  icon,
+  title,
+  meta,
+  trailing,
+}: { icon: IconName; title: string; meta?: string; trailing?: Snippet } = $props();
+</script>
+
+<!-- The v9 pane header: icon, title, a dim meta line, then actions on the right. -->
+<div class="head">
+  <Icon name={icon} />
+  <h1 class="title">{title}</h1>
+  {#if meta}<span class="meta">{meta}</span>{/if}
+  {#if trailing}<span class="trailing">{@render trailing()}</span>{/if}
+</div>
+
+<style>
+  .head {
+    display: flex;
+    flex: none;
+    align-items: center;
+    gap: var(--space-4);
+    height: var(--head-h);
+    padding: 0 var(--space-7);
+    border-bottom: 1px solid var(--bg3);
+    background: var(--bg-dim);
+    color: var(--grey);
+  }
+
+  .title {
+    overflow: hidden;
+    color: var(--fg-bright);
+    font-size: inherit;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .meta {
+    overflow: hidden;
+    font-size: var(--text-small);
+    white-space: nowrap;
+  }
+
+  .trailing {
+    display: flex;
+    align-items: center;
+    margin-left: auto;
+  }
+</style>

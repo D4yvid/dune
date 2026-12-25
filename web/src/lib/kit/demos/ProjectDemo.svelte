@@ -9,6 +9,7 @@ import MachineRow from '../../components/MachineRow.svelte';
 import MemberRow from '../../components/MemberRow.svelte';
 import MentionComposer from '../../components/MentionComposer.svelte';
 import MessageParts from '../../components/MessageParts.svelte';
+import PaneHeader from '../../components/PaneHeader.svelte';
 import SeenLine from '../../components/SeenLine.svelte';
 import TeamGroup from '../../components/TeamGroup.svelte';
 import KitSection from '../KitSection.svelte';
@@ -80,6 +81,10 @@ const busy = seedMachines.filter((m) => m.used_by.length > 0);
       <Avatar name={tony.name} src={tony.picture} size={32} status={tony.status} />
     </AgentHoverCard>
   {/if}
+</KitSection>
+
+<KitSection title="PaneHeader">
+  <PaneHeader icon="hash" title="agents › WA login flow" meta="thread · 9 members · live" />
 </KitSection>
 
 <KitSection title="MentionComposer">

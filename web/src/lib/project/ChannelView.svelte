@@ -9,6 +9,7 @@ import ChatMessage from '../components/ChatMessage.svelte';
 import Icon from '../components/Icon.svelte';
 import MentionComposer from '../components/MentionComposer.svelte';
 import MessageParts from '../components/MessageParts.svelte';
+import PaneHeader from '../components/PaneHeader.svelte';
 import SeenLine from '../components/SeenLine.svelte';
 import NotFound from '../shell/NotFound.svelte';
 import { viewport } from '../shell/viewport.svelte.ts';
@@ -69,14 +70,17 @@ $effect(() => {
 {/snippet}
 
 {#if data.thread}
-  <header class="head">
-    <Icon name="hash" />
-    <h1 class="title">{title}</h1>
-    <span class="meta">{data.thread.parent ? 'thread' : 'channel'} · {data.thread.participants.length} members · live</span>
-    {#if viewport.narrow}
-      <a class="people" href="/p/{projectId}/people" aria-label="Team and machines"><Icon name="users" /></a>
-    {/if}
-  </header>
+  <PaneHeader
+    icon="hash"
+    {title}
+    meta="{data.thread.parent ? 'thread' : 'channel'} · {data.thread.participants.length} members · live"
+  >
+    {#snippet trailing()}
+      {#if viewport.narrow}
+        <a class="people" href="/p/{projectId}/people" aria-label="Team and machines"><Icon name="users" /></a>
+      {/if}
+    {/snippet}
+  </PaneHeader>
   <div class="feed" bind:this={feed}>
     {#each data.feed as { message, agent } (message.id)}
       <ChatMessage
@@ -118,38 +122,11 @@ $effect(() => {
 {/if}
 
 <style>
-  .head {
-    display: flex;
-    flex: none;
-    align-items: center;
-    gap: var(--space-4);
-    height: var(--head-h);
-    padding: 0 var(--space-7);
-    border-bottom: 1px solid var(--bg3);
-    background: var(--bg-dim);
-    color: var(--grey);
-  }
-
-  .title {
-    overflow: hidden;
-    color: var(--fg-bright);
-    font-size: inherit;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-  }
-
-  .meta {
-    overflow: hidden;
-    font-size: var(--text-small);
-    white-space: nowrap;
-  }
-
   .people {
     display: grid;
     place-items: center;
     width: 44px;
     height: 44px;
-    margin-left: auto;
     color: var(--grey);
   }
 

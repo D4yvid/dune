@@ -32,3 +32,4 @@ export { default as MessageParts } from './MessageParts.svelte';
 export { default as SeenLine } from './SeenLine.svelte';
 export { default as TeamGroup } from './TeamGroup.svelte';
 export { default as MentionComposer } from './MentionComposer.svelte';
+export { default as PaneHeader } from './PaneHeader.svelte';
