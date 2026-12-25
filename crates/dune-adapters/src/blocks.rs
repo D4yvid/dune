@@ -58,6 +58,7 @@ fn escaped_byte(bytes: &[u8], index: usize) -> Option<u8> {
             .get(index + offset)
             .and_then(|byte| char::from(*byte).to_digit(16))
     };
+
     let value = digit(1)? * 16 + digit(2)?;
 
     u8::try_from(value).ok()

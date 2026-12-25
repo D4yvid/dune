@@ -46,19 +46,30 @@ fn crash_exits_with_status_3_and_boom_on_stderr() {
     }
 
     let output = child.wait_with_output().unwrap();
+
     assert_eq!(output.status.code(), Some(3));
     assert!(String::from_utf8_lossy(&output.stderr).contains("boom"));
 }
 
 #[test]
 fn the_log_goes_to_stderr_so_stdout_stays_pure_acp() {
-    let mut child = spawn_fake();
+    let mut child = Command::new(dune())
+        .args(["acp", "fake"])
+        .env("RUST_LOG", "info")
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .unwrap();
     let mut stdin = child.stdin.take().unwrap();
 
     writeln!(stdin, r#"{{"jsonrpc":"2.0","id":1,"method":"initialize"}}"#).unwrap();
+
     drop(stdin);
 
     let output = child.wait_with_output().unwrap();
+
+    assert!(String::from_utf8_lossy(&output.stderr).contains("adapter starting"));
 
     for line in String::from_utf8(output.stdout).unwrap().lines() {
         let message: Value = serde_json::from_str(line).unwrap();
@@ -77,6 +88,7 @@ fn claude_and_codex_are_not_implemented_yet() {
             .unwrap();
 
         assert!(!output.status.success());
+
         assert!(String::from_utf8_lossy(&output.stderr).contains("not implemented yet"));
     }
 }
@@ -89,15 +101,18 @@ fn start_holder(dir: &Path) -> std::thread::JoinHandle<()> {
         program: dune().to_owned(),
         args: vec!["acp".to_owned(), "fake".to_owned()],
     };
+
     let config = HoldConfig {
         journal_cap: 1 << 20,
         idle_ttl: Duration::from_secs(60),
         grace: Duration::from_secs(5),
         client_uid: None,
     };
+
     let handle = std::thread::spawn(move || {
         let _ = dune_acp::hold::run_with(args, &config);
     });
+
     let sock = dir.join("hold.sock");
     let end = Instant::now() + LIMIT;
 
@@ -150,6 +165,7 @@ async fn the_async_client_runs_a_turn_against_the_fake_agent_behind_a_holder() {
         .collect();
 
     assert_eq!(reply["stopReason"], "end_turn");
+
     assert_eq!(
         kinds,
         [

@@ -9,21 +9,25 @@
 //!   `_dune/steer` joins the turn: the agent emits `_dune_steer_taken {messageIndex}` and
 //!   `"steered: <text>"`. `session/cancel` ends it with `stopReason: "cancelled"`;
 //! - `crash`: writes `boom` to stderr and exits with status 3;
-//! - `flood <mib>`: one agent message line of that many MiB;
+//! - `flood <mib>`: one agent message line of that many MiB (capped at 1024 MiB);
 //! - `ask`: `session/request_permission` with the allow/always/reject options, then
 //!   `"answer: <optionId>"` (`"answer: cancelled"` when the client cancels);
 //! - `instructions`: echoes the instructions `session/new` carried in `_meta.dune.instructions`
 //!   (an empty message when there were none).
+//!
+//! A `session/prompt` while a turn runs is refused with `a turn is already running`; queueing
+//! belongs to the daemon.
 //!
 //! The first `session/new` announces the resume token `fake-<n>`. A session opened with
 //! `_meta.dune.resume` set announces that token again and echoes `resumed <token>` on its
 //! first prompt.
 
 use std::collections::VecDeque;
-use std::sync::{Arc, Condvar, Mutex, PoisonError};
-use std::time::{Duration, Instant};
+use std::sync::{Arc, Condvar, Mutex};
 
 use serde_json::{Value, json};
+
+mod sleep;
 
 use crate::fake_script::Script;
 use crate::serve::Started;
@@ -31,6 +35,7 @@ use crate::{AcpOut, Backend, Choice, Done, block_text, locked, permission_option
 
 const MIB: usize = 1 << 20;
 const CRASH_STATUS: i32 = 3;
+const BUSY: &str = "a turn is already running";
 
 pub(crate) struct Fake {
     inner: Arc<Inner>,
@@ -79,6 +84,14 @@ impl Fake {
 impl Backend for Fake {
     fn prompt(&self, blocks: &[Value], _choice: &Choice, done: Done) {
         let inner = &self.inner;
+
+        if !inner.begin_turn() {
+            done(Err(BUSY.to_owned()));
+
+            return;
+        }
+
+        let done = Inner::closing(inner, done);
         let text = blocks
             .iter()
             .filter_map(block_text)
@@ -136,6 +149,7 @@ impl Backend for Fake {
         }
 
         turn.steers.push_back((text, message_index));
+
         self.inner.wake.notify_all();
         reply(Ok(json!({})));
     }
@@ -201,84 +215,37 @@ impl Inner {
         );
     }
 
-    /// Starts the sleeping turn on its own thread, so the frame keeps reading steers and cancels.
-    fn sleep(this: &Arc<Self>, secs: u64, done: Done) {
-        locked(&this.turn).running = true;
-
-        // A failed spawn drops the closure, so `done` waits in a slot both sides can reach.
-        let slot = Arc::new(Mutex::new(Some(done)));
-        let turn = (Arc::clone(this), Arc::clone(&slot));
-        let spawned = std::thread::Builder::new()
-            .name("dune-fake-sleep".to_owned())
-            .spawn(move || {
-                let (inner, slot) = turn;
-                let reason = inner.ticks(secs);
-
-                inner.finish_turn();
-
-                if let Some(done) = locked(&slot).take() {
-                    done(Ok(json!({"stopReason": reason})));
-                }
-            });
-
-        if let Err(error) = spawned {
-            this.finish_turn();
-
-            if let Some(done) = locked(&slot).take() {
-                done(Err(format!("cannot start the turn: {error}")));
-            }
-        }
-    }
-
-    fn ticks(&self, secs: u64) -> &'static str {
-        for tick in 1..=secs {
-            self.chunk(&format!("tick {tick}"));
-
-            if !self.wait_a_second() {
-                return "cancelled";
-            }
-        }
-
-        "end_turn"
-    }
-
-    /// Waits one second, delivering steers as they come; `false` when the turn was cancelled.
-    fn wait_a_second(&self) -> bool {
-        let deadline = Instant::now() + Duration::from_secs(1);
+    /// Marks a turn as running; `false` when one already is.
+    fn begin_turn(&self) -> bool {
         let mut turn = locked(&self.turn);
 
-        loop {
-            if turn.cancelled {
-                return false;
-            }
-
-            while let Some((text, index)) = turn.steers.pop_front() {
-                self.deliver_steer(&text, index);
-            }
-
-            let left = deadline.saturating_duration_since(Instant::now());
-
-            if left.is_zero() {
-                return true;
-            }
-
-            turn = self
-                .wake
-                .wait_timeout(turn, left)
-                .unwrap_or_else(PoisonError::into_inner)
-                .0;
+        if turn.running {
+            return false;
         }
+
+        turn.running = true;
+
+        true
     }
 
-    fn deliver_steer(&self, text: &str, index: Option<u64>) {
-        self.acp.update(
-            &self.session,
-            json!({"sessionUpdate": "_dune_steer_taken", "messageIndex": index}),
-        );
-        self.chunk(&format!("steered: {text}"));
+    /// `done`, preceded by the end of the turn: steers accepted but not yet delivered are
+    /// delivered under the same lock that stops accepting them, so none is lost.
+    fn closing(this: &Arc<Self>, done: Done) -> Done {
+        let inner = Arc::clone(this);
+
+        Box::new(move |result| {
+            inner.finish_turn();
+            done(result);
+        })
     }
 
     fn finish_turn(&self) {
-        *locked(&self.turn) = Turn::default();
+        let mut turn = locked(&self.turn);
+
+        while let Some((text, index)) = turn.steers.pop_front() {
+            self.deliver_steer(&text, index);
+        }
+
+        *turn = Turn::default();
     }
 }

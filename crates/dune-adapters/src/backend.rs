@@ -59,9 +59,40 @@ impl Choice {
 
 #[cfg(test)]
 mod tests {
+    use std::sync::{Arc, Mutex};
+
     use serde_json::json;
 
     use super::*;
+
+    struct Stub;
+
+    impl Backend for Stub {
+        fn prompt(&self, _blocks: &[Value], _choice: &Choice, _done: Done) {}
+
+        fn cancel(&self) {}
+
+        fn models(&self) -> Value {
+            json!({})
+        }
+    }
+
+    #[test]
+    fn the_default_steer_refuses_with_a_fixed_message() {
+        let seen = Arc::new(Mutex::new(None));
+        let sink = Arc::clone(&seen);
+
+        Stub.steer(
+            &[],
+            None,
+            Box::new(move |result| *sink.lock().unwrap() = Some(result)),
+        );
+
+        assert_eq!(
+            seen.lock().unwrap().take(),
+            Some(Err("this agent can't steer a running turn".to_owned()))
+        );
+    }
 
     #[test]
     fn choice_reads_meta_dune_and_ignores_defaults() {

@@ -52,6 +52,13 @@ impl Agent {
         writeln!(input, "{message}").unwrap();
     }
 
+    /// Writes bytes as they are, with no framing.
+    pub fn send_bytes(&mut self, bytes: &[u8]) {
+        let input = self.input.as_mut().unwrap();
+
+        input.write_all(bytes).unwrap();
+    }
+
     /// Sends a request and returns its id.
     pub fn request(&mut self, method: &str, params: Value) -> u64 {
         let id = self.next_id;
@@ -115,6 +122,7 @@ impl Agent {
             "session/new",
             json!({"cwd": "/work", "_meta": {"dune": meta}}),
         );
+
         let (_, reply) = self.until_response(id);
 
         reply["result"]["sessionId"].as_str().unwrap().to_owned()

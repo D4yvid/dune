@@ -2,6 +2,8 @@
 
 mod support;
 
+use std::time::{Duration, Instant};
+
 use serde_json::json;
 use support::{chunks, start};
 
@@ -64,6 +66,7 @@ fn any_text_is_echoed_with_a_completed_read_tool_call() {
         .collect();
 
     assert_eq!(updates[0]["sessionUpdate"], "agent_message_chunk");
+
     assert_eq!(
         updates[0]["content"],
         json!({"type": "text", "text": "echo: hi"})
@@ -95,8 +98,10 @@ fn a_resumed_session_echoes_the_token_on_its_first_prompt_only() {
 fn sleep_ticks_once_per_second() {
     let mut agent = start();
     let session = agent.open(&json!({}));
+    let started = Instant::now();
     let (messages, reply) = agent.turn(&session, "sleep 2");
 
+    assert!(started.elapsed() >= Duration::from_millis(1800));
     assert_eq!(chunks(&messages), ["tick 1", "tick 2"]);
     assert_eq!(reply["result"]["stopReason"], "end_turn");
     agent.finish().unwrap();
@@ -112,6 +117,7 @@ fn a_steer_joins_the_running_sleep() {
         json!({"sessionId": session, "messageIndex": 4,
                "prompt": [{"type": "text", "text": "change course"}]}),
     );
+
     let (steered, reply) = agent.until_response(steer);
     let (messages, end) = agent.until_response(turn);
     let all: Vec<_> = steered.into_iter().chain(messages).collect();
@@ -121,6 +127,7 @@ fn a_steer_joins_the_running_sleep() {
         .unwrap();
 
     assert!(reply.get("error").is_none(), "{reply}");
+
     assert_eq!(taken["params"]["update"]["messageIndex"], 4);
     assert!(chunks(&all).contains(&"steered: change course".to_owned()));
     assert_eq!(end["result"]["stopReason"], "end_turn");
@@ -135,9 +142,13 @@ fn a_steer_without_a_running_turn_is_refused() {
         "_dune/steer",
         json!({"sessionId": session, "prompt": [{"type": "text", "text": "x"}]}),
     );
+
     let (_, reply) = agent.until_response(id);
 
-    assert!(reply["error"]["message"].is_string(), "{reply}");
+    assert_eq!(
+        reply["error"]["message"], "there is no running turn to steer",
+        "{reply}"
+    );
     agent.finish().unwrap();
 }
 
@@ -187,6 +198,7 @@ fn ask_requests_permission_and_echoes_the_answer() {
         .collect();
 
     assert_eq!(request["method"], "session/request_permission");
+
     assert_eq!(options, ["allow", "always", "reject"]);
 
     agent.send(&json!({"jsonrpc": "2.0", "id": request["id"],

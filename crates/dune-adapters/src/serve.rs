@@ -10,6 +10,7 @@ use serde_json::{Value, json};
 use crate::fake::Fake;
 use crate::{AcpOut, AdapterError, AdapterKind, Backend, Choice, Done};
 
+const INVALID_REQUEST: i64 = -32600;
 const METHOD_NOT_FOUND: i64 = -32601;
 
 /// A backend that just started, and the resume token to announce once the client knows its id.
@@ -48,31 +49,51 @@ struct Server {
 }
 
 impl Server {
-    fn run(&mut self, input: impl BufRead) -> Result<(), AdapterError> {
-        for line in input.lines() {
-            let line = line?;
+    fn run(&mut self, mut input: impl BufRead) -> Result<(), AdapterError> {
+        let mut raw = Vec::new();
+
+        loop {
+            raw.clear();
+
+            if input.read_until(b'\n', &mut raw)? == 0 {
+                return Ok(());
+            }
+
+            // Invalid UTF-8 becomes replacement characters: it fails to parse, and is skipped.
+            let line = String::from_utf8_lossy(&raw);
 
             match serde_json::from_str::<Value>(line.trim()) {
                 Ok(message) => self.handle(&message),
                 Err(_) => tracing::debug!("non-JSON line from the client"),
             }
         }
-
-        Ok(())
     }
 
     fn handle(&mut self, message: &Value) {
-        let method = message["method"].as_str().unwrap_or_default();
-        let params = &message["params"];
-
-        let Some(id) = message.get("id").filter(|id| !id.is_null()) else {
-            self.notification(method, params);
+        if !message.is_object() {
+            tracing::debug!("a message that is not a JSON object was skipped");
 
             return;
-        };
+        }
 
+        let params = &message["params"];
+        let id = message
+            .get("id")
+            .filter(|id| id.is_string() || id.is_number());
+
+        match (message["method"].as_str(), id) {
+            (Some(method), Some(id)) => self.request(method, id, params),
+            (Some(method), None) => self.notification(method, params),
+            (None, Some(id)) if is_response(message) => {
+                self.acp.resolve(id, message.get("result").cloned());
+            }
+            (None, Some(id)) => self.acp.reply_error(id, INVALID_REQUEST, "invalid request"),
+            (None, None) => tracing::debug!("a message without a method or an id was skipped"),
+        }
+    }
+
+    fn request(&mut self, method: &str, id: &Value, params: &Value) {
         match method {
-            "" => self.acp.resolve(id, message.get("result").cloned()),
             "initialize" => self.initialize(id),
             "session/new" => self.new_session(id, params),
             "session/prompt" => self.prompt(id, params),
@@ -193,6 +214,11 @@ impl Server {
         self.acp
             .reply(id, Err(format!("unknown session {session}")));
     }
+}
+
+/// A reply to one of our requests carries a `result` or an `error`.
+fn is_response(message: &Value) -> bool {
+    message.get("result").is_some() || message.get("error").is_some()
 }
 
 fn blocks(params: &Value) -> Vec<Value> {
