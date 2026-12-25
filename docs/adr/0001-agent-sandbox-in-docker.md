@@ -63,22 +63,23 @@ Custom seccomp ablation (each syscall removed in turn from the allow rule):
 
 ### Why B was rejected
 
-The owner first chose B. Review then found that B does not isolate sessions.
-All agents share one uid, and with B every sandbox sees the container's
-`/proc`, including other sessions' agent processes and their command lines.
-Their `/proc/<pid>/root`, `cwd`, `environ` and `fd` entries are guarded by
-`PTRACE_MODE_READ`. Yama restricts only `PTRACE_MODE_ATTACH`, so
-`ptrace_scope` does not guard these entries.
+The owner first chose B. All agents share one uid, and with B every sandbox
+sees the container's `/proc`, including other sessions' agent processes and
+their command lines. Their `/proc/<pid>/root`, `cwd`, `environ` and `fd`
+entries are guarded by `PTRACE_MODE_READ`. Yama restricts only
+`PTRACE_MODE_ATTACH`, so `ptrace_scope` does not guard these entries.
 
-On the test host these reads were still refused: `Permission denied` for
-`environ`, `root/work` and `mem` of an agent-uid process outside the sandbox.
-The reason is that the kernel's capability check for ptrace access requires
-the caller and the target to be in the same user namespace, and each bwrap
-sandbox has its own. That is one subtle kernel rule standing between
-sessions, while the process list and command lines stay exposed.
+What does guard them is the kernel's capability check for ptrace access: it
+requires the caller and the target to be in the same user namespace, and
+each bwrap sandbox has its own. On the test host these reads were refused:
+`Permission denied` for `environ`, `root/work` and `mem` of an agent-uid
+process outside the sandbox. Under B, then, the isolation between sessions
+rests on that one kernel rule alone, and every process and its command line
+stay visible.
 
 A separate PID namespace with a fresh procfs makes other processes not exist
-at all. Inside Docker that needs option A.
+at all. Inside Docker that needs option A, which is chosen as defence in
+depth.
 
 ## Decision
 
