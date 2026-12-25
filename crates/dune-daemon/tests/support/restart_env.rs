@@ -273,3 +273,11 @@ pub async fn dropped_then_reopened(env: &mut Env) -> String {
 
     id
 }
+
+/// Attaches a second client to the holder at `socket`, which takes the holder's only client
+/// slot: the daemon's connection drops. The daemon may take the slot back before the intruder
+/// reads its hello, so the intruder's own attach may fail; the daemon's connection dropped
+/// either way.
+pub async fn intrude(socket: &Path) -> Option<impl Send> {
+    dune_acp::client::AcpClient::attach(socket, 0).await.ok()
+}

@@ -7,9 +7,7 @@ use std::collections::BTreeMap;
 use std::sync::Arc;
 use std::time::Duration;
 
-use dune_acp::client::AcpClient;
-use dune_proto::model::session::SessionState;
-use dune_proto::model::transcript::SessionItem;
+use dune_proto::model::{session::SessionState, transcript::SessionItem};
 use dune_proto::{Command, Reply};
 use support::restart_env::*;
 use support::sessions_doubles::Slow;
@@ -199,7 +197,7 @@ async fn a_lost_holder_connection_is_reattached() {
 
     // A second client takes the holder's only client slot: the daemon's connection drops.
     let socket = holder_socket(env.state.path(), &id);
-    let (intruder, _events, _hello) = AcpClient::attach(&socket, 0).await.unwrap();
+    let intruder = intrude(&socket).await;
 
     tokio::time::sleep(Duration::from_millis(200)).await;
     drop(intruder);
