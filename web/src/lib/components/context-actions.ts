@@ -46,6 +46,11 @@ export function copyText(text: string): void {
     return;
   }
 
+  copyThroughField(text);
+}
+
+/** A copy command on a hidden field holding `text`, which fires the page's copy event. */
+function copyThroughField(text: string): void {
   const field = document.createElement('textarea');
 
   field.value = text;
@@ -55,4 +60,21 @@ export function copyText(text: string): void {
   field.select();
   document.execCommand('copy');
   field.remove();
+}
+
+/**
+ * Puts a rich copy on the clipboard: `text` (with mention tokens, so a composer turns them back into
+ * chips) and `html` (for apps that paste formatting). Goes through a copy event, which works on
+ * plain http too.
+ */
+export function copyRich(text: string, html: string): void {
+  const oncopy = (event: ClipboardEvent) => {
+    event.preventDefault();
+    event.clipboardData?.setData('text/plain', text);
+    event.clipboardData?.setData('text/html', html);
+  };
+
+  document.addEventListener('copy', oncopy, { capture: true, once: true });
+  copyThroughField(text);
+  document.removeEventListener('copy', oncopy, { capture: true });
 }

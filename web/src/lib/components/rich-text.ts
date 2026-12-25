@@ -6,16 +6,43 @@ import { findQuery } from './mentions.ts';
 const FILLER = '​';
 
 /** The field's text: chips as their tokens, breaks as newlines. */
+/** Elements that sit in a line of text; any other element starts a line of its own. */
+const INLINE = new Set([
+  'SPAN',
+  'A',
+  'B',
+  'I',
+  'EM',
+  'STRONG',
+  'CODE',
+  'MARK',
+  'S',
+  'U',
+  'SMALL',
+  'SUB',
+  'SUP',
+  'TIME',
+]);
+
+/** One node as text: a chip as its token, a break as a newline, a block on a line of its own. */
+function nodeText(node: Node, before: string): string {
+  if (node instanceof Text) return node.data;
+
+  if (!(node instanceof HTMLElement)) return '';
+
+  if (node.dataset.token) return node.dataset.token;
+
+  if (node instanceof HTMLBRElement) return '\n';
+
+  if (INLINE.has(node.tagName)) return serialize(node);
+
+  return (before && !before.endsWith('\n') ? '\n' : '') + serialize(node);
+}
+
 export function serialize(root: Node): string {
   let out = '';
 
-  for (const node of root.childNodes) {
-    if (node instanceof Text) out += node.data;
-    else if (node instanceof HTMLElement && node.dataset.token) out += node.dataset.token;
-    else if (node instanceof HTMLBRElement) out += '\n';
-    else if (node instanceof HTMLElement)
-      out += (out && !out.endsWith('\n') ? '\n' : '') + serialize(node);
-  }
+  for (const node of root.childNodes) out += nodeText(node, out);
 
   return out.replaceAll(FILLER, '');
 }

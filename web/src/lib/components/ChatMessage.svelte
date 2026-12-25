@@ -2,7 +2,8 @@
 import type { Snippet } from 'svelte';
 import type { AgentStatus } from '../proto/AgentStatus.ts';
 import Avatar from './Avatar.svelte';
-import { contextActions, copyText } from './context-actions.ts';
+import { contextActions, copyRich } from './context-actions.ts';
+import { serialize } from './rich-text.ts';
 import type { Hue } from './hue.ts';
 
 let {
@@ -37,7 +38,7 @@ let text = $state<HTMLElement | null>(null);
 <article
   class={['message', { continued }]}
   aria-label="{name}, {time}"
-  {@attach contextActions(() => [{ label: 'Copy message', icon: 'copy', run: () => copyText(text?.innerText ?? '') }])}
+  {@attach contextActions(() => [{ label: 'Copy message', icon: 'copy', run: () => text && copyRich(serialize(text).trim(), text.innerHTML) }])}
 >
   {#snippet picture()}
     <Avatar {name} src={avatar} size={32} {status} />
