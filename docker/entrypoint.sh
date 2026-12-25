@@ -56,19 +56,43 @@ chown dune:dune "$data_dir"
 chmod 700 "$data_dir"
 chown "$agent_uid:$agent_gid" /home/dune-agent
 
-# A compose file secret keeps the host file's owner and mode (often 600 and
-# the host user), so `dune` could not read it. While still root, copy it to
-# an in-memory file only `dune` can read and point dune at the copy.
+# A compose file secret keeps the host file's owner and mode, so `dune` may
+# not be able to read it, while `dune-agent` (the host user's ids) may.
+# Refuse a file the agent user could read; otherwise, while still root, copy
+# it into a fresh in-memory directory only `dune` can enter and point dune at
+# the copy. The copy lives as long as the container.
 if [ -n "${DUNE_SERVER_PASSWORD_FILE:-}" ]; then
-  secret_dir=/dev/shm/dune
+  source_file="$DUNE_SERVER_PASSWORD_FILE"
 
-  if ! [ -f "$DUNE_SERVER_PASSWORD_FILE" ] || ! cat "$DUNE_SERVER_PASSWORD_FILE" >/dev/null 2>&1; then
-    echo "cannot read DUNE_SERVER_PASSWORD_FILE $DUNE_SERVER_PASSWORD_FILE (even as root)" >&2
+  if [ ! -f "$source_file" ]; then
+    echo "DUNE_SERVER_PASSWORD_FILE $source_file is missing or not a regular file" >&2
     exit 1
   fi
 
-  install -d -m 700 -o dune -g dune "$secret_dir"
-  install -m 600 -o dune -g dune "$DUNE_SERVER_PASSWORD_FILE" "$secret_dir/password"
+  read -r file_uid file_gid file_mode < <(stat -L -c '%u %g %a' "$source_file")
+  mode=$((8#$file_mode))
+
+  if [ "$file_uid" -eq "$agent_uid" ] \
+    || { [ "$file_gid" -eq "$agent_gid" ] && [ $((mode & 8#040)) -ne 0 ]; } \
+    || [ $((mode & 8#004)) -ne 0 ]; then
+    echo "DUNE_SERVER_PASSWORD_FILE $source_file is readable by the agent user" \
+      "(uid $agent_uid, gid $agent_gid): agents could read the owner password." \
+      "On the host, run: sudo chown root: <file> && sudo chmod 600 <file>" \
+      "(or remove the secret after the first start; the hash stays in the database)" >&2
+    exit 1
+  fi
+
+  # A new directory with a random name (mode 700): nothing can be planted in
+  # the path beforehand.
+  secret_dir="$(mktemp -d /dev/shm/dune-secret.XXXXXX)"
+
+  if ! install -m 600 -o dune -g dune "$source_file" "$secret_dir/password" 2>/dev/null; then
+    rm -rf "$secret_dir"
+    echo "cannot read DUNE_SERVER_PASSWORD_FILE $source_file (even as root)" >&2
+    exit 1
+  fi
+
+  chown dune:dune "$secret_dir"
   export DUNE_SERVER_PASSWORD_FILE="$secret_dir/password"
 fi
 

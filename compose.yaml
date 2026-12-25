@@ -21,8 +21,12 @@ services:
       # Owner password. Recommended: a Docker secret via the _FILE variable;
       # a plain value shows up in `docker inspect`. Alternative:
       # `docker compose exec -u dune dune dune owner set-password --stdin`.
-      # The secret file may be mode 600 and owned by you: the entrypoint copies
-      # it to an in-memory file only the dune user can read.
+      # Agents run as DUNE_UID and could read a secret file you own; make it
+      # root's: `sudo chown root: dune-password.txt && sudo chmod 600
+      # dune-password.txt` (the container refuses one agents could read), or
+      # remove the secret after the first start (the hash stays in the
+      # database). The entrypoint copies it to an in-memory file only the
+      # dune user can read.
       # DUNE_SERVER_PASSWORD_FILE: /run/secrets/dune_password
       # DUNE_SERVER_PASSWORD: change-me
       # Other settings (flags win over these):

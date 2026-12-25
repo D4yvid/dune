@@ -23,7 +23,8 @@ docker compose up -d --build
 
 Once the image is published you can use `docker compose pull && docker compose
 up -d` instead of building. The service listens on port 7420, published on the
-host's loopback address only (`127.0.0.1:7420`).
+host's loopback address only (`127.0.0.1:7420`; set `DUNE_PORT` for another
+host port and `DUNE_BIND` for another address).
 
 Check it: `curl http://localhost:7420/v1/health` answers
 `{"status":"ok","version":"..."}`.
@@ -37,12 +38,30 @@ Set the password in one of these ways:
 - Recommended: a Docker secret. Put the password in a file, define the secret
   in `compose.yaml` (the commented `secrets:` blocks) and set
   `DUNE_SERVER_PASSWORD_FILE: /run/secrets/dune_password`. The file wins over
-  the plain variable and a trailing newline is trimmed. Keep the file private
-  to you (`chmod 600 dune-password.txt`): compose mounts it with its host
-  owner and mode, so the entrypoint, still running as root, copies it to
-  `/dev/shm/dune/password` (in memory, owned by `dune`, mode 600) and points
-  dune at the copy. If even root cannot read it, the container stops with an
-  error naming the file.
+  the plain variable and a trailing newline is trimmed.
+
+  Agents run as your host user (`DUNE_UID`/`DUNE_GID`), and compose mounts
+  the secret with the host file's owner and mode, so a file you own would be
+  readable by every agent. Make it root's and private:
+
+  ```sh
+  sudo chown root: dune-password.txt && sudo chmod 600 dune-password.txt
+  ```
+
+  The container refuses to start, naming the file and this fix, when the
+  agent user could read it: owned by `DUNE_UID`, group-readable with
+  `DUNE_GID`, or readable by everyone. Alternatively, remove the secret after
+  the first start: the owner password hash stays in the database.
+
+  At start the entrypoint, still root, copies the file to a fresh directory
+  `/dev/shm/dune-secret.XXXXXX` (mode 700) as a file owned by `dune` with
+  mode 600, and points dune at the copy. `/dev/shm` is in memory, so the copy
+  is never written to disk; it stays for the life of the container (the
+  daemon reads it only at start) and disappears with it. Do not share the
+  container's IPC namespace (`ipc: host` or `ipc: shareable`): `/dev/shm`
+  would then be visible outside the container. A missing file, or one that is
+  not a regular file, stops the container with an error naming it, as does
+  one that even root cannot read.
 - `DUNE_SERVER_PASSWORD`: simple, but the value is visible in `docker inspect`.
 - Interactive, one time, kept in the data volume:
 
@@ -185,7 +204,7 @@ entry and empty entries. The numeric limits must be at least 1.
 
 | Variable | Meaning | Default |
 | --- | --- | --- |
-| `DUNE_LISTEN` | Listen address (the healthcheck follows its port; also change the published port in `compose.yaml`) | `0.0.0.0:7420` in the image |
+| `DUNE_LISTEN` | Listen address inside the container (the healthcheck follows its port). Keep port 7420 with compose, which publishes container port 7420; use `DUNE_PORT` to change the host port | `0.0.0.0:7420` in the image |
 | `DUNE_IMAGE` | Compose only: image name to build or pull | `ghcr.io/d4yvid/dune:latest` |
 | `DUNE_DATA_DIR` | Data directory | `/var/lib/dune` |
 | `DUNE_FIXTURES` | Serve fake data for frontend development | `false` |

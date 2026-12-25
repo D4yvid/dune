@@ -15,6 +15,10 @@ export DUNE_SUBNET=172.30.142.0/24 DUNE_GATEWAY=172.30.142.1
 export DUNE_BIND=127.0.0.1
 # Its own host port, so it can run next to a real deployment on 7420.
 export DUNE_PORT=17420
+# The agent ids, fixed here so a local .env cannot disagree with the checks.
+export DUNE_UID=1000 DUNE_GID=1000
+# A uid/gid that is neither dune nor dune-agent, for the secret file.
+foreign_ids=2000:2000
 
 compose() { docker compose -p dune-smoke "$@"; }
 
@@ -140,13 +144,12 @@ for ids in DUNE_UID=0 DUNE_UID=900 DUNE_GID=900; do
   echo "$ids refused"
 done
 
-echo "==> a 0600 secret file owned by the host user sets the owner password"
-# Compose mounts a file secret with the host file's owner and mode; dune
-# (uid 900) could not read it without the entrypoint's copy.
-agent_ids="${DUNE_UID:-1000}:${DUNE_GID:-1000}"
-on_host "mkdir -p /host/$secret_name && printf '%s\n' 'smoke-secret-pw' > /host/$secret_name/password \
-  && chown $agent_ids /host/$secret_name/password && chmod 600 /host/$secret_name/password"
-cat > "$override" <<YAML
+# Writes a 0600 secret file owned by $2 at /tmp/$secret_name/$1 on the
+# Docker host, and the compose override that mounts it as the password.
+secret_file() {
+  on_host "mkdir -p /host/$secret_name && printf '%s\n' 'smoke-secret-pw' > /host/$secret_name/$1 \
+    && chown $2 /host/$secret_name/$1 && chmod 600 /host/$secret_name/$1"
+  cat > "$override" <<YAML
 services:
   dune:
     environment:
@@ -155,8 +158,36 @@ services:
       - dune_password
 secrets:
   dune_password:
-    file: /tmp/$secret_name/password
+    file: /tmp/$secret_name/$1
 YAML
+}
+
+# Runs a one-off container with the override and expects it to refuse to
+# start with a message matching $1.
+expect_refusal() {
+  local output
+
+  if output=$(timeout 120 docker compose -p dune-smoke -f compose.yaml -f "$override" \
+    run --rm -T "${@:2}" dune 2>&1); then
+    echo "smoke failed: the container started ($1)" >&2
+    exit 1
+  fi
+  grep -q "$1" <<< "$output" \
+    || { echo "smoke failed: expected '$1', got: $output" >&2; exit 1; }
+  echo "refused: $(grep -m1 "$1" <<< "$output")"
+}
+
+echo "==> a secret file the agent user could read is refused"
+secret_file agent-owned "$DUNE_UID:$DUNE_GID"
+expect_refusal 'readable by the agent user'
+
+echo "==> a missing secret file is refused"
+expect_refusal 'is missing or not a regular file' -e DUNE_SERVER_PASSWORD_FILE=/run/secrets/missing
+
+echo "==> a 0600 secret file owned by another user sets the owner password"
+# Compose mounts a file secret with the host file's owner and mode; dune
+# (uid 900) can read it only through the entrypoint's copy.
+secret_file password "$foreign_ids"
 compose down >/dev/null
 compose -f compose.yaml -f "$override" up -d
 healthy=false
@@ -178,8 +209,18 @@ status=$(in_dune dune curl -sS -o /dev/null -w '%{http_code}' \
   http://127.0.0.1:7420/v1/auth/login)
 echo "login with the secret password: $status"
 [ "$status" = 200 ] || { compose logs dune >&2; echo "smoke failed: secret login $status" >&2; exit 1; }
-copy=$(in_dune dune stat -c '%U %a' /dev/shm/dune/password)
-echo "secret copy on tmpfs: $copy"
-[ "$copy" = "dune 600" ] || { echo "smoke failed: secret copy is $copy" >&2; exit 1; }
+
+echo "==> the copy is on tmpfs, private to dune"
+copy_dir=$(in_dune dune sh -c 'ls -d /dev/shm/dune-secret.*')
+dir_mode=$(in_dune dune stat -c '%U %a' "$copy_dir")
+file_mode=$(in_dune dune stat -c '%U %a' "$copy_dir/password")
+echo "copy dir $copy_dir: $dir_mode; file: $file_mode"
+[ "$dir_mode" = "dune 700" ] || { echo "smoke failed: copy dir is $dir_mode" >&2; exit 1; }
+[ "$file_mode" = "dune 600" ] || { echo "smoke failed: copy is $file_mode" >&2; exit 1; }
+if in_dune -u dune-agent dune cat "$copy_dir/password" >/dev/null 2>&1; then
+  echo "smoke failed: dune-agent can read the secret copy" >&2
+  exit 1
+fi
+echo "dune-agent cannot read the copy"
 
 echo "smoke ok"
