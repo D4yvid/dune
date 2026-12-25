@@ -9,13 +9,12 @@ use std::sync::Arc;
 use std::sync::atomic::Ordering;
 use std::time::Duration;
 
-use dune_acp::client::AcpClient;
 use dune_daemon::agents::{SessionTimings, Spawner};
 use dune_proto::Reply;
 use dune_proto::model::session::SessionState;
 use dune_proto::model::transcript::SessionItem;
 use support::restart_env::*;
-use support::sessions_doubles::{Slow, Stub, shell_profile};
+use support::sessions_doubles::{Slow, Stub, deaf_holder, shell_profile};
 use support::sessions_env::*;
 
 #[tokio::test]
@@ -62,7 +61,7 @@ async fn a_late_answer_to_a_force_ended_turn_does_not_end_the_next_one() {
     // A second client takes the holder's only slot: the daemon re-attaches, and the first
     // prompt's request is no longer pending on its connection.
     let socket = holder_socket(env.state.path(), &id);
-    let (intruder, _events, _hello) = AcpClient::attach(&socket, 0).await.unwrap();
+    let intruder = intrude(&socket).await;
 
     tokio::time::sleep(Duration::from_millis(200)).await;
     drop(intruder);
@@ -197,4 +196,46 @@ async fn prompts_dropped_at_close_bring_no_agent_up_after_a_restart() {
     tokio::time::sleep(Duration::from_millis(500)).await;
 
     assert_eq!(counting.spawned.load(Ordering::SeqCst), spawned);
+}
+
+#[tokio::test]
+async fn a_holder_given_up_on_is_stopped_and_the_next_prompt_respawns() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut stub = Stub::new(dir.path(), false);
+
+    // Every connection drops: the session re-attaches until it gives up.
+    stub.drops = true;
+
+    let stub = Arc::new(stub);
+    let mut env = env_with(vec![fake_profile()], Some(stub.clone())).await;
+    let id = start(&mut env.client, None).await.id;
+
+    settles(&mut env, &id, SessionState::Error, 5).await;
+
+    assert_eq!(*stub.kills.lock().unwrap(), std::slice::from_ref(&id));
+
+    prompt(&mut env.client, &id, "again").await;
+
+    assert_eq!(stub.spawns.load(Ordering::SeqCst), 2);
+}
+
+#[tokio::test]
+async fn a_holder_that_cannot_be_reattached_after_a_restart_is_stopped() {
+    let mut env = env().await;
+    let id = warmed_up(&mut env).await;
+    let socket = holder_socket(env.state.path(), &id);
+    let parked = env.stop().await;
+
+    kill_holder_at(&socket).await;
+    let _ = std::fs::remove_file(&socket);
+    // A holder on the session's socket that never journaled its output.
+    deaf_holder(&socket, Arc::default());
+
+    let dir = tempfile::tempdir().unwrap();
+    let stub = Arc::new(Stub::new(dir.path(), false));
+    let mut env = parked.start_with(stub.clone()).await;
+
+    settles(&mut env, &id, SessionState::Idle, 5).await;
+
+    assert!(eventually(|| stub.kills.lock().unwrap().contains(&id)).await);
 }

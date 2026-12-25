@@ -106,7 +106,12 @@ pub struct Stub {
     pub deaf: bool,
     /// The stand-in answers every prompt with `end_turn`, then drops the connection.
     pub flaky: bool,
+    /// The stand-in drops its first connection once the session is open, and every later one
+    /// right after the hello.
+    pub drops: bool,
     pub kills: Arc<Mutex<Vec<String>>>,
+    /// Holders started.
+    pub spawns: Arc<AtomicUsize>,
     /// Kill frames the deaf holder read.
     pub kill_frames: Arc<AtomicUsize>,
 }
@@ -117,7 +122,9 @@ impl Stub {
             dir: dir.to_owned(),
             deaf,
             flaky: false,
+            drops: false,
             kills: Arc::default(),
+            spawns: Arc::default(),
             kill_frames: Arc::default(),
         }
     }
@@ -131,8 +138,17 @@ impl Spawner for Stub {
     fn spawn_holder(&self, request: HolderRequest) -> SpawnFuture<'_, HolderHandle> {
         let socket = self.dir.join(format!("{}.sock", request.session));
 
-        if self.deaf || self.flaky {
-            stand_in(&socket, Arc::clone(&self.kill_frames), self.flaky);
+        self.spawns.fetch_add(1, Ordering::SeqCst);
+
+        if self.deaf || self.flaky || self.drops {
+            let mode = Mode {
+                flaky: self.flaky,
+                drops: self.drops,
+            };
+
+            // A respawn binds anew.
+            let _ = std::fs::remove_file(&socket);
+            stand_in(&socket, Arc::clone(&self.kill_frames), mode);
         }
 
         let cwd = self.dir.clone();
@@ -166,22 +182,34 @@ impl Spawner for Stub {
 /// A holder stand-in on `socket` that opens any ACP session and never acts on a kill; it counts
 /// the kill frames in `kills`.
 pub fn deaf_holder(socket: &Path, kills: Arc<AtomicUsize>) {
-    stand_in(socket, kills, false);
+    stand_in(socket, kills, Mode::default());
+}
+
+/// How a stand-in misbehaves (see [`Stub`]).
+#[derive(Clone, Copy, Default)]
+struct Mode {
+    flaky: bool,
+    drops: bool,
 }
 
 /// The stand-in holder; a `flaky` one answers each prompt with `end_turn` and then drops the
 /// connection right after that line. Its seq goes on across connections.
-fn stand_in(socket: &Path, kills: Arc<AtomicUsize>, flaky: bool) {
+fn stand_in(socket: &Path, kills: Arc<AtomicUsize>, mode: Mode) {
     let listener = UnixListener::bind(socket).unwrap();
     let seq = Arc::new(AtomicU64::new(0));
 
     tokio::spawn(async move {
+        let mut accepted = 0;
+
         while let Ok((stream, _)) = listener.accept().await {
+            let first = accepted == 0;
+
+            accepted += 1;
             tokio::spawn(serve_stand_in(
                 stream,
                 Arc::clone(&kills),
-                flaky,
-                Arc::clone(&seq),
+                mode,
+                (first, Arc::clone(&seq)),
             ));
         }
     });
@@ -190,19 +218,25 @@ fn stand_in(socket: &Path, kills: Arc<AtomicUsize>, flaky: bool) {
 async fn serve_stand_in(
     stream: tokio::net::UnixStream,
     kills: Arc<AtomicUsize>,
-    flaky: bool,
-    seq: Arc<AtomicU64>,
+    Mode { flaky, drops }: Mode,
+    (first, seq): (bool, Arc<AtomicU64>),
 ) {
     let mut stream = BufReader::new(stream);
     let mut line = String::new();
     let last = seq.load(Ordering::SeqCst);
 
     stream.read_line(&mut line).await.unwrap();
-    stream
-        .get_mut()
-        .write_all(format!("{}\n", hello_frame(1, last)).as_bytes())
-        .await
-        .unwrap();
+
+    let hello = format!("{}\n", hello_frame(1, last));
+
+    // A client that drops at once (a refused attach) is no failure of the stand-in.
+    if stream.get_mut().write_all(hello.as_bytes()).await.is_err() {
+        return;
+    }
+
+    if drops && !first {
+        return;
+    }
 
     loop {
         line.clear();
@@ -230,7 +264,10 @@ async fn serve_stand_in(
         let frame = format!("{}\n", line_frame(next, &answer.to_string()));
         let written = stream.get_mut().write_all(frame.as_bytes()).await;
 
-        if written.is_err() || (flaky && message["method"] == "session/prompt") {
+        let dropped = (flaky && message["method"] == "session/prompt")
+            || (drops && message["method"] == "session/new");
+
+        if written.is_err() || dropped {
             return;
         }
     }

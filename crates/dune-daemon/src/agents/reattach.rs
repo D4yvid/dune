@@ -124,7 +124,8 @@ impl Actor {
     }
 
     /// A lost connection that cannot be re-attached puts the session in `error`; at daemon
-    /// start, a holder that is gone leaves it `idle`, and queued prompts bring a new one up.
+    /// start, a holder that cannot be attached is stopped (it may still run) and leaves the
+    /// session `idle`, and queued prompts bring a new one up.
     async fn not_reattached(&mut self, app: &SharedState, lost: bool, error: &str) {
         tracing::warn!(%error, session = %self.row.id, "cannot re-attach to the holder");
 
@@ -133,6 +134,7 @@ impl Actor {
         }
 
         self.drop_link();
+        self.kill_holder(app).await;
         self.set_state(app, SessionState::Idle, None).await;
 
         if !self.queue.is_empty() {

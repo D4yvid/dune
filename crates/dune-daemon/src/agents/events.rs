@@ -135,7 +135,7 @@ impl Actor {
     /// The connection ended without the holder's exit frame, so the agent may still run: the
     /// session re-attaches from its replay point, keeping its turn, its open permission requests
     /// and its queue. After [`MAX_REATTACHES`] in a row without a line from the agent, the
-    /// session goes to `error` instead, and the next prompt spawns a new holder.
+    /// session gives up on the holder instead (see [`Actor::lost`]).
     async fn on_lost(&mut self, app: &SharedState) -> Flow {
         if self.closing.is_some() {
             self.drop_link();
@@ -160,9 +160,12 @@ impl Actor {
         Flow::Stay
     }
 
-    /// Gives up on the holder: the connection and its turn end, and the session goes to `error`.
+    /// Gives up on the holder: the connection and its turn end, the holder is stopped (its
+    /// agent must not go on working unseen, nor block the next start), and the session goes to
+    /// `error`. The next prompt spawns a new holder.
     pub(super) async fn lost(&mut self, app: &SharedState) {
         self.drop_link();
+        self.kill_holder(app).await;
         self.fail(app, LOST.to_owned(), LOST.to_owned()).await;
     }
 
