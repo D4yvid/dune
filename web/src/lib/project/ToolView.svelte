@@ -7,6 +7,7 @@ import ProjectGate from './ProjectGate.svelte';
 import MachinesTool from './MachinesTool.svelte';
 import SkillsTool from './SkillsTool.svelte';
 import SourceTool from './source/SourceTool.svelte';
+import WorkItemsTool from './work/WorkItemsTool.svelte';
 import SymbolsTool from './SymbolsTool.svelte';
 import StateMachinesTool from './StateMachinesTool.svelte';
 import TerminalTabs from './TerminalTabs.svelte';
@@ -19,7 +20,9 @@ const tool = $derived(toolById(toolId));
 </script>
 
 <ProjectGate {projectId}>
-{#if toolId === 'source'}
+{#if toolId === 'work-items'}
+  <WorkItemsTool {projectId} />
+{:else if toolId === 'source'}
   <SourceTool {projectId} />
 {:else if toolId === 'symbols'}
   <SymbolsTool {projectId} symbols={workspace.symbols(projectId)} />
