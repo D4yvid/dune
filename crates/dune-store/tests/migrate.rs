@@ -49,7 +49,7 @@ fn newer_schema_refuses_to_open_and_leaves_file_untouched() {
         result,
         Err(StoreError::SchemaTooNew {
             found: 99,
-            supported: 1
+            supported: 2
         })
     ));
     assert_eq!(std::fs::read(&path).unwrap(), before);
@@ -206,4 +206,47 @@ fn a_non_utf8_database_path_cannot_be_backed_up_and_is_refused() {
     drop(conn);
 
     assert!(matches!(Store::open(&path), Err(StoreError::NonUtf8Path)));
+}
+
+#[test]
+fn v1_database_migrates_to_agents_and_keeps_rows() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("dune.db");
+    let conn = Connection::open(&path).unwrap();
+
+    conn.execute_batch(include_str!("../migrations/0001_init.sql"))
+        .unwrap();
+    conn.execute("INSERT INTO owner VALUES (1, 'hash', 5)", [])
+        .unwrap();
+    conn.execute(
+        "INSERT INTO devices (id, name, token_hash, created_at) VALUES ('d1', 'laptop', 't', 7)",
+        [],
+    )
+    .unwrap();
+    conn.pragma_update(None, "user_version", 1).unwrap();
+    drop(conn);
+
+    drop(Store::open(&path).unwrap());
+
+    assert_eq!(user_version(&path), SCHEMA_VERSION);
+
+    let conn = Connection::open(&path).unwrap();
+    let owners: i64 = conn
+        .query_row("SELECT count(*) FROM owner", [], |row| row.get(0))
+        .unwrap();
+    let devices: i64 = conn
+        .query_row("SELECT count(*) FROM devices", [], |row| row.get(0))
+        .unwrap();
+    let sessions: i64 = conn
+        .query_row("SELECT count(*) FROM sessions", [], |row| row.get(0))
+        .unwrap();
+
+    assert_eq!((owners, devices, sessions), (1, 1, 0));
+
+    let backup = Connection::open(dir.path().join("dune.db.bak-v1")).unwrap();
+    let backed_up: i64 = backup
+        .query_row("SELECT count(*) FROM devices", [], |row| row.get(0))
+        .unwrap();
+
+    assert_eq!(backed_up, 1);
 }
