@@ -138,18 +138,38 @@ async fn session_round_trips_and_lists_by_project() {
 }
 
 #[tokio::test]
-async fn session_with_unknown_profile_is_refused() {
+async fn duplicate_session_id_is_a_conflict() {
     let (_dir, store) = seeded().await;
-    let mut bad = session("s1", None);
 
-    bad.profile_id = "missing".into();
+    store
+        .write(|tx| sessions::insert_session(tx, &session("s1", None)))
+        .await
+        .unwrap();
 
-    assert!(
-        store
-            .write(move |tx| sessions::insert_session(tx, &bad))
-            .await
-            .is_err()
-    );
+    let again = store
+        .write(|tx| sessions::insert_session(tx, &session("s1", None)))
+        .await;
+
+    assert!(matches!(again, Err(StoreError::Conflict)));
+}
+
+#[tokio::test]
+async fn unknown_profile_or_project_is_a_foreign_key_error_not_a_conflict() {
+    let (_dir, store) = seeded().await;
+    let mut bad_profile = session("s1", None);
+    let bad_project = session("s2", Some("missing"));
+
+    bad_profile.profile_id = "missing".into();
+
+    let by_profile = store
+        .write(move |tx| sessions::insert_session(tx, &bad_profile))
+        .await;
+    let by_project = store
+        .write(move |tx| sessions::insert_session(tx, &bad_project))
+        .await;
+
+    assert!(matches!(by_profile, Err(StoreError::Sqlite(_))));
+    assert!(matches!(by_project, Err(StoreError::Sqlite(_))));
 }
 
 #[tokio::test]

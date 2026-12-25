@@ -17,9 +17,10 @@ type Hash = [u8; 32];
 
 /// SHA-256 of each slice as last written, so unchanged slices are skipped.
 ///
-/// Keep one per session and pass it to every `save_transcript`. If the write
-/// fails or the transaction is rolled back, drop it (start from `default()`):
-/// it may then claim slices that were never stored.
+/// Keep one per session and pass it to every `save_transcript`. That function
+/// returns the hashes it wrote; replace the cache with them only after the
+/// transaction commits, so a rolled-back save never leaves a cache that claims
+/// slices that were not stored.
 #[derive(Debug, Clone, Default)]
 pub struct SliceHashes {
     hashes: Vec<Hash>,
@@ -33,8 +34,8 @@ pub fn save_transcript(
     session_id: &str,
     items: &[Value],
     last_applied_seq: u64,
-    cache: &mut SliceHashes,
-) -> Result<(), StoreError> {
+    cache: &SliceHashes,
+) -> Result<SliceHashes, StoreError> {
     let mut hashes = Vec::new();
 
     for (index, slice) in items.chunks(CHUNK_ITEMS).enumerate() {
@@ -50,9 +51,8 @@ pub fn save_transcript(
 
     delete_past(tx, session_id, hashes.len())?;
     set_seq(tx, session_id, last_applied_seq)?;
-    cache.hashes = hashes;
 
-    Ok(())
+    Ok(SliceHashes { hashes })
 }
 
 fn index_to_db(index: usize) -> Result<i64, StoreError> {
@@ -97,10 +97,22 @@ fn set_seq(tx: &Transaction, session_id: &str, seq: u64) -> Result<(), StoreErro
     Ok(())
 }
 
-/// Loads the transcript items and `last_applied_seq`. A slice that is not a
-/// zstd frame is `StoreError::CorruptChunk`; an unknown session is `NotFound`.
+/// Loads the transcript items and `last_applied_seq` from one snapshot. A
+/// slice that is not a zstd frame is `StoreError::CorruptChunk`; an unknown
+/// session is `NotFound`.
 pub fn load_transcript(reader: &Reader, session_id: &str) -> Result<(Vec<Value>, u64), StoreError> {
-    let seq: i64 = reader
+    load_with(reader, session_id, || {})
+}
+
+/// `load_transcript` with a hook that runs after the snapshot is taken and
+/// before the slices are read, so tests can commit a write in between.
+fn load_with(
+    reader: &Reader,
+    session_id: &str,
+    between: impl FnOnce(),
+) -> Result<(Vec<Value>, u64), StoreError> {
+    let tx = reader.unchecked_transaction()?;
+    let seq: i64 = tx
         .query_row(
             "SELECT last_applied_seq FROM sessions WHERE id = ?1",
             params![session_id],
@@ -110,8 +122,11 @@ pub fn load_transcript(reader: &Reader, session_id: &str) -> Result<(Vec<Value>,
             rusqlite::Error::QueryReturnedNoRows => StoreError::NotFound,
             other => other.into(),
         })?;
+
+    between();
+
     let mut stmt =
-        reader.prepare("SELECT body FROM session_chunks WHERE session_id = ?1 ORDER BY idx")?;
+        tx.prepare("SELECT body FROM session_chunks WHERE session_id = ?1 ORDER BY idx")?;
     let mut rows = stmt.query(params![session_id])?;
     let mut items = Vec::new();
 
@@ -132,4 +147,49 @@ fn decode_slice(body: &[u8]) -> Result<Vec<Value>, StoreError> {
     let json = zstd::decode_all(body).map_err(|_| StoreError::CorruptChunk)?;
 
     Ok(serde_json::from_slice(&json)?)
+}
+
+#[cfg(test)]
+mod tests {
+    #![allow(clippy::unwrap_used, clippy::expect_used)]
+
+    use super::*;
+    use crate::Store;
+    use rusqlite::Connection;
+    use serde_json::json;
+
+    #[test]
+    fn seq_and_items_come_from_one_snapshot() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("dune.db");
+        let store = Store::open(&path).unwrap();
+        let mut writer = Connection::open(&path).unwrap();
+
+        writer
+            .execute_batch(
+                "PRAGMA foreign_keys = ON;
+                 INSERT INTO engine_profiles VALUES ('pr', 'n', 'claude', 'a', NULL, NULL, 1);
+                 INSERT INTO sessions VALUES ('s', NULL, 'pr', 't', 'idle', NULL, NULL, NULL, NULL, 0, 1, 1);",
+            )
+            .unwrap();
+
+        let save = |conn: &mut Connection, count: usize, seq: u64| {
+            let tx = conn.transaction().unwrap();
+            let items: Vec<Value> = (0..count).map(|i| json!({ "n": i })).collect();
+
+            save_transcript(&tx, "s", &items, seq, &SliceHashes::default()).unwrap();
+            tx.commit().unwrap();
+        };
+
+        save(&mut writer, 3, 10);
+
+        let reader = store.reader().unwrap();
+        let (items, seq) = load_with(&reader, "s", || save(&mut writer, 5, 20)).unwrap();
+
+        assert_eq!((items.len(), seq), (3, 10));
+
+        let (items, seq) = load_transcript(&reader, "s").unwrap();
+
+        assert_eq!((items.len(), seq), (5, 20));
+    }
 }

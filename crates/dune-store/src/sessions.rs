@@ -1,4 +1,4 @@
-use crate::error::StoreError;
+use crate::error::{StoreError, conflict_on_unique};
 use crate::reader::Reader;
 use crate::util::{from_db, to_db};
 use rusqlite::{Row, Transaction, params};
@@ -40,7 +40,8 @@ fn row_to_session(row: &Row) -> Result<SessionRow, StoreError> {
     })
 }
 
-/// The profile and project must exist (foreign keys are enforced).
+/// The profile and project must exist (foreign keys are enforced, as
+/// `StoreError::Sqlite`); a duplicate id is `StoreError::Conflict`.
 pub fn insert_session(tx: &Transaction, session: &SessionRow) -> Result<(), StoreError> {
     tx.execute(
         "INSERT INTO sessions (id, project_id, profile_id, title, state, error, \
@@ -60,7 +61,8 @@ pub fn insert_session(tx: &Transaction, session: &SessionRow) -> Result<(), Stor
             to_db(session.created_at)?,
             to_db(session.updated_at)?
         ],
-    )?;
+    )
+    .map_err(conflict_on_unique)?;
 
     Ok(())
 }

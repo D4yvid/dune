@@ -55,13 +55,7 @@ fn items(count: usize) -> Vec<Value> {
 
 async fn save(store: &Store, items: Vec<Value>, seq: u64, cache: SliceHashes) -> SliceHashes {
     store
-        .write(move |tx| {
-            let mut cache = cache;
-
-            chunks::save_transcript(tx, "s1", &items, seq, &mut cache)?;
-
-            Ok(cache)
-        })
+        .write(move |tx| chunks::save_transcript(tx, "s1", &items, seq, &cache))
         .await
         .unwrap()
 }
@@ -148,13 +142,12 @@ async fn only_the_changed_slice_is_rewritten() {
 async fn changes_of_save(store: &Store, items: Vec<Value>, cache: SliceHashes) -> i64 {
     store
         .write(move |tx| {
-            let mut cache = cache;
             let total = |tx: &rusqlite::Transaction| {
                 tx.query_row("SELECT total_changes()", [], |row| row.get::<_, i64>(0))
             };
             let before = total(tx)?;
 
-            chunks::save_transcript(tx, "s1", &items, 9, &mut cache)?;
+            chunks::save_transcript(tx, "s1", &items, 9, &cache)?;
 
             Ok(total(tx)? - before)
         })
@@ -220,4 +213,51 @@ async fn tampered_blob_is_corrupt() {
     let result = chunks::load_transcript(&store.reader().unwrap(), "s1");
 
     assert!(matches!(result, Err(StoreError::CorruptChunk)));
+}
+
+#[tokio::test]
+async fn a_rolled_back_save_returns_no_hashes_to_trust() {
+    let (_dir, store) = store_with_session().await;
+    let first = save(&store, items(60), 1, SliceHashes::default()).await;
+    let more = items(120);
+
+    // The save succeeds inside the closure but the transaction rolls back.
+    let rolled: Result<SliceHashes, StoreError> = store
+        .write({
+            let (first, more) = (first.clone(), more.clone());
+
+            move |tx| {
+                chunks::save_transcript(tx, "s1", &more, 2, &first)?;
+
+                Err(StoreError::NotFound)
+            }
+        })
+        .await;
+
+    assert!(rolled.is_err());
+
+    // The caller keeps the old cache; the retry still writes slice 2.
+    save(&store, more.clone(), 2, first).await;
+
+    let (loaded, seq) = chunks::load_transcript(&store.reader().unwrap(), "s1").unwrap();
+
+    assert_eq!((loaded, seq), (more, 2));
+}
+
+#[tokio::test]
+async fn orphan_chunks_are_refused_by_the_foreign_key() {
+    let (_dir, store) = store_with_session().await;
+
+    let result = store
+        .write(|tx| {
+            tx.execute(
+                "INSERT INTO session_chunks (session_id, idx, body) VALUES ('ghost', 0, X'00')",
+                [],
+            )?;
+
+            Ok(())
+        })
+        .await;
+
+    assert!(matches!(result, Err(StoreError::Sqlite(_))));
 }
