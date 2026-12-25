@@ -14,6 +14,7 @@ struct Fixture {
     _dir: tempfile::TempDir,
     root: PathBuf,
     socket: PathBuf,
+    pending: Pending,
 }
 
 fn me(uid: u32) -> Identity {
@@ -33,10 +34,12 @@ fn start(serve_uid: u32) -> Fixture {
     std::fs::create_dir_all(root.join("alpha")).unwrap();
 
     let euid = rustix::process::geteuid().as_raw();
+    let pending = Pending::default();
     let context = Context {
         projects_root: root.clone(),
         agent_home: dir.path().join("home"),
-        dune_bin: PathBuf::from(env!("CARGO_MANIFEST_DIR")),
+        // Any existing file passes the "is the engine installed" check.
+        dune_bin: PathBuf::from(concat!(env!("CARGO_MANIFEST_DIR"), "/Cargo.toml")),
         agent: me(euid),
         serve: me(serve_uid),
         setpriv: PathBuf::from("/nonexistent/setpriv"),
@@ -44,7 +47,7 @@ fn start(serve_uid: u32) -> Fixture {
         sh: PathBuf::from("/bin/sh"),
         git: PathBuf::from("/nonexistent/git"),
         holders: Holders::default(),
-        pending: Pending::default(),
+        pending: pending.clone(),
     };
 
     let listener = UnixListener::bind(&socket).unwrap();
@@ -55,6 +58,7 @@ fn start(serve_uid: u32) -> Fixture {
         _dir: dir,
         root,
         socket,
+        pending,
     }
 }
 
@@ -172,4 +176,21 @@ async fn a_newer_protocol_and_garbage_get_a_readable_error() {
         assert_eq!(error, ErrorCode::BadRequest);
         assert!(message.contains(expected), "{message}");
     }
+}
+
+#[tokio::test]
+async fn a_spawn_after_the_stop_fails_and_creates_nothing() {
+    let fixture = start(rustix::process::geteuid().as_raw());
+
+    fixture.pending.stop();
+
+    let reply = send(&fixture.socket, &spawn("s_0123456789abcdef", None, "dune"))
+        .await
+        .unwrap();
+
+    assert_eq!(
+        reply,
+        Reply::error(ErrorCode::Failed, "the launcher is stopping")
+    );
+    assert!(!fixture.root.parent().unwrap().join("home").exists());
 }

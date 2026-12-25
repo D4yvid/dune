@@ -139,7 +139,7 @@ impl StopSignal {
 /// Runs serve until a stop signal, restarting it whenever it exits; then kills every holder.
 /// As soon as the signal arrives, before serve is stopped, `pending` refuses new spawns and
 /// `on_stop` runs (the launcher closes its socket there). Spawns already in flight get up to 5 s
-/// to finish before every holder is killed.
+/// to finish, during serve's grace period, before every holder is killed.
 pub async fn run(
     spec: &ServeSpec,
     holders: &Holders,
@@ -155,23 +155,25 @@ pub async fn run(
         }
     };
 
-    restart_until_stopped(spec, stop, &mut announce).await;
-    shut_down(holders, pending).await;
+    let serve = restart_until_stopped(spec, stop, &mut announce).await;
+
+    shut_down(serve, holders, pending).await;
 }
 
 /// Runs serve, restarting it with the backoff, until the stop signal (announced at once).
+/// Returns serve when the signal came while it ran, `None` when it came during a backoff.
 async fn restart_until_stopped(
     spec: &ServeSpec,
     stop: &mut StopSignal,
     announce: &mut (dyn FnMut() + Send),
-) {
+) -> Option<Child> {
     let mut backoff = Backoff::default();
 
     loop {
         let started = Instant::now();
 
-        if run_once(spec, stop, announce).await == Outcome::Stopped {
-            return;
+        if let Outcome::Stopped(serve) = run_once(spec, stop, announce).await {
+            return Some(serve);
         }
 
         let delay = backoff.after_exit(started.elapsed());
@@ -181,26 +183,35 @@ async fn restart_until_stopped(
         if stopped_first(tokio::time::sleep(delay), stop).await {
             announce();
 
-            return;
+            return None;
         }
     }
 }
 
-/// A spawn accepted before the stop may still be forking its holder: let it finish (bounded), so
-/// `kill_all` sees that holder too.
-async fn shut_down(holders: &Holders, pending: &Pending) {
-    if !pending.wait_idle(SPAWN_DRAIN).await {
-        tracing::warn!("a holder spawn was still in flight at shutdown");
-    }
+/// Stops serve and, meanwhile, lets a spawn accepted before the stop finish forking its holder
+/// (bounded), so `kill_all` sees that holder too. Both fit in Docker's 10 s stop timeout.
+async fn shut_down(serve: Option<Child>, holders: &Holders, pending: &Pending) {
+    let stopped = async {
+        if let Some(mut serve) = serve {
+            stop_serve(&mut serve).await;
+        }
+    };
 
+    tokio::join!(stopped, drain(pending));
     tracing::info!("stopping every holder");
     holders.kill_all();
 }
 
-#[derive(PartialEq, Eq)]
+async fn drain(pending: &Pending) {
+    if !pending.wait_idle(SPAWN_DRAIN).await {
+        tracing::warn!("a holder spawn was still in flight at shutdown");
+    }
+}
+
 enum Outcome {
     Exited,
-    Stopped,
+    /// The stop signal came while serve ran; serve is still running.
+    Stopped(Child),
 }
 
 async fn run_once(
@@ -225,9 +236,8 @@ async fn run_once(
 
     if stopped_first(exited, stop).await {
         announce();
-        stop_serve(&mut child).await;
 
-        return Outcome::Stopped;
+        return Outcome::Stopped(child);
     }
 
     Outcome::Exited
@@ -276,3 +286,7 @@ async fn stop_serve(child: &mut Child) {
         let _ = child.kill().await;
     }
 }
+
+#[cfg(test)]
+#[path = "supervise_tests.rs"]
+mod tests;
