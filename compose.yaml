@@ -5,16 +5,20 @@ services:
       dockerfile: docker/Dockerfile
     image: ${DUNE_IMAGE:-ghcr.io/d4yvid/dune:latest}
     init: true
-    # The least that lets agents run in their bubblewrap sandbox (ADR 0001,
-    # docs/install/docker.md "Security options"): no privilege gain through
-    # setuid files; the docker-default AppArmor profile denies the mounts
-    # bwrap makes, so it is off; the seccomp profile is Docker's default plus
-    # namespace and mount syscalls without CAP_SYS_ADMIN. Run compose from
-    # this folder: the profile path is relative to it.
+    # The least that lets agents run in their bubblewrap sandbox, each with
+    # its own /proc (ADR 0001, docs/install/docker.md "Security options"):
+    # no privilege gain through setuid files; the docker-default AppArmor
+    # profile denies the mounts bwrap makes, so it is off; the seccomp
+    # profile is Docker's default plus namespace and mount syscalls without
+    # CAP_SYS_ADMIN; Docker's /proc masks stop bwrap from mounting a fresh
+    # /proc, so they are off. These apply to the whole container, and root
+    # in it can then write /proc/sys: prefer rootless Docker or userns-remap.
+    # Run compose from this folder: the profile path is relative to it.
     security_opt:
       - no-new-privileges:true
       - apparmor=unconfined
       - seccomp=./docker/seccomp-agents.json
+      - systempaths=unconfined
     ports:
       # Loopback only by default: a reverse proxy or Tailscale Serve on this
       # host reaches it, nothing else does. Set DUNE_BIND=0.0.0.0 to reach it

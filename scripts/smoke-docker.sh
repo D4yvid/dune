@@ -138,13 +138,13 @@ sandbox() {
   in_dune dune setpriv --reuid dune-agent --regid dune-agent --clear-groups \
     bwrap --unshare-pid --unshare-ipc --unshare-uts --new-session \
     --ro-bind /nix/store /nix/store --ro-bind /nix/var/nix/profiles /nix/var/nix/profiles \
-    --ro-bind /proc /proc --dev /dev --tmpfs /tmp --tmpfs /home/dune-agent \
+    --proc /proc --dev /dev --tmpfs /tmp --tmpfs /home/dune-agent \
     --bind /work/.dune-smoke /work/.dune-smoke --chdir /work/.dune-smoke \
     --setenv PATH /nix/var/nix/profiles/default/bin -- sh -c "$1"
 }
 
 check_sandbox() {
-  local out expected pid denied
+  local out expected
 
   echo "==> agents run in a bubblewrap sandbox"
   in_dune dune sh -c 'mkdir -p /work/.dune-smoke && chown "$DUNE_UID:$DUNE_GID" /work/.dune-smoke'
@@ -157,17 +157,35 @@ check_sandbox() {
     1 | 2) ;;
     *) echo "smoke failed: the sandbox has no PID namespace" >&2; exit 1 ;;
   esac
+}
 
-  echo "==> the sandbox cannot read another agent process's memory"
-  echo "ptrace_scope: $(in_dune dune cat /proc/sys/kernel/yama/ptrace_scope)"
-  pid=$(in_dune -u dune-agent dune sh -c 'sleep 300 >/dev/null 2>&1 & echo $!')
-  denied=$(sandbox "test -e /proc/$pid && head -c1 /proc/$pid/mem" 2>&1 || true)
-  in_dune dune kill "$pid"
-  echo "$denied"
-  grep -q 'Permission denied' <<< "$denied" \
-    || { echo "smoke failed: the sandbox could open /proc/$pid/mem" >&2; exit 1; }
+# Another session's agent runs as the same uid: from inside a sandbox it
+# must not be visible at all, so its /proc entries (root, cwd, environ, fd,
+# mem) cannot lead into its project.
+check_sandbox_isolation() {
+  local out expected pid
+
+  echo "==> a sandbox cannot see other agent processes or other projects"
+  echo "ptrace_scope: $(in_dune dune sh -c 'cat /proc/sys/kernel/yama/ptrace_scope 2>/dev/null || echo missing')"
+  pid=$(in_dune -u dune-agent dune sh -c 'cd /work && sleep 300 >/dev/null 2>&1 & echo $!')
+  out=$(sandbox "test ! -e /proc/$pid && echo pid-invisible
+ls /proc/1/root
+cat /proc/$pid/environ 2>&1 >/dev/null
+ls /proc/$pid/root/work 2>&1 >/dev/null
+head -c1 /proc/$pid/mem 2>&1 >/dev/null
+test ! -e /work/core && test ! -e /work/probe && echo no-other-project" || true)
+  in_dune dune kill "$pid" 2>/dev/null || echo "the outside sleep $pid had already exited"
+  echo "$out"
+  expected=$(printf '%s\n' pid-invisible dev home nix proc tmp work \
+    "cat: /proc/$pid/environ: No such file or directory" \
+    "ls: cannot access '/proc/$pid/root/work': No such file or directory" \
+    "head: cannot open '/proc/$pid/mem' for reading: No such file or directory" \
+    no-other-project)
+  [ "$out" = "$expected" ] \
+    || { echo "smoke failed: the sandbox reaches outside processes or projects" >&2; exit 1; }
 }
 check_sandbox
+check_sandbox_isolation
 
 echo "==> the entrypoint refuses agent ids of root or of the dune user"
 for ids in DUNE_UID=0 DUNE_UID=900 DUNE_GID=900; do
