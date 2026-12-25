@@ -261,6 +261,37 @@ ids (`id -u`, `id -g`) when they are not 1000: at start the entrypoint maps the
 The entrypoint refuses 0 (root) and 900 (the `dune` user's ids, which would
 let agents read the database).
 
+## Security options
+
+Each agent runs as `dune-agent` inside a bubblewrap sandbox. The sandbox
+cannot see the database, the data dir or the other projects. Docker's
+defaults block the namespaces and mounts bubblewrap needs, so `compose.yaml`
+sets three `security_opt` lines. They are the least that works
+([ADR 0001](../adr/0001-agent-sandbox-in-docker.md)):
+
+- `no-new-privileges:true`: no process in the container gains privileges
+  through setuid files or file capabilities.
+- `apparmor=unconfined`: Docker's default AppArmor profile denies every
+  mount, including the ones bubblewrap makes inside its own namespace.
+- `seccomp=./docker/seccomp-agents.json`: Docker's default seccomp profile,
+  plus `clone`, `unshare`, `mount`, `mount_setattr`, `umount2` and
+  `pivot_root` without `CAP_SYS_ADMIN`, so the agent user can create its
+  sandbox. The container still has no `CAP_SYS_ADMIN`.
+  `scripts/gen-seccomp-agents.sh` rebuilds the file from Docker's profile.
+  The path is relative to the folder you run `docker compose` in, so run it
+  next to `compose.yaml`.
+
+The container does not need `privileged`, `cap_add: SYS_ADMIN` or
+`systempaths=unconfined`. Do not add them.
+
+The sandbox reuses the container's `/proc`, so an agent can list the
+container's processes and their command lines, including other sessions'
+agents. Yama keeps one agent from reading another's memory, so the Docker
+host needs `kernel.yama.ptrace_scope` at 1 or higher (the default on Ubuntu,
+Debian and Fedora). Check with `cat /proc/sys/kernel/yama/ptrace_scope`.
+Raise it with `sudo sysctl kernel.yama.ptrace_scope=1`, and persist that in
+`/etc/sysctl.d/`.
+
 ## Upgrading
 
 ```sh
