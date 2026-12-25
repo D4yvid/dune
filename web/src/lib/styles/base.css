@@ -42,6 +42,15 @@ body {
   font-kerning: none;
 }
 
+/*
+ * Browsers set code, pre and their kin in their own monospace face at a smaller size; the app is one
+ * pixel font at one size, so they inherit it (they are distinct by their fill, not their face).
+ */
+:where(code, pre, kbd, samp, tt, var) {
+  font-family: var(--font-mono);
+  font-size: inherit;
+}
+
 :where(h1, h2, h3, h4, h5, h6, p, ul, ol, figure) {
   margin: 0;
 }
