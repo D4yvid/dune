@@ -75,6 +75,7 @@ export function projectMentionables(projectId: string): Mentionable[] {
         detail: s.kind,
         icon: 'circuit-board',
         href: source(s.file, s.line),
+        hints: { file_name: s.file.slice(s.file.lastIndexOf('/') + 1), kind: s.kind },
       }),
     ),
     ...workspace.stateMachines(projectId).map(

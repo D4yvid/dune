@@ -97,6 +97,7 @@ export type SymbolKind =
   | 'struct'
   | 'interface'
   | 'enum'
+  | 'enum_case'
   | 'function'
   | 'method'
   | 'field'

@@ -4,7 +4,14 @@ import EntitySelect from '../components/EntitySelect.svelte';
 import Icon from '../components/Icon.svelte';
 import PaneHeader from '../components/PaneHeader.svelte';
 import SearchInput from '../components/SearchInput.svelte';
-import { KIND_COLOR, KIND_ICON, KIND_LABEL, shortName, symbolSections } from './symbol-tree.ts';
+import {
+  KIND_COLOR,
+  KIND_ICON,
+  KIND_LABEL,
+  SYMBOL_KINDS,
+  shortName,
+  symbolSections,
+} from './symbol-tree.ts';
 
 let { projectId, symbols }: { projectId: string; symbols: CodeSymbol[] } = $props();
 
@@ -12,9 +19,7 @@ let query = $state('');
 let kind = $state('');
 const sections = $derived(symbolSections(symbols, query, kind));
 const kinds = $derived.by(() => {
-  const order = (Object.keys(KIND_LABEL) as SymbolKind[]).filter((k) =>
-    symbols.some((s) => s.kind === k),
-  );
+  const order = SYMBOL_KINDS.filter((k) => symbols.some((s) => s.kind === k));
 
   return [
     {

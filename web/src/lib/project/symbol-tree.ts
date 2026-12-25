@@ -25,6 +25,7 @@ export const KIND_ICON: Record<SymbolKind, IconName> = {
   struct: 'letter-s-circle',
   interface: 'letter-i-circle',
   enum: 'letter-e-circle',
+  enum_case: 'letter-v-circle',
   method: 'letter-m-circle',
   function: 'letter-f-circle',
   field: 'letter-p-circle',
@@ -38,11 +39,26 @@ export const KIND_COLOR: Record<SymbolKind, string> = {
   struct: 'var(--orange)',
   interface: 'var(--blue)',
   enum: 'var(--aqua)',
+  enum_case: 'var(--aqua)',
   method: 'var(--purple)',
   function: 'var(--purple)',
   field: 'var(--green)',
   constant: 'var(--red)',
 };
+
+/** Every kind, in the order the filter lists them. */
+export const SYMBOL_KINDS: SymbolKind[] = [
+  'module',
+  'class',
+  'struct',
+  'interface',
+  'enum',
+  'enum_case',
+  'function',
+  'method',
+  'field',
+  'constant',
+];
 
 export const KIND_LABEL: Record<SymbolKind, string> = {
   module: 'Modules',
@@ -50,6 +66,7 @@ export const KIND_LABEL: Record<SymbolKind, string> = {
   struct: 'Structs',
   interface: 'Interfaces',
   enum: 'Enums',
+  enum_case: 'Enum cases',
   method: 'Methods',
   function: 'Functions',
   field: 'Fields',

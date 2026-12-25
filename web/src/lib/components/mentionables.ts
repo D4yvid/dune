@@ -1,5 +1,10 @@
 import type { IconName } from '../icons/paths.ts';
-import { type Directive, formatDirective, parseDirectives } from './directives.ts';
+import {
+  type Directive,
+  type DirectiveValue,
+  formatDirective,
+  parseDirectives,
+} from './directives.ts';
 
 /** Everything in a project that `@` can cite, so a message or comment can point an agent at it. */
 export type MentionKind =
@@ -25,6 +30,8 @@ export type Mentionable = {
   icon: IconName;
   href?: string;
   picture?: string | null;
+  /** Hints its directive carries after the id (a symbol's `file_name` and `kind`). */
+  hints?: Record<string, DirectiveValue>;
 };
 
 export const KIND_TITLE: Record<MentionKind, string> = {
@@ -60,7 +67,7 @@ export const DIRECTIVES: Record<MentionKind, [name: string, key: string]> = {
 export function tokenOf(m: Mentionable): string {
   const [name, key] = DIRECTIVES[m.kind];
 
-  return formatDirective(name, { [key]: m.id });
+  return formatDirective(name, { [key]: m.id, ...m.hints });
 }
 
 /** The short form search matches a query against: `Tony` for an agent, `kind:id` for the rest. */
