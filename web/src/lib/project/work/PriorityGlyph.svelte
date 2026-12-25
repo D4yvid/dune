@@ -9,7 +9,11 @@ const lit = $derived(priority === 2 ? 3 : priority === 3 ? 2 : priority === 4 ? 
 
 <span class="priority" role="img" aria-label={PRIORITY_LABEL[priority] ?? PRIORITY_LABEL[0]}>
   {#if priority === 1}
-    <span class="urgent">!</span>
+    <svg class="urgent" viewBox="0 0 14 14" width="14" height="14" shape-rendering="crispEdges" aria-hidden="true">
+      <rect width="14" height="14" fill="var(--orange)" />
+      <rect x="6" y="3" width="2" height="5" fill="var(--bg-dim)" />
+      <rect x="6" y="10" width="2" height="2" fill="var(--bg-dim)" />
+    </svg>
   {:else if priority === 0}
     <span class="none"><span></span><span></span><span></span></span>
   {:else}
@@ -29,13 +33,7 @@ const lit = $derived(priority === 2 ? 3 : priority === 3 ? 2 : priority === 4 ? 
   }
 
   .urgent {
-    display: grid;
-    place-items: center;
-    width: 14px;
-    height: 14px;
-    background: var(--orange);
-    color: var(--bg-dim);
-    line-height: 1;
+    display: block;
   }
 
   .bars {
