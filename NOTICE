@@ -7,3 +7,6 @@ Ported from moe: the transcript fold in crates/dune-core/src/transcript/{apply,t
 
 Ported from moe: the detached session holder in crates/dune-acp/src/{hold/*,process.rs}
 (crates/moe-acp/src/hold.rs and crates/moe-acp/src/platform/{unix,linux}.rs).
+
+Ported from moe: the async ACP client in crates/dune-acp/src/client/*
+(crates/moe-acp/src/lib.rs).
