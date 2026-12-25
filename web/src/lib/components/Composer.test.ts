@@ -221,3 +221,21 @@ test('a whole directive typed by hand turns into its chip as it closes', async (
     '{!@work-item(id: "CLUB-28")!}',
   );
 });
+
+test('mention() puts a chip at the end of the draft, as a click on an author does', async () => {
+  const onsend = vi.fn();
+  const { component } = render(Composer, { placeholder: 'Message', onsend, mentionables });
+  const field = screen.getByRole('textbox', { name: 'Message' });
+  const tony = mentionables.find((m) => m.kind === 'agent');
+
+  await userEvent.click(field);
+  await userEvent.type(field, 'hey');
+
+  if (tony) component.mention(tony);
+
+  await userEvent.keyboard('{Enter}');
+  expect(onsend).toHaveBeenCalledWith(
+    expect.stringMatching(/^hey\{!@agent\(name: "\w+"\)!\}$/),
+    [],
+  );
+});

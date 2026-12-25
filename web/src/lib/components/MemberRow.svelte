@@ -21,10 +21,10 @@ let {
   <Avatar name={agent.name} src={agent.picture} size={28} status={agent.status} />
 {/snippet}
 
-<div class="row">
+<div class="row" data-agent-card={agent.name}>
   {#if hover}{@render hover(picture)}{:else}{@render picture()}{/if}
   <div class="text">
-    <span class="name" data-hue={tone} data-agent-card={agent.name}>{agent.name}</span>
+    <span class="name" data-hue={tone}>{agent.name}</span>
     <span class="status">
       <span>{agent.activity ?? 'idle'}</span>
       {#if agent.machine}<span class="machine"><Icon name="server" /> {agent.machine}</span>{/if}

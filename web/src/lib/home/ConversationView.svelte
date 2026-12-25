@@ -73,7 +73,7 @@ async function send(body: string) {
     {/each}
   </div>
   <div class="compose">
-    <Composer placeholder="Message the orchestrator" busy={waiting} onsend={(body) => send(body)} />
+    <Composer chat placeholder="Message the orchestrator" busy={waiting} onsend={(body) => send(body)} />
   </div>
 {:else}
   <NotFound title="Conversation not found" href="/" label="Back to Home" />

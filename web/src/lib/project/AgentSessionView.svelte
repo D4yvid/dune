@@ -50,7 +50,9 @@ $effect(() => {
 </script>
 
 {#if agent}
-  <PaneHeader icon="message" title="{agent.name} · session" meta="{agent.role} · {STATUS[agent.status]}" />
+  <PaneHeader icon="robot" title="{agent.name} · session" meta="{agent.role} · {STATUS[agent.status]}">
+    {#snippet face()}<Avatar name={agent.name} src={agent.picture} size={18} />{/snippet}
+  </PaneHeader>
   <div class="feed" bind:this={feed}>
     {#each steps as step, i (i)}
       {#if step.kind === 'prompt'}
@@ -79,6 +81,7 @@ $effect(() => {
   </div>
   <div class="compose">
     <Composer
+      chat
       {mentionables}
       placeholder="Message {agent.name} · steer this session"
       onsend={(text) => agentSessions.send(agent, text)}

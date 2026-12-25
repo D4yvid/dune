@@ -6,7 +6,7 @@ import AgentCardHost from './AgentCardHost.svelte';
 test("a click on an agent's chip or marked name opens its card; other chips do not", async () => {
   document.body.insertAdjacentHTML(
     'beforeend',
-    '<span data-token="@Tony">Tony</span><span data-token="@work:CLUB-28">CLUB-28</span><span data-agent-card="Mark">Mark</span>',
+    '<span data-token=\'{!@agent(name: "Tony")!}\'>Tony</span><span data-token="@work:CLUB-28">CLUB-28</span><span data-agent-card="Mark">Mark</span>',
   );
 
   render(AgentCardHost, { projectId: 'club-device' });
@@ -25,4 +25,16 @@ test("a click on an agent's chip or marked name opens its card; other chips do n
 
   await userEvent.click(screen.getByText('Mark'));
   expect(await screen.findByText('developer')).toBeInTheDocument();
+});
+
+test('a second resting on an agent chip opens its card without a click', async () => {
+  document.body.insertAdjacentHTML(
+    'beforeend',
+    `<span data-token='{!@agent(name: "Leo")!}'>Leo chip</span>`,
+  );
+
+  render(AgentCardHost, { projectId: 'club-device' });
+
+  await userEvent.hover(screen.getByText('Leo chip'));
+  expect(await screen.findByText('Open session', {}, { timeout: 2000 })).toBeInTheDocument();
 });

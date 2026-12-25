@@ -33,3 +33,12 @@ test('a new page after going back drops the pages that were ahead', () => {
 
   expect(navHistory.behind('a').map((v) => v.path)).toEqual(['/p/a/one']);
 });
+
+test('coming back to a project on the page it was on adds no step back to that page', () => {
+  visit(1, 'enter', '/p/a/inbox');
+  visit(2, 'link', '/p/a/c/one');
+  visit(3, 'link', '/p/b/inbox');
+  visit(4, 'link', '/p/a/c/one');
+
+  expect(navHistory.behind('a').map((v) => v.path)).toEqual(['/p/a/inbox']);
+});

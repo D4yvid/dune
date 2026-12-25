@@ -29,7 +29,7 @@ let {
     />
   </div>
   <div class="ask">
-    <Composer placeholder="Ask anything…" {busy} onsend={(body) => onstart(body)} />
+    <Composer chat placeholder="Ask anything…" {busy} onsend={(body) => onstart(body)} />
   </div>
 </section>
 

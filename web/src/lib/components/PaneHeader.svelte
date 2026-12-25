@@ -11,6 +11,7 @@ let {
   meta,
   leading,
   trailing,
+  face,
 }: {
   icon: IconName;
   /** A palette token for the icon alone. */
@@ -20,6 +21,8 @@ let {
   /** Before the icon: a back button. */
   leading?: Snippet;
   trailing?: Snippet;
+  /** In place of the icon: a picture (an agent's face on its session). */
+  face?: Snippet;
 } = $props();
 
 const back = paneBack();
@@ -30,7 +33,7 @@ const back = paneBack();
   {#if back?.show}
     <button type="button" class="pane-back" aria-label="Back" onclick={back.back}><Icon name="chevron-left" /></button>
   {:else if leading}{@render leading()}{/if}
-  <span class="icon-box" style:color={iconColor}><Icon name={icon} /></span>
+  <span class="icon-box" style:color={iconColor}>{#if face}{@render face()}{:else}<Icon name={icon} />{/if}</span>
   <h1 class="title">{title}</h1>
   {#if meta}<span class="meta">{meta}</span>{/if}
   {#if trailing}<span class="trailing">{@render trailing()}</span>{/if}

@@ -2,26 +2,39 @@
 import { workspace } from '../adapters/index.ts';
 import AgentPopover from '../components/AgentPopover.svelte';
 import type { Agent } from '../proto/Agent.ts';
+import { parseDirectives } from '../components/directives.ts';
 import { sessionHref, sessionTail } from './sessions.ts';
 
 /**
- * One agent card for the whole project: a click on any agent's mention chip (`data-token="@Tony"`) or
+ * One agent card for the whole project: a click on any agent's mention chip (its `data-token`) or
  * on anything marked `data-agent-card="Tony"` (a name in a list) opens it beside what was clicked;
- * a second's rest on `data-agent-hover="Tony"` (a link to the agent) opens it without taking the click.
+ * a second's rest on any of those, or on `data-agent-hover="Tony"` (a link to the agent), opens it
+ * without taking the click.
  */
 let { projectId }: { projectId: string } = $props();
 
 let shown = $state<{ agent: Agent; anchor: HTMLElement } | null>(null);
 let open = $state(false);
 
+/** The agent a chip (`{!@agent(name: "Tony")!}`, or a typed `@Tony`) or a marked element names. */
 const nameOf = (el: HTMLElement) => {
-  const token = el.dataset.token;
+  const token = el.dataset.token ?? '';
+  const [only] = parseDirectives(token);
+  const directive =
+    only && 'directive' in only && only.directive.name === 'agent'
+      ? only.directive.args.name
+      : undefined;
+
+  const typed = token.startsWith('@') && !token.includes(':') ? token.slice(1) : undefined;
 
   return (
+    el.dataset.agentHover ??
     el.dataset.agentCard ??
-    (token?.startsWith('@') && !token.includes(':') ? token.slice(1) : undefined)
+    (directive === undefined ? typed : String(directive))
   );
 };
+
+const AGENT = '[data-agent-hover], [data-agent-card], [data-token]';
 
 $effect(() => {
   const onclick = (event: MouseEvent) => {
@@ -43,18 +56,13 @@ $effect(() => {
     });
   };
 
-  // Resting the pointer on an agent marked `data-agent-hover` for a second opens its card too.
+  // Resting the pointer on any agent (a chip, a row, a link) for a second opens its card too.
   let timer: ReturnType<typeof setTimeout> | undefined;
   let resting: HTMLElement | null = null;
   const onover = (event: MouseEvent) => {
-    const el =
-      event.target instanceof Element
-        ? event.target.closest<HTMLElement>('[data-agent-hover]')
-        : null;
-
-    const agent = el
-      ? workspace.agents(projectId).find((a) => a.name === el.dataset.agentHover)
-      : undefined;
+    const el = event.target instanceof Element ? event.target.closest<HTMLElement>(AGENT) : null;
+    const name = el ? nameOf(el) : undefined;
+    const agent = name ? workspace.agents(projectId).find((a) => a.name === name) : undefined;
 
     // Moving between the parts of the same row keeps the second already counting.
     if (el === resting) return;

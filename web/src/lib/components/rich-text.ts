@@ -202,3 +202,31 @@ export function chipTypedDirective(root: HTMLElement, mentionables: Mentionable[
 
   return true;
 }
+
+/** A mention at the end of the field, with a space after it, the caret after that. */
+export function appendChip(root: HTMLElement, mention: Mentionable): void {
+  root.focus();
+  caretToEnd(root);
+  const range = root.ownerDocument.getSelection()?.getRangeAt(0);
+
+  if (!range) return;
+
+  const chip = mentionChip(mention, false);
+  chip.setAttribute('contenteditable', 'false');
+  const space = root.ownerDocument.createTextNode(' ');
+  range.insertNode(space);
+  range.insertNode(chip);
+  caretAfter(space);
+}
+
+/** Copies the selection with chips as their tokens, so pasting brings the mentions back. */
+export function copySelection(event: ClipboardEvent): boolean {
+  const text = selectionText(document.getSelection());
+
+  if (text === null || !event.clipboardData) return false;
+
+  event.preventDefault();
+  event.clipboardData.setData('text/plain', text);
+
+  return true;
+}

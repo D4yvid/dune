@@ -1,4 +1,5 @@
 <script lang="ts">
+import { catchTyping } from './catch-typing.ts';
 import { tick } from 'svelte';
 import AttachMenu from './AttachMenu.svelte';
 import FileChips from './FileChips.svelte';
@@ -7,6 +8,8 @@ import MentionOptions from './MentionOptions.svelte';
 import { searchMentionables } from './mention-search.ts';
 import type { Mentionable } from './mentionables.ts';
 import {
+  appendChip,
+  copySelection,
   caretAt,
   caretToEnd,
   chipTypedDirective,
@@ -15,7 +18,6 @@ import {
   insertText,
   queryAt,
   type RichQuery,
-  selectionText,
   serialize,
 } from './rich-text.ts';
 import {
@@ -34,13 +36,19 @@ let {
   placeholder,
   mentionables = [],
   busy = false,
+  chat = false,
   onsend,
 }: {
   placeholder: string;
   /** What `@` can cite; empty turns the picker off. */
   mentionables?: Mentionable[];
   busy?: boolean;
-  /** The trimmed markdown, mentions written as tokens (`@Tony`, `@work:CLUB-28`), and any files. */
+  /**
+   * A chat's own box: on a screen with a keyboard it takes focus when the page opens, and typing
+   * anywhere on the page while nothing else takes the keys goes into it.
+   */
+  chat?: boolean;
+  /** The trimmed markdown, mentions written as directives, and any files. */
   onsend: (text: string, files: File[]) => void;
 } = $props();
 
@@ -63,6 +71,9 @@ const options = $derived.by(() => {
 });
 const open = $derived(options.length > 0);
 const ready = $derived(body.trim() !== '' || files.length > 0);
+
+// A chat's box takes focus when its page opens and catches typing nowhere else wants.
+$effect(() => (chat && field ? catchTyping(field, write) : undefined));
 
 /** Focuses the field, optionally putting a prefix before the draft (Comment on an approval). */
 export function focus(prefill?: string) {
@@ -95,6 +106,14 @@ function onkeyup(event: KeyboardEvent) {
   if (!LIST_KEYS.has(event.key)) track();
 }
 
+/** Puts a mention at the end of the draft and focuses it (a click on a message's author). */
+export function mention(m: Mentionable) {
+  if (!field) return;
+
+  appendChip(field, m);
+  track();
+}
+
 function insert(mention: Mentionable) {
   const at = directive ?? query;
 
@@ -109,18 +128,6 @@ function insert(mention: Mentionable) {
   }
 
   track();
-}
-
-/** Copies the selection with chips as their tokens, so pasting brings the mentions back. */
-function copy(event: ClipboardEvent): boolean {
-  const text = selectionText(document.getSelection());
-
-  if (text === null || !event.clipboardData) return false;
-
-  event.preventDefault();
-  event.clipboardData.setData('text/plain', text);
-
-  return true;
 }
 
 function paste(text: string) {
@@ -215,9 +222,9 @@ function onkeydown(event: KeyboardEvent) {
         event.preventDefault();
         paste(event.clipboardData?.getData('text/plain') ?? '');
       }}
-      oncopy={copy}
+      oncopy={copySelection}
       oncut={(event) => {
-        if (copy(event)) {
+        if (copySelection(event)) {
           document.getSelection()?.getRangeAt(0).deleteContents();
           track();
         }

@@ -25,6 +25,12 @@ const mentionables = $derived(projectMentionables(projectId));
 const live = liveWorkspace();
 let feed = $state<HTMLElement | null>(null);
 let composer = $state<Composer | null>(null);
+/** A click on a message's author puts a mention of them in the composer, as Discord does. */
+const mentionAgent = (name: string) => {
+  const m = mentionables.find((x) => x.kind === 'agent' && x.id === name);
+
+  if (m) composer?.mention(m);
+};
 
 /** Discord-style groups: the same author again within a minute joins the message before. */
 const follows = (prev: Message | undefined, next: Message | undefined) =>
@@ -110,6 +116,7 @@ $effect(() => {
         tone={agent ? data.hues[agent.team_id] : undefined}
         time={time(message.at)}
         datetime={new Date(message.at).toISOString()}
+        onname={agent ? () => mentionAgent(agent.name) : undefined}
       >
         {#snippet hover(picture)}
           {@render card(agent, picture)}
@@ -132,6 +139,7 @@ $effect(() => {
   </div>
   <div class="compose">
     <Composer
+      chat
       bind:this={composer}
       {mentionables}
       placeholder={chat

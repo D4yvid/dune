@@ -15,6 +15,7 @@ let {
   tone,
   continued = false,
   hover,
+  onname,
   children,
 }: {
   name: string;
@@ -29,6 +30,8 @@ let {
   continued?: boolean;
   /** Wraps the picture, e.g. in an agent hover card; receives the picture. */
   hover?: Snippet<[Snippet]>;
+  /** A click on the author's name: the chat puts a mention of them in its composer. */
+  onname?: () => void;
   children: Snippet;
 } = $props();
 
@@ -51,7 +54,11 @@ let text = $state<HTMLElement | null>(null);
   <div class="content">
     {#if !continued}
       <header class="head">
-        <span class="who" data-hue={tone}>{name}</span>
+        {#if onname}
+          <button type="button" class="who mention-author" data-hue={tone} title="Mention {name}" onclick={onname}>{name}</button>
+        {:else}
+          <span class="who" data-hue={tone}>{name}</span>
+        {/if}
         <time class="time" {datetime}>{time}</time>
       </header>
     {/if}
@@ -60,6 +67,18 @@ let text = $state<HTMLElement | null>(null);
 </article>
 
 <style>
+  .mention-author {
+    padding: 0;
+    border: 0;
+    background: none;
+    font: inherit;
+    cursor: pointer;
+  }
+
+  .mention-author:hover {
+    text-decoration: underline;
+  }
+
   .message {
     display: grid;
     grid-template-columns: auto minmax(0, 1fr);
