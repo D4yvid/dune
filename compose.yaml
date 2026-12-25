@@ -23,10 +23,11 @@ services:
       # `docker compose exec -u dune dune dune owner set-password --stdin`.
       # Agents run as DUNE_UID and could read a secret file you own; make it
       # root's: `sudo chown root: dune-password.txt && sudo chmod 600
-      # dune-password.txt` (the container refuses one agents could read), or
-      # remove the secret after the first start (the hash stays in the
-      # database). The entrypoint copies it to an in-memory file only the
-      # dune user can read.
+      # dune-password.txt` (the container refuses one agents could read).
+      # To drop the secret after the first start (the hash stays in the
+      # database): remove the secrets entries and DUNE_SERVER_PASSWORD_FILE,
+      # run `docker compose up -d`, and only then delete the file. The
+      # entrypoint copies it to an in-memory file only the dune user can read.
       # DUNE_SERVER_PASSWORD_FILE: /run/secrets/dune_password
       # DUNE_SERVER_PASSWORD: change-me
       # Other settings (flags win over these):

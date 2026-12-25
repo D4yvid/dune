@@ -50,8 +50,16 @@ Set the password in one of these ways:
 
   The container refuses to start, naming the file and this fix, when the
   agent user could read it: owned by `DUNE_UID`, group-readable with
-  `DUNE_GID`, or readable by everyone. Alternatively, remove the secret after
-  the first start: the owner password hash stays in the database.
+  `DUNE_GID`, or readable by everyone. The check reads the mode bits only; it
+  does not inspect ACLs, so do not grant the agent user access with an ACL
+  either.
+
+  Alternatively, drop the secret after the first start (the owner password
+  hash stays in the database): remove the `secrets:` entries and
+  `DUNE_SERVER_PASSWORD_FILE` from your compose config, run
+  `docker compose up -d` to recreate the container, and only then delete the
+  file. Deleting only the file breaks the next restart, because compose still
+  tries to mount it.
 
   At start the entrypoint, still root, copies the file to a fresh directory
   `/dev/shm/dune-secret.XXXXXX` (mode 700) as a file owned by `dune` with

@@ -69,7 +69,12 @@ if [ -n "${DUNE_SERVER_PASSWORD_FILE:-}" ]; then
     exit 1
   fi
 
-  read -r file_uid file_gid file_mode < <(stat -L -c '%u %g %a' "$source_file")
+  if ! stat_out="$(stat -L -c '%u %g %a' "$source_file")"; then
+    echo "cannot stat DUNE_SERVER_PASSWORD_FILE $source_file" >&2
+    exit 1
+  fi
+
+  read -r file_uid file_gid file_mode <<< "$stat_out"
   mode=$((8#$file_mode))
 
   if [ "$file_uid" -eq "$agent_uid" ] \
@@ -78,7 +83,8 @@ if [ -n "${DUNE_SERVER_PASSWORD_FILE:-}" ]; then
     echo "DUNE_SERVER_PASSWORD_FILE $source_file is readable by the agent user" \
       "(uid $agent_uid, gid $agent_gid): agents could read the owner password." \
       "On the host, run: sudo chown root: <file> && sudo chmod 600 <file>" \
-      "(or remove the secret after the first start; the hash stays in the database)" >&2
+      "(or, after the first start, drop the secret from the compose config, recreate" \
+      "the container and only then delete the file; the hash stays in the database)" >&2
     exit 1
   fi
 
@@ -86,13 +92,14 @@ if [ -n "${DUNE_SERVER_PASSWORD_FILE:-}" ]; then
   # the path beforehand.
   secret_dir="$(mktemp -d /dev/shm/dune-secret.XXXXXX)"
 
-  if ! install -m 600 -o dune -g dune "$source_file" "$secret_dir/password" 2>/dev/null; then
+  # Any failure removes the directory, so no partial copy is left behind.
+  if ! install -m 600 -o dune -g dune "$source_file" "$secret_dir/password" \
+    || ! chown dune:dune "$secret_dir"; then
     rm -rf "$secret_dir"
-    echo "cannot read DUNE_SERVER_PASSWORD_FILE $source_file (even as root)" >&2
+    echo "cannot copy DUNE_SERVER_PASSWORD_FILE $source_file into $secret_dir" >&2
     exit 1
   fi
 
-  chown dune:dune "$secret_dir"
   export DUNE_SERVER_PASSWORD_FILE="$secret_dir/password"
 fi
 
