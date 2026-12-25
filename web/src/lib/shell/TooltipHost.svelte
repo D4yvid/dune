@@ -34,6 +34,9 @@ function tooltipped(target: EventTarget | null): HTMLElement | null {
       found.setAttribute('aria-label', title);
   }
 
+  // A chip in a project shows its preview card at this moment instead.
+  if (found.dataset.token && 'chipPreviews' in document.body.dataset) return null;
+
   return found.dataset.tooltip ? found : null;
 }
 

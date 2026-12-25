@@ -57,7 +57,30 @@ const nameOf = (el: HTMLElement) => {
   );
 };
 
+/** What resting on `el` opens: an agent's card, any other chip's preview, or nothing. */
+function cardFor(el: HTMLElement): (() => void) | undefined {
+  const name = nameOf(el);
+  const agent = name ? workspace.agents(projectId).find((a) => a.name === name) : undefined;
+
+  if (agent)
+    return () => {
+      shown = { agent, anchor: el };
+      open = true;
+    };
+
+  const mention = mentionOf(el);
+
+  return mention
+    ? () => {
+        preview = { mention, anchor: el };
+        previewOpen = true;
+      }
+    : undefined;
+}
+
 const AGENT = '[data-agent-hover], [data-agent-card], [data-token]';
+const CHIP_DELAY = 500;
+const ROW_DELAY = 1000;
 
 $effect(() => {
   const onclick = (event: MouseEvent) => {
@@ -85,37 +108,28 @@ $effect(() => {
   let resting: HTMLElement | null = null;
   const onover = (event: MouseEvent) => {
     const el = event.target instanceof Element ? event.target.closest<HTMLElement>(AGENT) : null;
-    const name = el ? nameOf(el) : undefined;
-    const agent = name ? workspace.agents(projectId).find((a) => a.name === name) : undefined;
 
     // Moving between the parts of the same row keeps the second already counting.
     if (el === resting) return;
 
     resting = el;
     clearTimeout(timer);
+    const show = el ? cardFor(el) : undefined;
 
-    const mention = el && !agent ? mentionOf(el) : undefined;
-
-    if (!el || (!agent && !mention)) return;
-
-    timer = setTimeout(() => {
-      if (agent) {
-        shown = { agent, anchor: el };
-        open = true;
-      } else if (mention) {
-        preview = { mention, anchor: el };
-        previewOpen = true;
-      }
-    }, 1000);
+    // A chip opens at the tooltip's half second (it shows in place of its tooltip); rows take a second.
+    if (el && show) timer = setTimeout(show, el.dataset.token ? CHIP_DELAY : ROW_DELAY);
   };
 
   document.addEventListener('click', onclick);
   document.addEventListener('mouseover', onover);
+  // Chips show their card or preview instead of a tooltip while this host is here.
+  document.body.dataset.chipPreviews = '';
 
   return () => {
     clearTimeout(timer);
     document.removeEventListener('click', onclick);
     document.removeEventListener('mouseover', onover);
+    delete document.body.dataset.chipPreviews;
   };
 });
 </script>
