@@ -116,3 +116,28 @@ fn event_session_item() {
 fn event_session_updated() {
     assert_envelope_roundtrip("event-session-updated.json");
 }
+
+#[test]
+fn result_project() {
+    assert_envelope_roundtrip("result-project.json");
+}
+
+#[test]
+fn result_engine_profile() {
+    assert_envelope_roundtrip("result-engine-profile.json");
+}
+
+#[test]
+fn result_engine_profile_list() {
+    assert_envelope_roundtrip("result-engine-profile-list.json");
+}
+
+#[test]
+fn result_session() {
+    assert_envelope_roundtrip("result-session.json");
+}
+
+#[test]
+fn result_session_list() {
+    assert_envelope_roundtrip("result-session-list.json");
+}
