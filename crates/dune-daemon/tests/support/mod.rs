@@ -157,8 +157,10 @@ pub fn rejected_status(result: Result<WsClient, tungstenite::Error>) -> u16 {
     rejected(result).0
 }
 
-/// HTTP status and JSON body of a rejected upgrade.
-pub fn rejected(result: Result<WsClient, tungstenite::Error>) -> (u16, serde_json::Value) {
+/// HTTP status, JSON body and `Retry-After` of a rejected upgrade.
+pub fn rejected(
+    result: Result<WsClient, tungstenite::Error>,
+) -> (u16, serde_json::Value, Option<String>) {
     match result {
         Err(tungstenite::Error::Http(response)) => {
             let body = response
@@ -167,7 +169,13 @@ pub fn rejected(result: Result<WsClient, tungstenite::Error>) -> (u16, serde_jso
                 .and_then(|body| serde_json::from_slice(body).ok())
                 .unwrap_or_default();
 
-            (response.status().as_u16(), body)
+            let retry_after = response
+                .headers()
+                .get("retry-after")
+                .and_then(|value| value.to_str().ok())
+                .map(str::to_owned);
+
+            (response.status().as_u16(), body, retry_after)
         }
         Err(other) => panic!("unexpected error: {other}"),
         Ok(_) => panic!("upgrade unexpectedly succeeded"),

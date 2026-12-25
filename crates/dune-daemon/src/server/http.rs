@@ -98,10 +98,10 @@ fn begin_attempt(state: &SharedState, ip: IpAddr) -> Result<Attempt<'_>, Respons
     state
         .login_failures
         .try_begin(ip, Instant::now())
-        .ok_or_else(|| {
+        .map_err(|wait| {
             tracing::warn!(%ip, "login refused: rate limited");
 
-            error_response(StatusCode::TOO_MANY_REQUESTS, ErrorCode::RateLimited)
+            rate_limited(wait)
         })
 }
 

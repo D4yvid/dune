@@ -17,6 +17,9 @@ pub struct LimitArgs {
         value_delimiter = ','
     )]
     pub trusted_proxies: Vec<String>,
+    /// IPv6 clients share one budget per prefix of this many bits.
+    #[arg(long, env = "DUNE_IPV6_PREFIX", default_value_t = 64, value_parser = clap::value_parser!(u8).range(32..=128))]
+    pub ipv6_prefix: u8,
     /// HTTP requests per IP allowed back to back (every route but health).
     #[arg(long, env = "DUNE_HTTP_RATE_BURST", default_value_t = 30, value_parser = at_least_one())]
     pub http_rate_burst: u32,
@@ -57,6 +60,7 @@ impl LimitArgs {
     pub fn into_limits(self) -> Result<Limits, InvalidProxy> {
         Ok(Limits {
             trusted_proxies: TrustedProxies::parse(&self.trusted_proxies)?,
+            ipv6_prefix: self.ipv6_prefix,
             http: Rate {
                 burst: self.http_rate_burst,
                 per_sec: self.http_rate_per_sec,
@@ -107,6 +111,7 @@ mod tests {
             "--ws-token-failures=11",
             "--login-failures=6",
             "--password-checks=2",
+            "--ipv6-prefix=56",
         ])
         .unwrap();
 
@@ -119,6 +124,7 @@ mod tests {
         assert_eq!(parsed.ws_token_failures, 11);
         assert_eq!(parsed.login_failures, 6);
         assert_eq!(parsed.password_checks, 2);
+        assert_eq!(parsed.ipv6_prefix, 56);
     }
 
     #[test]
@@ -126,6 +132,8 @@ mod tests {
         assert!(limits(&["--http-rate-burst=0"]).is_err());
         assert!(limits(&["--password-checks=0"]).is_err());
         assert!(limits(&["--trusted-proxy=proxy.local"]).is_err());
+        assert!(limits(&["--ipv6-prefix=31"]).is_err());
+        assert!(limits(&["--ipv6-prefix=129"]).is_err());
     }
 
     #[test]
@@ -143,6 +151,7 @@ mod tests {
 
         for (id, env) in [
             ("trusted_proxies", "DUNE_TRUSTED_PROXIES"),
+            ("ipv6_prefix", "DUNE_IPV6_PREFIX"),
             ("http_rate_burst", "DUNE_HTTP_RATE_BURST"),
             ("http_rate_per_sec", "DUNE_HTTP_RATE_PER_SEC"),
             ("ws_command_burst", "DUNE_WS_COMMAND_BURST"),

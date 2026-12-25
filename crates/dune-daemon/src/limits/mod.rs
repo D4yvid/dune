@@ -6,20 +6,24 @@ mod client_ip;
 mod commands;
 mod failures;
 mod password;
+mod table;
 
 use std::time::Duration;
 
 pub use bucket::{KeyedBuckets, Rate, TokenBucket, retry_after_secs};
-pub use client_ip::{InvalidProxy, TrustedProxies};
+pub use client_ip::{InvalidProxy, TrustedProxies, limit_key};
 pub use commands::{CommandLimiter, MAX_REJECTED, REJECT_WINDOW, Verdict};
 pub use failures::{Attempt, FailureLimiter, WINDOW};
 pub use password::{Busy, PasswordGate};
+pub use table::MAX_ENTRIES;
 
 /// Every limit `dune serve` applies, with the documented defaults.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Limits {
     /// Proxies whose `X-Forwarded-For` names the client.
     pub trusted_proxies: TrustedProxies,
+    /// IPv6 clients are counted per prefix of this length (32..=128).
+    pub ipv6_prefix: u8,
     /// Per-IP bucket for every HTTP route except `/v1/health`.
     pub http: Rate,
     /// Per-connection bucket for WebSocket commands.
@@ -38,6 +42,7 @@ impl Default for Limits {
     fn default() -> Limits {
         Limits {
             trusted_proxies: TrustedProxies::default(),
+            ipv6_prefix: 64,
             http: Rate {
                 burst: 30,
                 per_sec: 2,

@@ -13,12 +13,14 @@ use dune_proto::ErrorCode;
 
 use super::SharedState;
 use super::http::error_response;
-use crate::limits::retry_after_secs;
+use crate::limits::{limit_key, retry_after_secs};
 
 /// Exempt from the request bucket: health checks poll it.
 const HEALTH_PATH: &str = "/v1/health";
 
-/// The client address of a request (see [`crate::limits::TrustedProxies`]).
+/// The key a request is limited under: its client address (see
+/// [`crate::limits::TrustedProxies`]), with IPv6 truncated to the configured
+/// prefix (see [`crate::limits::limit_key`]).
 #[derive(Debug, Clone, Copy)]
 pub(crate) struct ClientIp(pub IpAddr);
 
@@ -41,11 +43,10 @@ impl FromRequestParts<SharedState> for ClientIp {
             .headers
             .get_all("x-forwarded-for")
             .iter()
-            .filter_map(|value| value.to_str().ok());
+            .map(HeaderValue::as_bytes);
+        let client = state.trusted_proxies.client_ip(peer.ip(), forwarded);
 
-        Ok(ClientIp(
-            state.trusted_proxies.client_ip(peer.ip(), forwarded),
-        ))
+        Ok(ClientIp(limit_key(client, state.ipv6_prefix)))
     }
 }
 

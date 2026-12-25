@@ -8,6 +8,8 @@ cd "$(git rev-parse --show-toplevel)"
 
 # A smoke-only image name: never retags a real deployment on a shared daemon.
 export DUNE_IMAGE=dune-smoke:local
+# Its own subnet, so it does not collide with a real deployment's network.
+export DUNE_SUBNET=172.30.142.0/24 DUNE_GATEWAY=172.30.142.1
 
 compose() { docker compose -p dune-smoke "$@"; }
 

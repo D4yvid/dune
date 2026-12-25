@@ -42,7 +42,7 @@ async fn ten_failed_tokens_lock_the_ip_out_with_429() {
         assert_eq!(rejected(server.try_ws(request).await).0, 401);
     }
 
-    let (status, body) = rejected(
+    let (status, body, retry_after) = rejected(
         server
             .try_ws(with_bearer(server.ws_request(), "nope"))
             .await,
@@ -50,6 +50,9 @@ async fn ten_failed_tokens_lock_the_ip_out_with_429() {
 
     assert_eq!(status, 429);
     assert_eq!(body["code"], "rate_limited");
+    let retry: u64 = retry_after.unwrap().parse().unwrap();
+
+    assert!((1..=60).contains(&retry), "retry-after {retry}");
 
     // A valid token is refused too until the window ends.
     let valid = rejected(
@@ -110,23 +113,30 @@ async fn commands_over_the_limit_get_rate_limited_and_the_connection_stays() {
     let server = start_with_limits(with_commands(2, 1)).await;
     let token = server.login("laptop").await;
     let mut client = server.ws(&token).await;
+    // Far more than the burst: refills (1 per second) cannot cover them all.
+    let ids: Vec<String> = (0..20).map(|i| format!("c{i}")).collect();
 
     client.hello(None).await;
-    for id in ["a", "b", "c"] {
+    for id in &ids {
         client.send_command(id, Command::Ping).await;
     }
 
-    for id in ["a", "b"] {
-        assert!(matches!(client.next_envelope().await.event, Event::Result(r) if r.id == id));
+    let mut limited = Vec::new();
+
+    for (index, id) in ids.iter().enumerate() {
+        match client.next_envelope().await.event {
+            Event::Result(result) => assert_eq!(&result.id, id),
+            Event::Error(error) => {
+                assert!(index >= 2, "the burst was refused");
+                assert_eq!(error.id.as_ref(), Some(id));
+                assert_eq!(error.code, ErrorCode::RateLimited);
+                limited.push(index);
+            }
+            other => panic!("unexpected event {other:?}"),
+        }
     }
 
-    match client.next_envelope().await.event {
-        Event::Error(error) => {
-            assert_eq!(error.id.as_deref(), Some("c"));
-            assert_eq!(error.code, ErrorCode::RateLimited);
-        }
-        other => panic!("expected rate_limited, got {other:?}"),
-    }
+    assert!(limited.len() >= 10, "only {limited:?} were limited");
 
     tokio::time::sleep(Duration::from_millis(1100)).await;
     assert_eq!(client.request("d", Command::Ping).await, Reply::Pong);
@@ -137,7 +147,8 @@ async fn a_command_flood_is_closed_with_1008() {
     let server = start_with_limits(with_commands(1, 1)).await;
     let token = server.login("laptop").await;
     let mut client = server.ws(&token).await;
-    let flood = MAX_REJECTED + 1;
+    // Margin over MAX_REJECTED + 1: refills while sending may let some through.
+    let flood = MAX_REJECTED + 100;
 
     client.hello(None).await;
     for i in 0..=flood {

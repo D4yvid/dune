@@ -66,20 +66,26 @@ testing on a private network.
 
 ## Rate limits and proxies
 
-dune limits clients by IP address:
+dune limits clients by IP address. IPv6 clients are counted per /64 (one
+host usually has a whole /64, so per-address limits would be meaningless;
+change it with `DUNE_IPV6_PREFIX`). Each limiter tracks at most 65536
+addresses; when its table is full and no entry is idle, new addresses get
+`429` until one is.
 
 - every HTTP route except `/v1/health`: a bucket of 30 requests per IP,
   refilled at 2 per second; over it the answer is `429 {"code":"rate_limited"}`
   with `Retry-After` in seconds;
 - logins: 5 failed logins per IP within a minute, then every login from that
-  IP is refused with `429` until the minute ends;
+  IP is refused with `429` until the minute ends (`Retry-After` says when);
 - WebSocket upgrades: 10 failed token checks per IP within a minute, then every
   upgrade from that IP is refused with `429` until the minute ends (a valid
-  token does not count);
+  token does not count; `Retry-After` says when);
 - WebSocket commands: a bucket of 100 commands per connection, refilled at 20
   per second; a command over it gets an `error` event with code
   `rate_limited` and its id, and the connection stays open. A connection
-  that has 500 commands rejected within 10 seconds is closed with code 1008;
+  that has 500 commands rejected within 10 seconds is closed with code 1008.
+  The limit is per connection: a device may open several connections, and
+  each upgrade counts against the HTTP bucket above;
 - password checks: at most 4 Argon2 checks run at once across all clients; a
   login that gets no slot within 2 seconds is refused with `429` and
   `Retry-After: 1`.
@@ -94,15 +100,20 @@ list dune reads the client from `X-Forwarded-For` (the right-most address that
 is not itself a trusted proxy). Every other peer is the client, whatever it
 sends in that header, so a client cannot pick its own address.
 
-- Reverse proxy on the host (Caddy, nginx) reaching the container through the
-  published port: trust the Docker gateway of the compose network, for example
-  `DUNE_TRUSTED_PROXIES=172.16.0.0/12` (see `docker network inspect`), and
-  make the proxy set `X-Forwarded-For`. Publish the port on loopback only
-  (`127.0.0.1:7420:7420`) so nothing reaches dune except through the proxy.
-- Tailscale Serve on the host sets `X-Forwarded-For` the same way; trust the
-  gateway as above.
-- No proxy: leave `DUNE_TRUSTED_PROXIES` empty. Never trust a range that
-  clients can send from directly.
+- Reverse proxy (Caddy, nginx) or Tailscale Serve on the host, reaching the
+  container through the published port: those connections come from the
+  gateway of the compose network. `compose.yaml` pins that network to
+  `172.30.42.0/24` with the gateway `172.30.42.1`, so set
+  `DUNE_TRUSTED_PROXIES=172.30.42.1`, make the proxy set `X-Forwarded-For`
+  (Tailscale Serve does), and **publish the port on loopback only**
+  (`127.0.0.1:7420:7420` in `ports`). Otherwise traffic that Docker relays to
+  the container (for example over IPv6) also arrives from the gateway, and
+  any client could choose its address. If the subnet collides with another
+  network on the host, set `DUNE_SUBNET` and `DUNE_GATEWAY` and trust the new
+  gateway. Trust only that one address, never a whole range.
+- A proxy in another container on the `dune` network: trust that container's
+  address only.
+- No proxy: leave `DUNE_TRUSTED_PROXIES` empty.
 
 Do not publish port 7420 on the public internet.
 
@@ -131,6 +142,8 @@ entry and empty entries. The numeric limits must be at least 1.
 | `DUNE_UID`, `DUNE_GID` | Host user the `dune-agent` user is mapped to | `1000`, `1000` |
 | `DUNE_PROJECTS_ROOT` | Projects root inside the container (not used by the daemon yet) | `/work` |
 | `DUNE_TRUSTED_PROXIES` | Comma-separated IPs and CIDR ranges of proxies whose `X-Forwarded-For` is believed (see above) | none |
+| `DUNE_IPV6_PREFIX` | IPv6 clients share one budget per prefix of this length (32 to 128) | `64` |
+| `DUNE_SUBNET`, `DUNE_GATEWAY` | Compose only: subnet and gateway of the `dune` network | `172.30.42.0/24`, `172.30.42.1` |
 | `DUNE_HTTP_RATE_BURST` | HTTP requests per IP allowed back to back (every route but `/v1/health`) | `30` |
 | `DUNE_HTTP_RATE_PER_SEC` | HTTP requests per IP and second after the burst | `2` |
 | `DUNE_LOGIN_FAILURES` | Failed logins per IP within a minute | `5` |

@@ -6,7 +6,12 @@ services:
     image: ${DUNE_IMAGE:-ghcr.io/d4yvid/dune:latest}
     init: true
     ports:
+      # With a trusted reverse proxy or Tailscale Serve on this host, publish
+      # on loopback only so nothing else can reach dune as the gateway:
+      # - "127.0.0.1:7420:7420"
       - "7420:7420"
+    networks:
+      - dune
     restart: unless-stopped
     environment:
       # The host user that owns the files in /work (agents run as this id).
@@ -21,8 +26,11 @@ services:
       # DUNE_INSECURE_HTTP: "true"
       # DUNE_ALLOWED_ORIGINS: https://dune.example.ts.net
       # DUNE_FIXTURES: "true"
-      # Rate limits (docs/install/docker.md); trust the proxy in front, if any:
-      # DUNE_TRUSTED_PROXIES: 172.16.0.0/12
+      # Rate limits (docs/install/docker.md). Behind a reverse proxy or
+      # Tailscale Serve on this host, trust only the gateway of the `dune`
+      # network (connections through the published port come from it) and
+      # publish the port on 127.0.0.1 (see `ports` above):
+      # DUNE_TRUSTED_PROXIES: 172.30.42.1
       # DUNE_HTTP_RATE_BURST: "30"
       # DUNE_HTTP_RATE_PER_SEC: "2"
     # secrets:
@@ -40,6 +48,16 @@ services:
 # secrets:
 #   dune_password:
 #     file: ./dune-password.txt
+
+# A fixed subnet, so the gateway address to trust is known. If it collides
+# with another network on the host, set DUNE_SUBNET and DUNE_GATEWAY (and
+# trust the new gateway).
+networks:
+  dune:
+    ipam:
+      config:
+        - subnet: ${DUNE_SUBNET:-172.30.42.0/24}
+          gateway: ${DUNE_GATEWAY:-172.30.42.1}
 
 volumes:
   dune-data:

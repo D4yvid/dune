@@ -1,7 +1,7 @@
 //! `GET /v1/ws`: origin, failure-limit and token checks, then the upgrade.
 
 use std::net::IpAddr;
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 use axum::extract::State;
 use axum::extract::ws::WebSocketUpgrade;
@@ -12,7 +12,7 @@ use dune_store::devices;
 
 use super::SharedState;
 use super::http::{DEVICE_COOKIE, error_response};
-use super::limits::ClientIp;
+use super::limits::{ClientIp, rate_limited};
 use super::session;
 use crate::auth;
 use crate::hub::now_ms;
@@ -58,9 +58,10 @@ async fn check_token(
     ip: IpAddr,
     token_hash: &str,
 ) -> Result<String, Response> {
-    let Some(attempt) = state.token_failures.try_begin(ip, Instant::now()) else {
-        return Err(too_many_failures(ip));
-    };
+    let attempt = state
+        .token_failures
+        .try_begin(ip, Instant::now())
+        .map_err(|wait| too_many_failures(ip, wait))?;
 
     match authenticate(state, token_hash).await {
         Ok(Some(device_id)) => Ok(device_id),
@@ -77,10 +78,10 @@ async fn check_token(
     }
 }
 
-fn too_many_failures(ip: IpAddr) -> Response {
+fn too_many_failures(ip: IpAddr, wait: Duration) -> Response {
     tracing::warn!(%ip, "websocket refused: too many failed token checks");
 
-    error_response(StatusCode::TOO_MANY_REQUESTS, ErrorCode::RateLimited)
+    rate_limited(wait)
 }
 
 fn internal(err: &anyhow::Error) -> Response {

@@ -1,12 +1,10 @@
 //! Token buckets: a burst of requests, then a steady refill rate.
 
-use std::collections::HashMap;
 use std::net::IpAddr;
 use std::sync::{Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant};
 
-/// How often idle buckets are dropped from a [`KeyedBuckets`].
-const SWEEP_EVERY: Duration = Duration::from_secs(60);
+use super::table::{MAX_ENTRIES, ROOM_EVERY, Table};
 
 /// Size and refill speed of a bucket. Both are at least 1 when they come
 /// from the command line; smaller values are treated as 1 by the math.
@@ -77,26 +75,26 @@ impl TokenBucket {
 }
 
 /// One bucket per client IP. Buckets that refilled completely carry no
-/// information, so they are dropped every [`SWEEP_EVERY`]; memory stays
-/// bounded by the clients seen recently.
+/// information, so they are dropped on an interval; at most a fixed number
+/// of IPs is tracked (see [`super::table`]).
 #[derive(Debug)]
 pub struct KeyedBuckets {
     rate: Rate,
-    inner: Mutex<Keyed>,
-}
-
-#[derive(Debug, Default)]
-struct Keyed {
-    buckets: HashMap<IpAddr, TokenBucket>,
-    last_sweep: Option<Instant>,
+    inner: Mutex<Table<TokenBucket>>,
 }
 
 impl KeyedBuckets {
     #[must_use]
     pub fn new(rate: Rate) -> KeyedBuckets {
+        KeyedBuckets::with_capacity(rate, MAX_ENTRIES)
+    }
+
+    /// Like [`KeyedBuckets::new`], keeping at most `capacity` buckets.
+    #[must_use]
+    pub fn with_capacity(rate: Rate, capacity: usize) -> KeyedBuckets {
         KeyedBuckets {
             rate,
-            inner: Mutex::default(),
+            inner: Mutex::new(Table::new(capacity)),
         }
     }
 
@@ -105,18 +103,21 @@ impl KeyedBuckets {
         let rate = self.rate;
         let mut inner = self.lock();
 
-        inner.sweep(rate, now);
         inner
-            .buckets
-            .entry(ip)
-            .or_insert_with(|| TokenBucket::full(rate, now))
+            .entry(
+                ip,
+                now,
+                || TokenBucket::full(rate, now),
+                |bucket| bucket.is_full(rate, now),
+            )
+            .ok_or(ROOM_EVERY)?
             .try_take(rate, now)
     }
 
     /// Number of buckets currently kept.
     #[must_use]
     pub fn len(&self) -> usize {
-        self.lock().buckets.len()
+        self.lock().len()
     }
 
     /// Whether no bucket is kept.
@@ -125,21 +126,8 @@ impl KeyedBuckets {
         self.len() == 0
     }
 
-    fn lock(&self) -> MutexGuard<'_, Keyed> {
+    fn lock(&self) -> MutexGuard<'_, Table<TokenBucket>> {
         self.inner.lock().unwrap_or_else(PoisonError::into_inner)
-    }
-}
-
-impl Keyed {
-    fn sweep(&mut self, rate: Rate, now: Instant) {
-        let due = self
-            .last_sweep
-            .is_none_or(|last| now.saturating_duration_since(last) >= SWEEP_EVERY);
-
-        if due {
-            self.buckets.retain(|_, bucket| !bucket.is_full(rate, now));
-            self.last_sweep = Some(now);
-        }
     }
 }
 
@@ -155,6 +143,7 @@ pub fn retry_after_secs(wait: Duration) -> u64 {
 
 #[cfg(test)]
 mod tests {
+    use super::super::table::SWEEP_EVERY;
     use super::*;
 
     const RATE: Rate = Rate {
@@ -242,6 +231,25 @@ mod tests {
         }
         buckets.check(ip(2), start + SWEEP_EVERY).unwrap();
 
+        assert_eq!(buckets.len(), 2);
+    }
+
+    #[test]
+    fn a_full_table_refuses_new_clients_while_every_bucket_is_busy() {
+        let buckets = KeyedBuckets::with_capacity(RATE, 2);
+        let start = Instant::now();
+
+        buckets.check(ip(1), start).unwrap();
+        buckets.check(ip(2), start).unwrap();
+
+        assert!(buckets.check(ip(3), start).is_err());
+        assert!(buckets.check(ip(1), start).is_ok());
+
+        // Bucket 1 is empty, bucket 2 refills completely: it makes room.
+        buckets.check(ip(1), start).unwrap();
+        let later = start + Duration::from_secs(1);
+
+        assert!(buckets.check(ip(3), later).is_ok());
         assert_eq!(buckets.len(), 2);
     }
 
