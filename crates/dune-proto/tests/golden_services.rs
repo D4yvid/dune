@@ -3,6 +3,8 @@
 
 mod golden_support;
 
+use dune_proto::model::session::WorkMode;
+use dune_proto::{ClientFrame, Command};
 use golden_support::*;
 
 #[test]
@@ -131,48 +133,113 @@ fn event_usage_sample() {
 }
 
 const NEW_KINDS: &[&str] = &[
-    "session.delete",
-    "session.merge",
-    "session.switch_profile",
-    "project.init",
-    "project.env.build",
-    "engine.available",
-    "engine.install",
-    "engine.update",
-    "engine.remove",
-    "process.list",
-    "usage.subscribe",
-    "usage.unsubscribe",
-    "usage.history",
-    "session.merged",
-    "project.env",
-    "engine",
-    "usage.subscribed",
-    "session.deleted",
-    "engine.updated",
-    "engine.progress",
-    "usage.sample",
+    "command:session.delete",
+    "command:session.merge",
+    "command:session.switch_profile",
+    "command:project.init",
+    "command:project.env.build",
+    "command:engine.available",
+    "command:engine.install",
+    "command:engine.update",
+    "command:engine.remove",
+    "command:process.list",
+    "command:usage.subscribe",
+    "command:usage.unsubscribe",
+    "command:usage.history",
+    "command:project.create",
+    "command:project.import",
+    "reply:session.merged",
+    "reply:project.env",
+    "reply:engine.available",
+    "reply:engine",
+    "reply:process.list",
+    "reply:usage.subscribed",
+    "reply:usage.history",
+    "event:session.deleted",
+    "event:engine.updated",
+    "event:engine.progress",
+    "event:usage.sample",
 ];
+
+/// The kind each golden really carries, read from its JSON and prefixed with its channel.
+fn golden_kinds() -> Vec<String> {
+    let dir = format!("{}/tests/golden/v1", env!("CARGO_MANIFEST_DIR"));
+    let mut kinds = Vec::new();
+
+    for entry in std::fs::read_dir(dir).unwrap() {
+        let json: serde_json::Value =
+            serde_json::from_str(&std::fs::read_to_string(entry.unwrap().path()).unwrap()).unwrap();
+
+        if let Some(kind) = json["command"]["kind"].as_str() {
+            kinds.push(format!("command:{kind}"));
+        } else if let Some(kind) = json["data"]["reply"]["kind"].as_str() {
+            kinds.push(format!("reply:{kind}"));
+        } else if let Some(kind) = json["type"].as_str() {
+            kinds.push(format!("event:{kind}"));
+        }
+    }
+
+    kinds
+}
 
 #[test]
 fn every_new_kind_has_a_golden() {
-    let dir = format!("{}/tests/golden/v1", env!("CARGO_MANIFEST_DIR"));
-    let all: String = std::fs::read_dir(dir)
-        .unwrap()
-        .map(|entry| std::fs::read_to_string(entry.unwrap().path()).unwrap())
-        .collect();
+    let kinds = golden_kinds();
 
     for kind in NEW_KINDS {
-        let quoted = format!("\"{kind}\"");
-
-        assert!(all.contains(&quoted), "no golden covers {kind}");
+        assert!(
+            kinds.iter().any(|found| found == kind),
+            "no golden covers {kind}"
+        );
     }
 }
 
 #[test]
-fn a_worktree_start_keeps_its_mode_and_base() {
-    let expected = fixture("command-session-start-worktree.json");
+fn a_worktree_start_decodes_with_its_mode_and_base() {
+    let frame: ClientFrame =
+        serde_json::from_value(fixture("command-session-start-worktree.json")).unwrap();
 
-    assert_eq!(expected["command"]["mode"], "worktree");
-    assert_eq!(expected["command"]["base"], "main");
+    match frame {
+        ClientFrame::Command(c) => match c.command {
+            Command::SessionStart { mode, base, .. } => {
+                assert_eq!(mode, Some(WorkMode::Worktree));
+                assert_eq!(base.as_deref(), Some("main"));
+            }
+            other => panic!("expected session.start, got {other:?}"),
+        },
+        other => panic!("expected a command, got {other:?}"),
+    }
+}
+
+#[test]
+fn command_project_create_with_init_profile() {
+    assert_client_roundtrip("command-project-create.json");
+}
+
+#[test]
+fn command_project_import_with_init_profile() {
+    assert_client_roundtrip("command-project-import.json");
+}
+
+#[test]
+fn project_create_and_import_decode_without_the_init_profile() {
+    let create: Command = serde_json::from_str(r#"{"kind":"project.create","name":"a"}"#).unwrap();
+    let import: Command =
+        serde_json::from_str(r#"{"kind":"project.import","name":"a","path":"/p","url":null}"#)
+            .unwrap();
+
+    assert!(matches!(
+        create,
+        Command::ProjectCreate {
+            init_profile_id: None,
+            ..
+        }
+    ));
+    assert!(matches!(
+        import,
+        Command::ProjectImport {
+            init_profile_id: None,
+            ..
+        }
+    ));
 }
