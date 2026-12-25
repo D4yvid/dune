@@ -15,3 +15,18 @@ test('toggles aria-expanded and hides its members', async () => {
   expect(screen.queryByText('Tony')).toBeNull();
   expect(header).toHaveTextContent('5');
 });
+
+test('draws the team icon at 12px in a square of its tone', () => {
+  const { container } = render(TeamGroup, {
+    name: 'Quality',
+    icon: 'shield',
+    tone: 'green',
+    count: 3,
+    children: text('Saul'),
+  });
+
+  const badge = container.querySelector('.badge');
+
+  expect(badge).toHaveAttribute('data-tone', 'green');
+  expect(badge?.querySelector('svg')).toHaveAttribute('width', '12');
+});

@@ -44,7 +44,11 @@ test('long labels truncate with an ellipsis and keep the full text as a title', 
 });
 
 test('draws its icon at 18px beside 16.5px text', () => {
-  const { container } = render(SidebarItem, { icon: 'inbox', href: '/inbox', children: text('Inbox') });
+  const { container } = render(SidebarItem, {
+    icon: 'inbox',
+    href: '/inbox',
+    children: text('Inbox'),
+  });
 
   expect(container.querySelector('a')).toHaveAttribute('data-text', 'default');
   expect(container.querySelector('a svg')).toHaveAttribute('width', '18');

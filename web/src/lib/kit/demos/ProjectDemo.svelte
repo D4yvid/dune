@@ -66,7 +66,7 @@ const busy = seedMachines.filter((m) => m.used_by.length > 0);
 
 <KitSection title="Team and machines">
   <div class="column">
-    <TeamGroup name="Devs" icon="code" count={devs.length}>
+    <TeamGroup name="Devs" icon="code" tone="blue" count={devs.length}>
       {#each devs as agent (agent.name)}<MemberRow {agent} />{/each}
     </TeamGroup>
     {#each busy as machine (machine.id)}

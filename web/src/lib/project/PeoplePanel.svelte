@@ -8,6 +8,7 @@ import TeamGroup from '../components/TeamGroup.svelte';
 import { type IconName, iconPaths } from '../icons/paths.ts';
 import type { Agent } from '../proto/Agent.ts';
 import { liveWorkspace } from './live.svelte.ts';
+import { teamTone } from './team-tone.ts';
 
 let { projectId }: { projectId: string } = $props();
 
@@ -39,7 +40,7 @@ const usersOf = (usedBy: string[]): Agent[] => data.agents.filter((a) => usedBy.
 <div class="people">
   <SectionHeader>TEAM</SectionHeader>
   {#each data.teams as { team, members } (team.id)}
-    <TeamGroup name={team.name} icon={teamIcon(team.icon)} count={members.length}>
+    <TeamGroup name={team.name} icon={teamIcon(team.icon)} tone={teamTone(team.icon)} count={members.length}>
       {#each members as agent (agent.name)}
         <MemberRow {agent}>
           {#snippet hover(picture)}
