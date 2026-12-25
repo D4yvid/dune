@@ -186,7 +186,8 @@ fn launch(ctx: &Context, spec: &HolderSpec, request: &SpawnHolder, dir: &OwnedFd
         mode: 0o640,
     };
 
-    let started = command(spec, request, dir, log).and_then(|command| start(command, &ctx.holders));
+    let started = command(spec, request, dir, log)
+        .and_then(|command| start(command, &ctx.holders, &request.session));
     let Holder { pid, group, exited } = match started {
         Ok(holder) => holder,
         Err(error) => return Reply::failed(format!("cannot start the holder: {error}")),

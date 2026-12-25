@@ -9,13 +9,32 @@ use tokio::time::Instant;
 
 use dune_acp::process::AgentGroup;
 
-/// Live holder process groups by leader pid.
+/// A holder's session and its process group.
+type Held = (String, Arc<AgentGroup>);
+
+/// Live holder process groups by leader pid, with the session each one holds.
 #[derive(Clone, Debug, Default)]
-pub struct Holders(Arc<Mutex<HashMap<u32, Arc<AgentGroup>>>>);
+pub struct Holders(Arc<Mutex<HashMap<u32, Held>>>);
 
 impl Holders {
-    pub(crate) fn insert(&self, pid: u32, group: Arc<AgentGroup>) {
-        self.lock().insert(pid, group);
+    pub(crate) fn insert(&self, pid: u32, session: &str, group: Arc<AgentGroup>) {
+        self.lock().insert(pid, (session.to_owned(), group));
+    }
+
+    /// SIGKILLs the holder group of `session`; `false` when none runs.
+    pub fn kill_session(&self, session: &str) -> bool {
+        let groups: Vec<Arc<AgentGroup>> = self
+            .lock()
+            .values()
+            .filter(|(held, _)| held == session)
+            .map(|(_, group)| Arc::clone(group))
+            .collect();
+
+        for group in &groups {
+            group.kill();
+        }
+
+        !groups.is_empty()
     }
 
     pub(crate) fn remove(&self, pid: u32) {
@@ -25,14 +44,18 @@ impl Holders {
     /// SIGKILLs every holder group that is still running. Each holder's sandbox runs with
     /// `--die-with-parent`, so its PID namespace and every agent in it go with it.
     pub fn kill_all(&self) {
-        let groups: Vec<Arc<AgentGroup>> = self.lock().values().cloned().collect();
+        let groups: Vec<Arc<AgentGroup>> = self
+            .lock()
+            .values()
+            .map(|(_, group)| Arc::clone(group))
+            .collect();
 
         for group in groups {
             group.kill();
         }
     }
 
-    fn lock(&self) -> std::sync::MutexGuard<'_, HashMap<u32, Arc<AgentGroup>>> {
+    fn lock(&self) -> std::sync::MutexGuard<'_, HashMap<u32, Held>> {
         self.0.lock().unwrap_or_else(PoisonError::into_inner)
     }
 }
@@ -122,6 +145,32 @@ impl Drop for Claim {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn killing_a_session_kills_only_its_holder_group() {
+        use std::os::unix::process::CommandExt;
+
+        let spawn = || {
+            std::process::Command::new("sleep")
+                .arg("30")
+                .process_group(0)
+                .spawn()
+                .unwrap()
+        };
+        let (mut mine, mut other) = (spawn(), spawn());
+        let holders = Holders::default();
+
+        holders.insert(mine.id(), "s_1", Arc::new(AgentGroup::new(mine.id())));
+        holders.insert(other.id(), "s_2", Arc::new(AgentGroup::new(other.id())));
+
+        assert!(holders.kill_session("s_1"));
+        assert!(!holders.kill_session("s_3"));
+        assert!(mine.wait().is_ok());
+        assert!(other.try_wait().unwrap().is_none());
+
+        other.kill().unwrap();
+        other.wait().unwrap();
+    }
 
     #[test]
     fn a_claim_after_stop_is_refused() {

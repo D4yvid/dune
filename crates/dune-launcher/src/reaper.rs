@@ -28,10 +28,11 @@ pub struct Holder {
 /// Forks the holder on the thread that then waits for it and reaps it, so the `Child` never
 /// crosses threads. No parent-death signal ties the holder to that thread (bwrap and its
 /// `--die-with-parent` run under the holder), so a holder outlives whoever asked for it.
-pub fn start(mut command: Command, holders: &Holders) -> io::Result<Holder> {
+pub fn start(mut command: Command, holders: &Holders, session: &str) -> io::Result<Holder> {
     let (started, on_start) = mpsc::channel();
     let (sender, exited) = mpsc::channel();
     let registry = holders.clone();
+    let session = session.to_owned();
 
     std::thread::Builder::new()
         .name("holder".to_owned())
@@ -48,7 +49,7 @@ pub fn start(mut command: Command, holders: &Holders) -> io::Result<Holder> {
             let pid = child.id();
             let group = Arc::new(AgentGroup::new(pid));
 
-            registry.insert(pid, Arc::clone(&group));
+            registry.insert(pid, &session, Arc::clone(&group));
 
             let _ = started.send(Ok((pid, Arc::clone(&group))));
 

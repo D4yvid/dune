@@ -109,6 +109,12 @@ pub async fn dispatch(request: Request, ctx: Arc<Context>) -> Reply {
         Request::CreateProject { name } => projects::create(&ctx, &name).await,
         Request::CloneProject { name, url } => projects::clone(&ctx, &name, &url).await,
         Request::ImportProject { path } => import(ctx, &path).await,
+        Request::KillHolder { session } => match crate::policy::check_session_id(&session) {
+            Ok(()) => Reply::Killed {
+                found: ctx.holders.kill_session(&session),
+            },
+            Err(error) => Reply::bad_request(error.0),
+        },
     }
 }
 
@@ -126,5 +132,6 @@ fn op_name(request: &Request) -> &'static str {
         Request::CreateProject { .. } => "create_project",
         Request::CloneProject { .. } => "clone_project",
         Request::ImportProject { .. } => "import_project",
+        Request::KillHolder { .. } => "kill_holder",
     }
 }

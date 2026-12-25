@@ -18,9 +18,21 @@ pub const LAUNCHER_PROTOCOL: u64 = 1;
 #[serde(tag = "op", rename_all = "snake_case")]
 pub enum Request {
     SpawnHolder(SpawnHolder),
-    CreateProject { name: String },
-    CloneProject { name: String, url: String },
-    ImportProject { path: PathBuf },
+    CreateProject {
+        name: String,
+    },
+    CloneProject {
+        name: String,
+        url: String,
+    },
+    ImportProject {
+        path: PathBuf,
+    },
+    /// Stop the holder of `session` (its whole process group), for a holder that no longer
+    /// answers its socket.
+    KillHolder {
+        session: String,
+    },
 }
 
 /// Start a holder for `session` that runs `engine_argv` in the sandbox.
@@ -88,9 +100,21 @@ pub enum ErrorCode {
 /// One reply.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Reply {
-    Holder { socket: PathBuf, pid: u32 },
-    Project { path: PathBuf },
-    Error { error: ErrorCode, message: String },
+    Holder {
+        socket: PathBuf,
+        pid: u32,
+    },
+    Project {
+        path: PathBuf,
+    },
+    /// The answer to `kill_holder`: whether a holder ran for the session.
+    Killed {
+        found: bool,
+    },
+    Error {
+        error: ErrorCode,
+        message: String,
+    },
 }
 
 /// Every field a reply may carry; which ones are set tells the variant.
@@ -100,6 +124,7 @@ struct RawReply {
     socket: Option<PathBuf>,
     pid: Option<u32>,
     path: Option<PathBuf>,
+    killed: Option<bool>,
     error: Option<ErrorCode>,
     #[serde(default)]
     message: String,
@@ -126,6 +151,7 @@ impl Reply {
         match self {
             Self::Holder { socket, pid } => json!({"ok": true, "socket": socket, "pid": pid}),
             Self::Project { path } => json!({"ok": true, "path": path}),
+            Self::Killed { found } => json!({"ok": true, "killed": found}),
             Self::Error { error, message } => {
                 json!({"ok": false, "error": error, "message": message})
             }
@@ -156,6 +182,11 @@ impl Reply {
                 path: Some(path),
                 ..
             } => Ok(Self::Project { path }),
+            RawReply {
+                ok: true,
+                killed: Some(found),
+                ..
+            } => Ok(Self::Killed { found }),
             _ => Err(format!("bad launcher reply: {line}")),
         }
     }

@@ -46,6 +46,12 @@ fn every_op_decodes() {
         }
     );
     assert_eq!(
+        decode_request(r#"{"v":1,"op":"kill_holder","session":"s_0123456789abcdef"}"#).unwrap(),
+        Request::KillHolder {
+            session: "s_0123456789abcdef".to_owned()
+        }
+    );
+    assert_eq!(
         decode_request(r#"{"v":1,"op":"import_project","path":"/work/a"}"#).unwrap(),
         Request::ImportProject {
             path: PathBuf::from("/work/a")
@@ -134,6 +140,10 @@ fn replies_have_the_exact_wire_shapes() {
         json!({"ok": true, "path": "/work/a"})
     );
     assert_eq!(
+        line(Reply::Killed { found: true }),
+        json!({"ok": true, "killed": true})
+    );
+    assert_eq!(
         line(Reply::error(ErrorCode::Forbidden, "no")),
         json!({"ok": false, "error": "forbidden", "message": "no"})
     );
@@ -167,6 +177,7 @@ fn requests_and_replies_round_trip() {
         Reply::Project {
             path: PathBuf::from("/work/a"),
         },
+        Reply::Killed { found: false },
         Reply::error(ErrorCode::Conflict, "exists"),
     ] {
         assert_eq!(Reply::decode(&reply.to_line()).unwrap(), reply);

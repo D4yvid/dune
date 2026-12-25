@@ -194,3 +194,21 @@ async fn a_spawn_after_the_stop_fails_and_creates_nothing() {
     );
     assert!(!fixture.root.parent().unwrap().join("home").exists());
 }
+
+#[tokio::test]
+async fn killing_a_holder_checks_the_session_id_and_reports_whether_one_ran() {
+    let fixture = start(rustix::process::geteuid().as_raw());
+    let kill = |session: &str| Request::KillHolder {
+        session: session.to_owned(),
+    };
+
+    let reply = send(&fixture.socket, &kill("s_0123456789abcdef"))
+        .await
+        .unwrap();
+
+    assert_eq!(reply, Reply::Killed { found: false });
+
+    let reply = send(&fixture.socket, &kill("../x")).await.unwrap();
+
+    assert_eq!(code(reply), ErrorCode::BadRequest);
+}
