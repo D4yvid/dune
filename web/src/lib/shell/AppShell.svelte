@@ -14,7 +14,6 @@ let {
   sidebar,
   aside,
   asideTitle = 'Details',
-  drawerOpen = false,
   ondrawer = () => {},
   levels = [],
   children,
@@ -29,15 +28,11 @@ let {
   aside?: Snippet;
   /** The side column's name, on top of its page on phones. */
   asideTitle?: string;
-  /** Phones: the side column is open, as one more page on the stack. */
-  drawerOpen?: boolean;
   ondrawer?: (open: boolean) => void;
   /** Phones: the stack of pushed pages; only the top one is live. */
   levels?: Level[];
   children: Snippet;
 } = $props();
-
-const ASIDE = 'aside';
 
 // One tree for both widths: wide screens show the center beside the sidebar
 // (split), phones stack it on top. Crossing the breakpoint keeps it mounted.
@@ -46,16 +41,16 @@ const panels = $derived.by(() => {
 
   if (!pushed) return [];
 
-  const pages =
-    levels.length > 0
-      ? levels.map((l) => ({ id: l.id, axis: 'x' as const }))
-      : [{ id: 'center', axis: 'x' as const }];
-
-  // The side column opens as one more page on top, so back and its gesture close it.
-  return drawerOpen && aside ? [...pages, { id: ASIDE, axis: 'x' as const }] : pages;
+  return levels.length > 0
+    ? levels.map((l) => ({ id: l.id, axis: 'x' as const }))
+    : [{ id: 'center', axis: 'x' as const }];
 });
-/** The top page that is not the side column: the live one; the rest show still copies. */
-const liveId = $derived(panels.filter((p) => p.id !== ASIDE).at(-1)?.id);
+const levelOf = (id: string) => levels.find((l) => l.id === id);
+/** The top page level is live; so is the side column when it is open right on top of it. */
+const livePage = $derived(
+  narrow && pushed ? (levels.filter((l) => !l.aside).at(-1)?.id ?? 'center') : 'center',
+);
+const liveAside = $derived(levels.at(-1)?.aside ? levels.at(-1)?.id : undefined);
 const stillOf = (id: string) => levels.find((l) => l.id === id)?.still ?? null;
 
 /** A level below the top shows the still copy of its page. */
@@ -98,21 +93,21 @@ $effect(() => {
 {/snippet}
 
 <div class="shell">
-  <ViewStack {base} {panels} split={!narrow} onPop={() => (narrow && drawerOpen ? ondrawer(false) : onback())}>
+  <ViewStack {base} {panels} split={!narrow} onPop={() => (narrow && liveAside ? ondrawer(false) : onback())}>
     {#snippet renderPanel(panel: ViewPanel)}
-      {#if panel.id === ASIDE && aside}
-        <div class="aside-page">
+      {#if panel.id === liveAside && aside}
+        <div class="aside-page" data-live="aside">
           <header class="aside-head">
             <button type="button" class="aside-back" aria-label="Back" onclick={() => { backSlide.ownBack(); ondrawer(false); }}><Icon name="chevron-left" /></button>
             <span class="aside-title">{asideTitle}</span>
           </header>
           <div class="aside-body">{@render aside()}</div>
         </div>
-      {:else if panel.id !== liveId}
+      {:else if levelOf(panel.id)?.aside || panel.id !== livePage}
         <div class="panel still" {@attach showStill(stillOf(panel.id))}></div>
       {:else}
       <div class={['panel', { 'with-aside': aside && !narrow }]}>
-        <main class="center" tabindex="-1" bind:this={center}>{@render children()}</main>
+        <main class="center" tabindex="-1" data-live="page" bind:this={center}>{@render children()}</main>
         {#if aside && !narrow}
           <aside class="right" aria-label="Team and machines">{@render aside()}</aside>
         {/if}

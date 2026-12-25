@@ -1,16 +1,14 @@
 <script lang="ts">
-import { ContextMenu } from 'bits-ui';
 import { workspace } from '../adapters/index.ts';
 import Avatar from '../components/Avatar.svelte';
 import Badge from '../components/Badge.svelte';
 import Icon from '../components/Icon.svelte';
 import SectionHeader from '../components/SectionHeader.svelte';
 import SidebarItem from '../components/SidebarItem.svelte';
+import BackMenu from './BackMenu.svelte';
 import DocFolderList from './DocFolderList.svelte';
 import { docTree, folderOf } from './doc-tree.ts';
 import { liveWorkspace, pendingIn } from './live.svelte.ts';
-import { navHistory } from '../shell/nav-history.svelte.ts';
-import { pageLook } from './page-icon.ts';
 import { sidebarFolds } from './sidebar-folds.svelte.ts';
 import { terminalsOf } from './terminal/sessions.svelte.ts';
 import { CODEBASE, PROJECT } from './tools.ts';
@@ -50,7 +48,6 @@ const data = $derived.by(() => {
   };
 });
 const base = $derived(`/p/${projectId}`);
-const behind = $derived(navHistory.behind(projectId));
 const openTerminals = $derived(terminalsOf(projectId).tabs.length);
 /** Folders the owner opened or closed; the rest follow the open doc. */
 let toggled = $state<Record<string, boolean>>({});
@@ -67,33 +64,7 @@ const toggle = (path: string) => {
   <header class="segment">
     <Avatar name={data.project?.name ?? projectId} src={data.project?.icon ?? null} size={22} />
     <span class="name">{data.project?.name ?? projectId}</span>
-    <!-- Back stays in this project; a right click lists where the owner was, as a browser's does. -->
-    <ContextMenu.Root>
-      <ContextMenu.Trigger>
-        {#snippet child({ props })}
-          <button
-            {...props}
-            type="button"
-            class="step"
-            aria-label="Go back"
-            title="Go back · right click for history"
-            disabled={behind.length === 0}
-            onclick={() => navHistory.back(projectId)}><Icon name="chevron-left" /></button
-          >
-        {/snippet}
-      </ContextMenu.Trigger>
-      <ContextMenu.Portal>
-        <ContextMenu.Content class="dune-menu">
-          {#each behind as visit (visit.index)}
-            <ContextMenu.Item class="dune-menu-item" onSelect={() => navHistory.go(visit)}>
-              <Icon name={pageLook(visit.path).icon} /><span class="visit">{pageLook(visit.path).label ?? visit.label}</span>
-            </ContextMenu.Item>
-          {:else}
-            <p class="no-history">Nothing behind in this project</p>
-          {/each}
-        </ContextMenu.Content>
-      </ContextMenu.Portal>
-    </ContextMenu.Root>
+    <BackMenu {projectId} />
     <a
       class={['cog', { active: activePath === `${base}/settings` }]}
       href="{base}/settings"
@@ -198,7 +169,6 @@ const toggle = (path: string) => {
     white-space: nowrap;
   }
 
-  .step,
   .cog {
     display: grid;
     place-items: center;
@@ -207,32 +177,7 @@ const toggle = (path: string) => {
     color: var(--fg-bright);
   }
 
-  .step {
-    padding: 0;
-    border: 0;
-    background: none;
-    color: var(--fg-bright);
-    cursor: pointer;
-  }
 
-  .visit {
-    max-width: 280px;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-  }
-
-  .no-history {
-    padding: var(--space-3) var(--space-4);
-    color: var(--grey);
-  }
-
-  .step:disabled {
-    color: var(--grey);
-    cursor: default;
-  }
-
-  .step:hover:not(:disabled),
   .cog:hover {
     background: var(--bg1);
     color: var(--fg-bright);

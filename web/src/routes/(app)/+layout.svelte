@@ -1,5 +1,5 @@
 <script lang="ts">
-import { onMount, type Snippet, tick } from 'svelte';
+import { onMount, type Snippet, tick, untrack } from 'svelte';
 import { afterNavigate, beforeNavigate, goto, pushState } from '$app/navigation';
 import { routeStack } from '#lib/navigation/route-stack.svelte.ts';
 import { page } from '$app/state';
@@ -60,7 +60,29 @@ let hasHistory = false;
 const stack = routeStack();
 
 beforeNavigate(() => {
-  stack.keep(viewport.narrow ? document.querySelector('main') : null);
+  if (!viewport.narrow) return stack.keep(null);
+
+  const side = document.querySelector('[data-live="aside"]');
+  const main = document.querySelector('[data-live="page"]');
+
+  stack.keep(side ?? main, side ? main : null);
+});
+
+// The side column's shallow history entry: back or forward on the same page closes or opens it.
+let seenHref = '';
+
+$effect(() => {
+  const href = page.url.href;
+  const open = page.state.drawer === true;
+
+  untrack(() => {
+    if (href === seenHref) {
+      if (open) stack.openAside();
+      else stack.closeAside();
+    }
+
+    seenHref = href;
+  });
 });
 
 afterNavigate((navigation) => {
@@ -195,8 +217,12 @@ const rightPanel = $derived.by(() => {
     onback={back}
     aside={projectId && rightPanel ? aside : undefined}
     asideTitle={ASIDE_TITLES[rightPanel ?? ''] ?? 'Details'}
-    drawerOpen={page.state.drawer === true}
-    ondrawer={(open) => (open ? pushState('', { drawer: true }) : history.back())}
+    ondrawer={(open) => {
+      if (!open) return history.back();
+
+      stack.openAside();
+      pushState('', { drawer: true });
+    }}
     levels={stack.levels}
   >
     {#snippet rail()}

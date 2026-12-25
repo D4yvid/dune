@@ -21,3 +21,29 @@ test('forward steps push levels with a still copy below; back pops them; a sideb
   stack.arrive(false, 'link');
   expect(stack.levels).toEqual([]);
 });
+
+test('the side column is a level: a page opened from it keeps its copy, and back returns to it live', () => {
+  const stack = routeStack();
+  const page = document.createElement('main');
+  const side = document.createElement('div');
+
+  page.textContent = 'channel';
+  side.textContent = 'team';
+  stack.arrive(true, 'link');
+  stack.openAside();
+  stack.openAside();
+  expect(stack.levels.map((l) => Boolean(l.aside))).toEqual([false, true]);
+
+  stack.keep(side, page);
+  stack.arrive(true, 'link');
+  expect(stack.levels.map((l) => l.still?.textContent ?? null)).toEqual(['channel', 'team', null]);
+
+  stack.arrive(true, 'popstate', -1);
+  expect(stack.levels.map((l) => [Boolean(l.aside), l.still])).toEqual([
+    [false, null],
+    [true, null],
+  ]);
+
+  stack.closeAside();
+  expect(stack.levels).toHaveLength(1);
+});
