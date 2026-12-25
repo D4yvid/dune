@@ -1,5 +1,6 @@
 <script lang="ts">
 import FileChips from './FileChips.svelte';
+import AttachMenu from './AttachMenu.svelte';
 import Icon from './Icon.svelte';
 
 let {
@@ -16,7 +17,6 @@ let {
 const id = $props.id();
 let body = $state('');
 let files = $state<File[]>([]);
-let picker = $state<HTMLInputElement | null>(null);
 const ready = $derived(body.trim() !== '' || files.length > 0);
 
 function send() {
@@ -33,11 +33,6 @@ function onkeydown(event: KeyboardEvent) {
   event.preventDefault();
   send();
 }
-
-function onpick(event: Event & { currentTarget: HTMLInputElement }) {
-  files = [...files, ...(event.currentTarget.files ?? [])];
-  event.currentTarget.value = '';
-}
 </script>
 
 <form
@@ -49,10 +44,7 @@ function onpick(event: Event & { currentTarget: HTMLInputElement }) {
 >
   <FileChips bind:files />
   <div class="row">
-    <button type="button" class="composer-button" aria-label="Attach files" onclick={() => picker?.click()}>
-      <Icon name="plus" />
-    </button>
-    <input class="visually-hidden" type="file" multiple tabindex="-1" bind:this={picker} onchange={onpick} />
+    <AttachMenu onfiles={(picked) => (files = [...files, ...picked])} />
     <label class="visually-hidden" for="{id}-body">Message</label>
     <textarea id="{id}-body" class="grow" rows="1" {placeholder} bind:value={body} {onkeydown}></textarea>
     {#if ready}

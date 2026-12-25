@@ -60,3 +60,13 @@ export const ago = (at: number, now: number = Date.now()) => {
 
   return hours < 48 ? `${hours}h ago` : `${Math.round(hours / 24)}d ago`;
 };
+
+/** The labels an item can carry besides its kind, each with its colour. */
+export const LABEL_COLOR: Record<string, string> = {
+  android: 'var(--green)',
+  security: 'var(--red)',
+  regression: 'var(--orange)',
+  flaky: 'var(--yellow)',
+  performance: 'var(--aqua)',
+  'needs-design': 'var(--purple)',
+};

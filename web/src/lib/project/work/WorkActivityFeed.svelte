@@ -36,7 +36,6 @@ const pictureOf = (name: string) => agents.find((a) => a.name === name)?.picture
       </li>
     {/each}
     <li class="new">
-      <span class="mark"><Avatar name="you" size={20} /></span>
       <ChatInput placeholder="Leave a comment…" onsend={(body) => oncomment(body)} />
     </li>
   </ol>
@@ -99,6 +98,8 @@ const pictureOf = (name: string) => agents.find((a) => a.name === name)?.picture
   }
 
   .new {
+    display: block;
     margin-top: var(--space-3);
+    background: var(--bg0);
   }
 </style>

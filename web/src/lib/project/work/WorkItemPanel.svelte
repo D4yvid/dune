@@ -9,11 +9,19 @@ import type { IconName } from '../../icons/paths.ts';
 import PriorityGlyph from './PriorityGlyph.svelte';
 import StateGlyph from './StateGlyph.svelte';
 import { workVersion } from './work-live.svelte.ts';
-import { KIND_COLOR, KIND_LABEL, PRIORITY_LABEL, STATE_LABEL, STATES } from './work-tone.ts';
+import {
+  KIND_COLOR,
+  KIND_LABEL,
+  LABEL_COLOR,
+  PRIORITY_LABEL,
+  STATE_LABEL,
+  STATES,
+} from './work-tone.ts';
 
-/** Beside an open work item: its properties (the state can change here), labels and the items around it. */
+/** Beside an open work item: its properties and labels as borderless selects, and the items around it. */
 let { projectId, itemId }: { projectId: string; itemId: string } = $props();
 
+const NOBODY = '';
 const version = workVersion();
 const items = $derived.by(() => {
   void version.value;
@@ -21,45 +29,86 @@ const items = $derived.by(() => {
   return workItems.list(projectId);
 });
 const item = $derived(items.find((w) => w.id === itemId));
-const team = $derived(workspace.teams(projectId).find((t) => t.id === item?.team_id));
-const agent = $derived(workspace.agents(projectId).find((a) => a.name === item?.assignee));
+const teams = $derived(workspace.teams(projectId));
+const agents = $derived(workspace.agents(projectId));
 const waitsOn = $derived(items.filter((w) => item?.depends_on.includes(w.id)));
 const blocks = $derived(items.filter((w) => w.depends_on.includes(itemId)));
+const stateOptions = STATES.map((s) => ({ value: s, label: STATE_LABEL[s] }));
+const priorityOptions = [1, 2, 3, 4, 0].map((p) => ({
+  value: String(p),
+  label: PRIORITY_LABEL[p] ?? '',
+}));
+const teamOptions = $derived(
+  teams.map((t) => ({ value: t.id, label: t.name, icon: t.icon as IconName })),
+);
+const agentOptions = $derived([
+  { value: NOBODY, label: 'Unassigned', icon: 'user' as IconName },
+  ...agents.map((a) => ({ value: a.name, label: a.name })),
+]);
+const labelOptions = $derived(
+  Object.keys(LABEL_COLOR)
+    .filter((l) => !item?.labels.includes(l))
+    .map((l) => ({ value: l, label: l })),
+);
+const pictureOf = (name: string) => agents.find((a) => a.name === name)?.picture ?? null;
 </script>
 
 {#snippet related(list: typeof items)}
   {#each list as w (w.id)}
-    <a class="row link" href="/p/{projectId}/w/{w.id}"><StateGlyph state={w.state} /><span class="id">{w.id}</span><span class="ellipsis">{w.title}</span></a>
+    <a class="row link" href="/p/{projectId}/w/{w.id}">
+      <StateGlyph state={w.state} /><span class="id">{w.id}</span><span class="ellipsis">{w.title}</span>
+    </a>
   {/each}
+{/snippet}
+
+{#snippet stateLead(value: string)}<StateGlyph state={value as WorkItemState} />{/snippet}
+{#snippet priorityLead(value: string)}<PriorityGlyph priority={Number(value)} />{/snippet}
+{#snippet agentLead(value: string)}
+  {#if value === NOBODY}<Icon name="user" />{:else}<Avatar name={value} src={pictureOf(value)} size={18} />{/if}
 {/snippet}
 
 {#if item}
   <div class="panel">
     <PanelSection title="Properties">
       <div class="row">
-        <StateGlyph state={item.state} />
-        <span class="grow"
-          ><Select
-            label="State"
-            hideLabel
-            options={STATES.map((st) => ({ value: st, label: STATE_LABEL[st] }))}
-            value={item.state}
-            onchange={(next) => workItems.move(itemId, next as WorkItemState)}
-          /></span
-        >
+        <Select borderless chevron={false} hideLabel label="State" options={stateOptions} value={item.state} lead={stateLead}
+          onchange={(next) => workItems.update(itemId, { state: next as WorkItemState })} />
       </div>
-      {#if team}<p class="row"><Icon name={team.icon as IconName} />{team.name}</p>{/if}
-      <p class="row"><PriorityGlyph priority={item.priority} />{PRIORITY_LABEL[item.priority] ?? PRIORITY_LABEL[0]}</p>
-      <p class="row">
-        {#if item.assignee}<Avatar name={item.assignee} src={agent?.picture ?? null} size={18} />{item.assignee}{#if agent}<span class="dim">{agent.role}</span>{/if}
-        {:else}<Icon name="user" /><span class="dim">Unassigned</span>{/if}
-      </p>
-      <p class="row"><Icon name="user" /><span class="dim">Created by</span> {item.creator}</p>
+      <div class="row">
+        <Select borderless chevron={false} hideLabel label="Team" options={teamOptions} value={item.team_id ?? ''}
+          onchange={(next) => workItems.update(itemId, { team_id: next })} />
+      </div>
+      <div class="row">
+        <Select borderless chevron={false} hideLabel label="Priority" options={priorityOptions} value={String(item.priority)}
+          lead={priorityLead} onchange={(next) => workItems.update(itemId, { priority: Number(next) })} />
+      </div>
+      <div class="row">
+        <Select borderless chevron={false} hideLabel label="Assigned to" options={agentOptions} value={item.assignee ?? NOBODY}
+          lead={agentLead} onchange={(next) => workItems.update(itemId, { assignee: next === NOBODY ? null : next })} />
+      </div>
+      <p class="row dim"><Icon name="user" />Created by {item.creator}</p>
     </PanelSection>
 
     <PanelSection title="Labels">
-      <p class="row"><span class="chip" style:--kind={KIND_COLOR[item.kind]}><span class="dot"></span>{KIND_LABEL[item.kind]}</span>
-        {#if item.severity}<span class="chip sev">severity {item.severity}</span>{/if}</p>
+      <div class="labels">
+        <span class="chip" style:--tone={KIND_COLOR[item.kind]}><span class="dot"></span>{KIND_LABEL[item.kind]}</span>
+        {#if item.severity}<span class="chip" style:--tone="var(--orange)"><span class="dot"></span>severity {item.severity}</span>{/if}
+        {#each item.labels as label (label)}
+          <span class="chip" style:--tone={LABEL_COLOR[label] ?? 'var(--grey)'}>
+            <span class="dot"></span>{label}
+            <button type="button" class="remove" aria-label="Remove {label}"
+              onclick={() => workItems.update(itemId, { labels: item.labels.filter((l) => l !== label) })}><Icon name="close" /></button>
+          </span>
+        {/each}
+      </div>
+      {#if labelOptions.length}
+        <div class="row">
+          {#key item.labels.join()}
+            <Select borderless chevron={false} hideLabel label="Add label" placeholder="Add label" icon="plus" options={labelOptions}
+              onchange={(next) => workItems.update(itemId, { labels: [...item.labels, next] })} />
+          {/key}
+        </div>
+      {/if}
     </PanelSection>
 
     {#if waitsOn.length}<PanelSection title="Waits on · {waitsOn.length}">{@render related(waitsOn)}</PanelSection>{/if}
@@ -83,12 +132,13 @@ const blocks = $derived(items.filter((w) => w.depends_on.includes(itemId)));
     text-decoration: none;
   }
 
-  .link:hover {
-    background: var(--bg1);
+  .row > :global(.select) {
+    flex: 1;
+    min-width: 0;
   }
 
-  .grow {
-    flex: 1;
+  .link:hover {
+    background: var(--bg1);
   }
 
   .dim,
@@ -96,19 +146,43 @@ const blocks = $derived(items.filter((w) => w.depends_on.includes(itemId)));
     color: var(--grey);
   }
 
+  .id {
+    flex: none;
+    white-space: nowrap;
+  }
+
   .ellipsis {
+    min-width: 0;
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
   }
 
+  .labels {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--space-3);
+    padding: var(--space-3) var(--space-6);
+  }
+
   .dot {
     width: 8px;
     height: 8px;
-    background: var(--kind);
+    background: var(--tone);
   }
 
-  .sev {
-    color: var(--orange);
+  .remove {
+    display: grid;
+    place-items: center;
+    margin-right: calc(var(--space-2) * -1);
+    padding: 0;
+    border: 0;
+    background: none;
+    color: var(--grey);
+    cursor: pointer;
+  }
+
+  .remove:hover {
+    color: var(--red);
   }
 </style>

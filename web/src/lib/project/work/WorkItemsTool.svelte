@@ -73,7 +73,7 @@ const items = $derived(
 </div>
 
 {#if view === 'board'}
-  <WorkBoard {projectId} {items} {agents} onmove={(id, state) => workItems.move(id, state)} />
+  <WorkBoard {projectId} {items} {agents} onmove={(id, state) => workItems.update(id, { state })} />
 {:else}
   <WorkList {projectId} {items} {agents} />
 {/if}

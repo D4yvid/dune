@@ -1,14 +1,21 @@
 <script lang="ts">
 import { Select } from 'bits-ui';
+import type { Snippet } from 'svelte';
+import type { IconName } from '../icons/paths.ts';
 import Icon from './Icon.svelte';
 
-type Option = { value: string; label: string };
+type Option = { value: string; label: string; icon?: IconName };
 
 let {
   label,
   options,
   value = $bindable(''),
   hideLabel = false,
+  borderless = false,
+  chevron = true,
+  placeholder = 'Choose…',
+  icon,
+  lead,
   onchange,
 }: {
   label: string;
@@ -16,6 +23,16 @@ let {
   value?: string;
   /** Keep the label for screen readers only. */
   hideLabel?: boolean;
+  /** No box: the icon, the text and the chevron are the control (a property row, a toolbar). */
+  borderless?: boolean;
+  /** Show the chevron on the trigger. */
+  chevron?: boolean;
+  /** The trigger's text while nothing is chosen. */
+  placeholder?: string;
+  /** The trigger's icon while nothing is chosen (a + for "Add label"). */
+  icon?: IconName;
+  /** Draws what leads an option (a glyph, an avatar), in the trigger and the list; replaces `icon`. */
+  lead?: Snippet<[value: string]>;
   onchange?: (value: string) => void;
 } = $props();
 
@@ -23,19 +40,23 @@ const id = $props.id();
 const current = $derived(options.find((o) => o.value === value));
 </script>
 
-<div class="select">
+{#snippet leading(option: Option | undefined)}
+  {#if option && lead}{@render lead(option.value)}{:else if option?.icon}<Icon name={option.icon} />{:else if !option && icon}<Icon name={icon} />{/if}
+{/snippet}
+
+<div class={['select', { borderless }]}>
   <span class={['label', { 'visually-hidden': hideLabel }]} id="{id}-label">{label}</span>
   <Select.Root type="single" bind:value items={options} onValueChange={(next) => onchange?.(next)}>
     <Select.Trigger class="dune-select-trigger" aria-labelledby="{id}-label">
-      <span class="value">{current?.label ?? 'Choose…'}</span>
-      <Icon name="chevron-down" />
+      <span class="value">{@render leading(current)}<span class="ellipsis">{current?.label ?? placeholder}</span></span>
+      {#if chevron}<Icon name="chevron-down" />{/if}
     </Select.Trigger>
     <Select.Portal>
       <Select.Content class="dune-select-content" sideOffset={4}>
         {#each options as option (option.value)}
           <Select.Item class="dune-select-item" value={option.value} label={option.label}>
             {#snippet children({ selected })}
-              <span>{option.label}</span>
+              <span class="value">{@render leading(option)}<span>{option.label}</span></span>
               {#if selected}<Icon name="check" />{/if}
             {/snippet}
           </Select.Item>
@@ -49,6 +70,36 @@ const current = $derived(options.find((o) => o.value === value));
   .select {
     display: inline-grid;
     gap: var(--space-2);
+  }
+
+  .borderless {
+    display: grid;
+  }
+
+  .borderless :global(.dune-select-trigger) {
+    min-width: 0;
+    padding: 0;
+    border-color: transparent;
+    background: none;
+  }
+
+  .borderless :global(.dune-select-trigger:hover),
+  .borderless :global(.dune-select-trigger[data-state='open']) {
+    border-color: transparent;
+    color: var(--fg-bright);
+  }
+
+  .value {
+    display: flex;
+    align-items: center;
+    gap: var(--icon-gap);
+    min-width: 0;
+  }
+
+  .ellipsis {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
   }
 
   .label {
@@ -84,6 +135,12 @@ const current = $derived(options.find((o) => o.value === value));
     padding: var(--space-2) 0;
     border: 1px solid var(--bg3);
     background: var(--bg-dim);
+  }
+
+  :global(.dune-select-item .value) {
+    display: flex;
+    align-items: center;
+    gap: var(--icon-gap);
   }
 
   :global(.dune-select-item) {

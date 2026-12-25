@@ -2,6 +2,7 @@
 import Checkbox from '../../components/Checkbox.svelte';
 import DateTimePicker from '../../components/DateTimePicker.svelte';
 import PixelClock from '../../components/PixelClock.svelte';
+import AttachMenu from '../../components/AttachMenu.svelte';
 import EntitySelect from '../../components/EntitySelect.svelte';
 import RadioGroup from '../../components/RadioGroup.svelte';
 import SearchInput from '../../components/SearchInput.svelte';
@@ -11,6 +12,7 @@ import KitSection from '../KitSection.svelte';
 let touches = $state(true);
 let engine = $state('claude-code');
 let refresh = $state('live');
+let team = $state('devs');
 let agent = $state('Tony');
 let query = $state('');
 let day = $state('2026-12-24');
@@ -43,6 +45,21 @@ let moment = $state('2026-12-24T16:30');
     ]}
     bind:value={refresh}
   />
+  <Select
+    label="Team"
+    borderless
+    chevron={false}
+    options={[
+      { value: 'devs', label: 'Devs', icon: 'code' },
+      { value: 'quality', label: 'Quality', icon: 'shield' },
+    ]}
+    bind:value={team}
+  />
+  <Select label="Add label" hideLabel borderless chevron={false} placeholder="Add label" icon="plus" options={[{ value: 'android', label: 'android' }]} />
+</KitSection>
+
+<KitSection title="AttachMenu">
+  <AttachMenu onfiles={() => {}} />
 </KitSection>
 
 <KitSection title="EntitySelect">

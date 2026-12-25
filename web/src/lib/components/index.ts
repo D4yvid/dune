@@ -5,6 +5,7 @@ export { default as Card } from './Card.svelte';
 export { default as Checkbox } from './Checkbox.svelte';
 export { default as Icon } from './Icon.svelte';
 export { default as Logo } from './Logo.svelte';
+export { default as AttachMenu } from './AttachMenu.svelte';
 export { default as Avatar } from './Avatar.svelte';
 export { default as StatusSquare } from './StatusSquare.svelte';
 export { default as Mention } from './Mention.svelte';

@@ -1,10 +1,15 @@
-import type { WorkItem, WorkItemState } from '../proto/index.ts';
+import type { WorkItem } from '../proto/index.ts';
 import type { LocalStore } from './local-store.ts';
 import { detailOf } from './work-items-details.ts';
 import { clubWorkItems } from './work-items-seed.ts';
 
 /** A work item as the daemon sends it, plus when it last changed (frontend-only until dune-proto has it). */
-export type WorkItemEntry = WorkItem & { updated_at: number };
+export type WorkItemEntry = WorkItem & { updated_at: number; labels: string[] };
+
+/** What the owner can change on an item from its side column or the board. */
+export type WorkItemEdit = Partial<
+  Pick<WorkItemEntry, 'state' | 'team_id' | 'priority' | 'assignee' | 'labels'>
+>;
 
 export type WorkReply = { who: string; at: number; body: string };
 /** What happened to an item: a line (created, moved) or a comment with its replies. */
@@ -29,8 +34,8 @@ export type WorkItemsAdapter = {
   /** The item's description, in markdown. */
   description(id: string): string;
   activity(id: string): WorkActivity[];
-  /** Moves an item to another state (the board's drag and drop, the side column). */
-  move(id: string, state: WorkItemState): void;
+  /** Changes an item's fields (the board's drag and drop, the side column's selects). */
+  update(id: string, edit: WorkItemEdit): void;
   /** A new comment, or a reply when `replyTo` names a comment. */
   comment(id: string, body: string, replyTo?: string): void;
   /** Adds the owner's reaction to a comment, or takes it back. */
@@ -39,8 +44,25 @@ export type WorkItemsAdapter = {
 };
 
 const KEY = 'dune.work-items';
+
+/** The timeline line for a change: "moved it to review", "set the priority to 2". */
+const describeEdit = (edit: WorkItemEdit) => {
+  if (edit.state) return `moved it to ${edit.state.replace('_', ' ')}`;
+
+  if (edit.labels) return `set the labels to ${edit.labels.join(', ') || 'none'}`;
+
+  if (edit.priority !== undefined) return 'changed the priority';
+
+  if (edit.assignee !== undefined)
+    return edit.assignee ? `assigned it to ${edit.assignee}` : 'unassigned it';
+
+  return edit.team_id
+    ? `moved it to the ${edit.team_id.replace(/^[^-]+-/, '')} team`
+    : 'changed it';
+};
+
 type Saved = {
-  moves: Record<string, { state: WorkItemState; at: number }>;
+  edits: Record<string, { fields: WorkItemEdit; at: number }>;
   added: Record<string, WorkActivity[]>;
   replies: Record<string, WorkReply[]>;
   reactions: Record<string, Record<string, string[]>>;
@@ -54,7 +76,7 @@ export function localWorkItems(store: LocalStore, now: () => number = Date.now):
     const raw = store.get<Partial<Saved>>(KEY) ?? {};
 
     return {
-      moves: raw.moves ?? {},
+      edits: raw.edits ?? {},
       added: raw.added ?? {},
       replies: raw.replies ?? {},
       reactions: raw.reactions ?? {},
@@ -70,14 +92,14 @@ export function localWorkItems(store: LocalStore, now: () => number = Date.now):
 
   return {
     list(projectId) {
-      const { moves } = saved();
+      const { edits } = saved();
 
       return seed()
         .filter((w) => w.project_id === projectId)
         .map((w) => {
-          const m = moves[w.id];
+          const e = edits[w.id];
 
-          return m ? { ...w, state: m.state, updated_at: m.at } : w;
+          return e ? { ...w, ...e.fields, updated_at: e.at } : w;
         });
     },
     description: (id) => detailOf(id, now()).description,
@@ -110,19 +132,21 @@ export function localWorkItems(store: LocalStore, now: () => number = Date.now):
         )
         .toSorted((a, b) => a.at - b.at);
     },
-    move(id, state) {
+    update(id, edit) {
       const s = saved();
       const event: WorkActivity = {
         kind: 'event',
-        id: `${id}-move-${now()}`,
+        id: `${id}-edit-${now()}`,
         who: OWNER,
         at: now(),
-        text: `moved it to ${state.replace('_', ' ')}`,
+        text: describeEdit(edit),
       };
+
+      const fields = { ...s.edits[id]?.fields, ...edit };
 
       save({
         ...s,
-        moves: { ...s.moves, [id]: { state, at: now() } },
+        edits: { ...s.edits, [id]: { fields, at: now() } },
         added: { ...s.added, [id]: [...(s.added[id] ?? []), event] },
       });
     },

@@ -2,6 +2,7 @@
 import { tick } from 'svelte';
 import type { Agent } from '../proto/Agent.ts';
 import type { MessagePart } from '../proto/MessagePart.ts';
+import AttachMenu from './AttachMenu.svelte';
 import Avatar from './Avatar.svelte';
 import FileChips from './FileChips.svelte';
 import Icon from './Icon.svelte';
@@ -16,7 +17,6 @@ let {
 const id = $props.id();
 let body = $state('');
 let files = $state<File[]>([]);
-let picker = $state<HTMLInputElement | null>(null);
 let caret = $state(0);
 let chosen = $state(0);
 let dismissed = $state(false);
@@ -132,20 +132,8 @@ function onkeydown(event: KeyboardEvent) {
     </ul>
   {/if}
   <FileChips bind:files />
-  <button type="button" class="composer-button" aria-label="Attach files" onclick={() => picker?.click()}>
-    <Icon name="plus" />
-  </button>
-  <input
-    class="visually-hidden"
-    type="file"
-    multiple
-    tabindex="-1"
-    bind:this={picker}
-    onchange={(event) => {
-      files = [...files, ...(event.currentTarget.files ?? [])];
-      event.currentTarget.value = '';
-    }}
-  />
+  <AttachMenu onfiles={(picked) => (files = [...files, ...picked])} />
+
   <label class="visually-hidden" for="{id}-body">Message</label>
   <textarea
     id="{id}-body"

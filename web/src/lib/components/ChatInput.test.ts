@@ -53,11 +53,11 @@ test('attached files show as removable chips and go out with the message', async
   const user = userEvent.setup();
   const { onsend, field } = setup();
   const file = new File(['x'], 'notes.txt', { type: 'text/plain' });
-  const picker = document.querySelector<HTMLInputElement>('input[type="file"]');
+  const picker = document.querySelector<HTMLInputElement>('input[type="file"][multiple]');
 
   if (!picker) throw new Error('no file input');
 
-  expect(screen.getByRole('button', { name: 'Attach files' })).toBeInTheDocument();
+  expect(screen.getByRole('button', { name: 'Attach' })).toBeInTheDocument();
   await user.upload(picker, file);
   expect(screen.getByText('notes.txt')).toBeInTheDocument();
   await user.type(field, 'see file{Enter}');

@@ -102,6 +102,14 @@ const ROWS: Row[] = [
   [14, 'Device shows "linked" after the session expired', 'bug', 'done', 1, 'Mark', 'club-devs', 5],
 ];
 
+const LABELS_OF: Record<string, string[]> = {
+  'CLUB-31': ['security', 'android'],
+  'CLUB-30': ['android'],
+  'CLUB-28': ['regression'],
+  'CLUB-20': ['security'],
+  'CLUB-18': ['flaky'],
+};
+
 export const clubWorkItems = (now: number): WorkItemEntry[] =>
   ROWS.map(([n, title, kind, state, priority, assignee, team, daysAgo, depends]) => ({
     id: `CLUB-${n}`,
@@ -117,4 +125,5 @@ export const clubWorkItems = (now: number): WorkItemEntry[] =>
     depends_on: depends ?? [],
     thread_id: null,
     updated_at: now - daysAgo * DAY,
+    labels: LABELS_OF[`CLUB-${n}`] ?? [],
   }));
