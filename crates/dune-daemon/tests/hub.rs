@@ -158,10 +158,16 @@ async fn backlog_plus_live_covers_every_seq_exactly_once_under_concurrent_publis
     const PUBLISHERS: u64 = 4;
     const BEFORE: u64 = 100;
     const AFTER: u64 = 75;
-    const OWN: u64 = 9999;
 
     // Room for every event, so the live receiver never lags.
     let hub = Hub::new(1 << 16, RUN.into());
+    // Publishers send `event(n)` (agent "a"); the subscriber's own event has
+    // another agent, so it cannot be mistaken for one of theirs.
+    let own = Event::MessageSeen {
+        message_id: "own".into(),
+        agent: "subscriber".into(),
+    };
+
     let parties = usize::try_from(PUBLISHERS).unwrap() + 1;
     let first_part_done = Arc::new(Barrier::new(parties));
     let subscribed = Arc::new(AtomicBool::new(false));
@@ -211,7 +217,7 @@ async fn backlog_plus_live_covers_every_seq_exactly_once_under_concurrent_publis
 
     let mut seen = seqs(sub.backlog);
 
-    hub.publish(event(OWN)).unwrap();
+    hub.publish(own.clone()).unwrap();
 
     for publisher in publishers {
         publisher.await.unwrap();
@@ -237,7 +243,7 @@ async fn backlog_plus_live_covers_every_seq_exactly_once_under_concurrent_publis
                 last = envelope.seq;
                 seen.push(envelope.seq);
 
-                if envelope.event != event(OWN) {
+                if envelope.event != own {
                     from_publishers += 1;
                 }
             }
