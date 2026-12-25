@@ -18,6 +18,8 @@ export default defineConfig({
     sveltekit({
       compilerOptions: { runes: true },
       adapter: adapter({ fallback: 'index.html' }),
+      // Off until the frontend is done: a cached worker kept serving stale code.
+      serviceWorker: { register: false },
     }),
   ],
   resolve: process.env.VITEST ? { conditions: ['browser'] } : undefined,
