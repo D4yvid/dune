@@ -9,7 +9,7 @@ use std::time::Duration;
 
 use dune_daemon::limits::{Limits, Rate, TrustedProxies};
 use reqwest::header::HeaderValue;
-use support::{PASSWORD, TestServer, start_with_limits};
+use support::{PASSWORD, Setup, TestServer, start_with, start_with_limits};
 
 /// Requests [`count_until_limited`] sends at most.
 const ATTEMPTS: usize = 60;
@@ -222,4 +222,36 @@ async fn logins_beyond_the_password_check_cap_are_429_retry_after_1() {
         .unwrap_or_else(|| panic!("no login was refused: {statuses:?}"));
 
     assert_rate_limited(busy).await;
+}
+
+#[tokio::test]
+async fn logins_without_an_owner_still_run_argon2_under_the_cap() {
+    let server = start_with(Setup {
+        with_owner: false,
+        limits: Limits {
+            password_checks: 1,
+            password_wait: Duration::ZERO,
+            login_failures: 100,
+            ..Limits::default()
+        },
+        ..Setup::default()
+    })
+    .await;
+    let logins = (0..6).map(|i| {
+        let server = &server;
+
+        async move {
+            server
+                .login_response(PASSWORD, &format!("device {i}"))
+                .await
+                .status()
+                .as_u16()
+        }
+    });
+    let statuses = futures_util::future::join_all(logins).await;
+
+    // Each check holds the only slot for a whole Argon2 verification, so
+    // concurrent logins are refused as busy, as they are with an owner.
+    assert!(statuses.contains(&401), "{statuses:?}");
+    assert!(statuses.contains(&429), "{statuses:?}");
 }

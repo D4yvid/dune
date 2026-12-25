@@ -49,10 +49,29 @@ pub struct LimitArgs {
         hide = true
     )]
     pub password_wait_ms: u64,
+    /// WebSocket sessions open at once, across all devices.
+    #[arg(long, env = "DUNE_MAX_SESSIONS", default_value_t = 256, value_parser = at_least_one())]
+    pub max_sessions: u32,
+    /// WebSocket sessions open at once per device.
+    #[arg(long, env = "DUNE_MAX_DEVICE_SESSIONS", default_value_t = 16, value_parser = at_least_one())]
+    pub max_device_sessions: u32,
+    /// Milliseconds a new WebSocket may take to send `hello`.
+    #[arg(long, env = "DUNE_WS_HELLO_TIMEOUT_MS", default_value_t = 10_000, value_parser = at_least_one_ms())]
+    pub ws_hello_timeout_ms: u64,
+    /// Milliseconds between the server's WebSocket pings.
+    #[arg(long, env = "DUNE_WS_PING_INTERVAL_MS", default_value_t = 30_000, value_parser = at_least_one_ms())]
+    pub ws_ping_interval_ms: u64,
+    /// Unanswered pings after which a connection is dropped as dead.
+    #[arg(long, env = "DUNE_WS_MISSED_PONGS", default_value_t = 2, value_parser = at_least_one())]
+    pub ws_missed_pongs: u32,
 }
 
 fn at_least_one() -> clap::builder::RangedI64ValueParser<u32> {
     clap::value_parser!(u32).range(1..)
+}
+
+fn at_least_one_ms() -> clap::builder::RangedU64ValueParser<u64> {
+    clap::value_parser!(u64).range(1..)
 }
 
 impl LimitArgs {
@@ -73,12 +92,20 @@ impl LimitArgs {
             login_failures: self.login_failures,
             password_checks: self.password_checks,
             password_wait: Duration::from_millis(self.password_wait_ms),
+            max_sessions: self.max_sessions,
+            max_device_sessions: self.max_device_sessions,
+            hello_timeout: Duration::from_millis(self.ws_hello_timeout_ms),
+            ws_ping_interval: Duration::from_millis(self.ws_ping_interval_ms),
+            ws_missed_pongs: self.ws_missed_pongs,
+            ..Limits::default()
         })
     }
 }
 
 #[cfg(test)]
 mod tests {
+    use std::time::Duration;
+
     use clap::{CommandFactory, Parser};
 
     use crate::cli::{Cli, CliCommand};
@@ -112,6 +139,11 @@ mod tests {
             "--login-failures=6",
             "--password-checks=2",
             "--ipv6-prefix=56",
+            "--max-sessions=12",
+            "--max-device-sessions=3",
+            "--ws-hello-timeout-ms=1500",
+            "--ws-ping-interval-ms=2500",
+            "--ws-missed-pongs=4",
         ])
         .unwrap();
 
@@ -125,12 +157,18 @@ mod tests {
         assert_eq!(parsed.login_failures, 6);
         assert_eq!(parsed.password_checks, 2);
         assert_eq!(parsed.ipv6_prefix, 56);
+        assert_eq!((parsed.max_sessions, parsed.max_device_sessions), (12, 3));
+        assert_eq!(parsed.hello_timeout, Duration::from_millis(1500));
+        assert_eq!(parsed.ws_ping_interval, Duration::from_millis(2500));
+        assert_eq!(parsed.ws_missed_pongs, 4);
     }
 
     #[test]
     fn zero_limits_and_bad_proxies_are_refused() {
         assert!(limits(&["--http-rate-burst=0"]).is_err());
         assert!(limits(&["--password-checks=0"]).is_err());
+        assert!(limits(&["--max-sessions=0"]).is_err());
+        assert!(limits(&["--ws-ping-interval-ms=0"]).is_err());
         assert!(limits(&["--trusted-proxy=proxy.local"]).is_err());
         assert!(limits(&["--ipv6-prefix=31"]).is_err());
         assert!(limits(&["--ipv6-prefix=129"]).is_err());
@@ -159,6 +197,11 @@ mod tests {
             ("ws_token_failures", "DUNE_WS_TOKEN_FAILURES"),
             ("login_failures", "DUNE_LOGIN_FAILURES"),
             ("password_checks", "DUNE_PASSWORD_CHECKS"),
+            ("max_sessions", "DUNE_MAX_SESSIONS"),
+            ("max_device_sessions", "DUNE_MAX_DEVICE_SESSIONS"),
+            ("ws_hello_timeout_ms", "DUNE_WS_HELLO_TIMEOUT_MS"),
+            ("ws_ping_interval_ms", "DUNE_WS_PING_INTERVAL_MS"),
+            ("ws_missed_pongs", "DUNE_WS_MISSED_PONGS"),
         ] {
             assert_eq!(env_of(id).as_deref(), Some(env), "{id}");
         }

@@ -9,7 +9,7 @@ use support::fixtures::{connected, connected_with_run, wa_thread_id};
 
 #[tokio::test]
 async fn the_first_work_item_event_is_a_real_change() {
-    let (_server, mut ws) = connected().await;
+    let (server, mut ws, run_id) = connected_with_run().await;
     let command = Command::WorkItemList {
         project_id: "club-device".into(),
     };
@@ -17,9 +17,15 @@ async fn the_first_work_item_event_is_a_real_change() {
         panic!("expected work_item.list");
     };
     let before = items.iter().find(|i| i.id == "wi-003").unwrap().state;
+    let token = server.login("replay").await;
+    // Resuming from 0 replays the script from its first event, however late
+    // this client connected.
+    let mut replay = server.ws(&token).await;
+
+    replay.resume(Some(0), Some(&run_id)).await;
 
     loop {
-        if let Event::WorkItemUpdated(item) = ws.next_envelope().await.event {
+        if let Event::WorkItemUpdated(item) = replay.next_envelope().await.event {
             assert_ne!(item.state, before);
             break;
         }
@@ -101,4 +107,25 @@ async fn resume_with_another_or_no_run_resyncs() {
             envelope.event
         );
     }
+}
+
+#[tokio::test]
+async fn dropping_the_serve_future_unpolled_stops_the_script() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut config = support::test_config(dir.path().to_owned(), true, Default::default());
+
+    config.fixtures_tick = Duration::from_millis(10);
+
+    let bound = dune_daemon::server::start(config, std::future::pending())
+        .await
+        .unwrap();
+
+    drop(bound.serve);
+    tokio::time::sleep(Duration::from_millis(50)).await;
+
+    let head = bound.hub.head_seq();
+
+    tokio::time::sleep(Duration::from_millis(200)).await;
+
+    assert_eq!(bound.hub.head_seq(), head, "the script kept publishing");
 }

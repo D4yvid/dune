@@ -5,27 +5,34 @@ mod connections;
 mod http;
 mod limits;
 mod session;
+mod slots;
 mod ws;
 
 use std::future::Future;
 use std::net::SocketAddr;
 use std::sync::Arc;
+use std::time::Duration;
 
 use anyhow::Context;
 use axum::Router;
 use axum::middleware;
 use axum::routing::{get, post};
-use dune_store::{Store, owner};
+use dune_store::{Reader, Store, StoreError, owner};
 use tokio::net::TcpListener;
 use tokio::task::JoinHandle;
 
 use crate::auth;
 use crate::config::{ServerConfig, create_data_dir, database_path};
 use crate::fixtures::{Fixtures, spawn_script};
-use crate::hub::{DEFAULT_RING, Hub};
+use crate::hub::Hub;
 use crate::limits::{FailureLimiter, KeyedBuckets, PasswordGate, Rate, TrustedProxies};
 use crate::owner_env;
 use connections::Connections;
+use session::Keepalive;
+use slots::{GoAwayOnDrop, Slots};
+
+/// How long shutdown waits for sessions to finish their close handshakes.
+const DRAIN_LIMIT: Duration = Duration::from_secs(3);
 
 /// State shared by every request and connection.
 pub(crate) struct AppState {
@@ -39,6 +46,9 @@ pub(crate) struct AppState {
     pub ipv6_prefix: u8,
     pub ws_commands: Rate,
     pub connections: Connections,
+    pub slots: Slots,
+    pub max_device_sessions: u32,
+    pub keepalive: Keepalive,
     pub fixtures: Option<Fixtures>,
     pub allowed_origins: Vec<String>,
     pub insecure_http: bool,
@@ -46,12 +56,37 @@ pub(crate) struct AppState {
 
 pub(crate) type SharedState = Arc<AppState>;
 
+impl AppState {
+    /// Runs `f` on a new read connection on the blocking pool, so SQLite
+    /// never stalls an async worker.
+    pub(crate) async fn read<T, F>(self: &Arc<Self>, f: F) -> anyhow::Result<T>
+    where
+        F: FnOnce(&Reader) -> Result<T, StoreError> + Send + 'static,
+        T: Send + 'static,
+    {
+        let state = Arc::clone(self);
+        let result =
+            tokio::task::spawn_blocking(move || state.store.reader().and_then(|r| f(&r))).await?;
+
+        Ok(result?)
+    }
+}
+
+/// A bound server: its address, its event hub and the future that serves.
+pub struct Bound<F> {
+    pub addr: SocketAddr,
+    pub hub: Hub,
+    pub serve: F,
+}
+
 /// Opens the store, binds the listener and returns the bound address with
 /// the future that serves until the process ends.
 pub async fn bind(
     config: ServerConfig,
 ) -> anyhow::Result<(SocketAddr, impl Future<Output = anyhow::Result<()>>)> {
-    bind_with_shutdown(config, std::future::pending()).await
+    let bound = start(config, std::future::pending()).await?;
+
+    Ok((bound.addr, bound.serve))
 }
 
 /// Serves until `shutdown` resolves, then stops accepting and drains.
@@ -59,17 +94,19 @@ pub async fn run(
     config: ServerConfig,
     shutdown: impl Future<Output = ()> + Send + 'static,
 ) -> anyhow::Result<()> {
-    let (addr, serve) = bind_with_shutdown(config, shutdown).await?;
+    let bound = start(config, shutdown).await?;
 
-    tracing::info!(%addr, "dune is listening");
+    tracing::info!(addr = %bound.addr, "dune is listening");
 
-    serve.await
+    bound.serve.await
 }
 
-async fn bind_with_shutdown(
+/// Opens the store and binds the listener; the returned future serves until
+/// `shutdown` resolves. Dropping it unpolled stops the fixtures script.
+pub async fn start(
     config: ServerConfig,
     shutdown: impl Future<Output = ()> + Send + 'static,
-) -> anyhow::Result<(SocketAddr, impl Future<Output = anyhow::Result<()>>)> {
+) -> anyhow::Result<Bound<impl Future<Output = anyhow::Result<()>>>> {
     let state = open_state(&config)?;
 
     if let Some(password) = &config.owner_password {
@@ -80,22 +117,37 @@ async fn bind_with_shutdown(
         .await
         .with_context(|| format!("cannot listen on {}", config.listen))?;
     let addr = listener.local_addr()?;
+    let hub = state.hub.clone();
+    let slots = state.slots.clone();
+    // Created here, not in `serve`: dropping `serve` unpolled stops it too.
     let script = state
         .fixtures
         .clone()
-        .map(|fixtures| spawn_script(state.hub.clone(), fixtures, config.fixtures_tick));
+        .map(|fixtures| AbortOnDrop(spawn_script(hub.clone(), fixtures, config.fixtures_tick)));
     let app = router(state).into_make_service_with_connect_info::<SocketAddr>();
+    let stop = {
+        let slots = slots.clone();
+
+        async move {
+            shutdown.await;
+            slots.go_away();
+        }
+    };
     let serve = async move {
-        // Stops the fixtures script when the server ends or is dropped.
-        let _script = script.map(AbortOnDrop);
+        let _script = script;
+        let _going_away = GoAwayOnDrop(slots.clone());
 
         axum::serve(listener, app)
-            .with_graceful_shutdown(shutdown)
+            .with_graceful_shutdown(stop)
             .await
-            .context("server failed")
+            .context("server failed")?;
+        // Sessions were told to close (1001); give them time to finish.
+        slots.drain(DRAIN_LIMIT).await;
+
+        Ok(())
     };
 
-    Ok((addr, serve))
+    Ok(Bound { addr, hub, serve })
 }
 
 struct AbortOnDrop(JoinHandle<()>);
@@ -115,6 +167,11 @@ fn open_state(config: &ServerConfig) -> anyhow::Result<SharedState> {
 
     drop(reader);
 
+    if !has_owner {
+        // Logins without an owner verify against this hash (constant time).
+        tokio::task::spawn_blocking(auth::prepare_no_owner_hash);
+    }
+
     if !has_owner && config.owner_password.is_none() {
         tracing::warn!(
             "no owner password is set; logins fail until `dune owner set-password` runs"
@@ -126,7 +183,7 @@ fn open_state(config: &ServerConfig) -> anyhow::Result<SharedState> {
 
     Ok(Arc::new(AppState {
         store,
-        hub: Hub::new(DEFAULT_RING, auth::generate_run_id()?),
+        hub: Hub::new(limits.resume_ring, auth::generate_run_id()?),
         login_failures: FailureLimiter::new(limits.login_failures),
         token_failures: FailureLimiter::new(limits.ws_token_failures),
         http_buckets: KeyedBuckets::new(limits.http),
@@ -135,6 +192,13 @@ fn open_state(config: &ServerConfig) -> anyhow::Result<SharedState> {
         ipv6_prefix: limits.ipv6_prefix,
         ws_commands: limits.ws_commands,
         connections: Connections::default(),
+        slots: Slots::new(limits.max_sessions),
+        max_device_sessions: limits.max_device_sessions,
+        keepalive: Keepalive {
+            hello_timeout: limits.hello_timeout,
+            ping_interval: limits.ws_ping_interval,
+            missed_pongs: limits.ws_missed_pongs,
+        },
         fixtures: config.fixtures.then(Fixtures::v9),
         allowed_origins: config.allowed_origins.clone(),
         insecure_http: config.insecure_http,

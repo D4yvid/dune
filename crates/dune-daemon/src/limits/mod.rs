@@ -10,6 +10,8 @@ mod table;
 
 use std::time::Duration;
 
+use crate::hub::DEFAULT_RING;
+
 pub use bucket::{KeyedBuckets, Rate, TokenBucket, retry_after_secs};
 pub use client_ip::{InvalidProxy, TrustedProxies, limit_key};
 pub use commands::{CommandLimiter, MAX_REJECTED, REJECT_WINDOW, Verdict};
@@ -36,6 +38,19 @@ pub struct Limits {
     pub password_checks: u32,
     /// How long a login waits for a password-check slot.
     pub password_wait: Duration,
+    /// WebSocket sessions open at once, across all devices.
+    pub max_sessions: u32,
+    /// WebSocket sessions open at once per device.
+    pub max_device_sessions: u32,
+    /// How long a new WebSocket may take to send `hello`.
+    pub hello_timeout: Duration,
+    /// Time between the server's WebSocket pings.
+    pub ws_ping_interval: Duration,
+    /// Unanswered pings after which a connection is dropped as dead.
+    pub ws_missed_pongs: u32,
+    /// Envelopes kept for resume; also the live channel's capacity, so a
+    /// session further behind than this is resynced.
+    pub resume_ring: usize,
 }
 
 impl Default for Limits {
@@ -55,6 +70,12 @@ impl Default for Limits {
             login_failures: 5,
             password_checks: 4,
             password_wait: Duration::from_secs(2),
+            max_sessions: 256,
+            max_device_sessions: 16,
+            hello_timeout: Duration::from_secs(10),
+            ws_ping_interval: Duration::from_secs(30),
+            ws_missed_pongs: 2,
+            resume_ring: DEFAULT_RING,
         }
     }
 }

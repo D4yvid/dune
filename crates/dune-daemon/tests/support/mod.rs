@@ -8,50 +8,84 @@ use std::time::Duration;
 
 use dune_daemon::auth::hash_password;
 use dune_daemon::config::ServerConfig;
+use dune_daemon::hub::Hub;
 use dune_daemon::limits::Limits;
 use dune_daemon::server;
-use dune_proto::{ClientFrame, Command, CommandFrame, Envelope, Hello, Welcome};
 use dune_store::{Store, owner};
-use futures_util::{SinkExt, StreamExt};
 use tempfile::TempDir;
-use tokio::net::TcpStream;
+use tokio::sync::oneshot;
+use tokio::task::JoinHandle;
+use tokio_tungstenite::tungstenite;
 use tokio_tungstenite::tungstenite::client::IntoClientRequest;
 use tokio_tungstenite::tungstenite::http::{HeaderValue, Request};
-use tokio_tungstenite::tungstenite::{self, Message};
-use tokio_tungstenite::{MaybeTlsStream, WebSocketStream};
 
 pub mod fixtures;
+mod ws_client;
+
+pub use ws_client::WsClient;
 
 pub const PASSWORD: &str = "correct horse";
 pub const ALLOWED_ORIGIN: &str = "https://dune.example";
-const TIMEOUT: Duration = Duration::from_secs(5);
 
 pub struct TestServer {
     pub addr: SocketAddr,
+    /// The server's event hub, to publish events from a test.
+    pub hub: Hub,
     http: reqwest::Client,
+    stop: Option<oneshot::Sender<()>>,
+    serve: Option<JoinHandle<anyhow::Result<()>>>,
     _dir: TempDir,
 }
 
+/// How a test server starts.
+pub struct Setup {
+    pub fixtures: bool,
+    pub with_owner: bool,
+    pub limits: Limits,
+}
+
+impl Default for Setup {
+    fn default() -> Setup {
+        Setup {
+            fixtures: false,
+            with_owner: true,
+            limits: Limits::default(),
+        }
+    }
+}
+
 pub async fn start(fixtures: bool) -> TestServer {
-    start_with_owner(fixtures, true, Limits::default()).await
+    start_with(Setup {
+        fixtures,
+        ..Setup::default()
+    })
+    .await
 }
 
 /// A server whose database has no owner password yet.
 pub async fn start_without_owner() -> TestServer {
-    start_with_owner(false, false, Limits::default()).await
+    start_with(Setup {
+        with_owner: false,
+        ..Setup::default()
+    })
+    .await
 }
 
 /// A server with an owner password and the given limits.
 pub async fn start_with_limits(limits: Limits) -> TestServer {
-    start_with_owner(false, true, limits).await
+    start_with(Setup {
+        limits,
+        ..Setup::default()
+    })
+    .await
 }
 
-async fn start_with_owner(fixtures: bool, with_owner: bool, limits: Limits) -> TestServer {
+pub async fn start_with(setup: Setup) -> TestServer {
     let dir = tempfile::tempdir().unwrap();
     let data_dir: PathBuf = dir.path().to_owned();
     let store = Store::open(&data_dir.join("dune.db")).unwrap();
 
-    if with_owner {
+    if setup.with_owner {
         let hash = hash_password(PASSWORD).unwrap();
 
         store
@@ -59,9 +93,30 @@ async fn start_with_owner(fixtures: bool, with_owner: bool, limits: Limits) -> T
             .await
             .unwrap();
     }
+
     drop(store);
 
-    let config = ServerConfig {
+    let config = test_config(data_dir, setup.fixtures, setup.limits);
+    let (stop, stopped) = oneshot::channel::<()>();
+    let bound = server::start(config, async {
+        let _ = stopped.await;
+    })
+    .await
+    .unwrap();
+
+    TestServer {
+        addr: bound.addr,
+        hub: bound.hub,
+        http: reqwest::Client::new(),
+        stop: Some(stop),
+        serve: Some(tokio::spawn(bound.serve)),
+        _dir: dir,
+    }
+}
+
+/// The configuration of a test server on a random loopback port.
+pub fn test_config(data_dir: PathBuf, fixtures: bool, limits: Limits) -> ServerConfig {
+    ServerConfig {
         listen: "127.0.0.1:0".parse().unwrap(),
         data_dir,
         fixtures,
@@ -70,19 +125,21 @@ async fn start_with_owner(fixtures: bool, with_owner: bool, limits: Limits) -> T
         fixtures_tick: Duration::from_millis(50),
         owner_password: None,
         limits,
-    };
-    let (addr, serve) = server::bind(config).await.unwrap();
-
-    tokio::spawn(serve);
-
-    TestServer {
-        addr,
-        http: reqwest::Client::new(),
-        _dir: dir,
     }
 }
 
 impl TestServer {
+    /// Starts a graceful shutdown and waits until the server has exited.
+    pub async fn shut_down(&mut self) {
+        if let Some(stop) = self.stop.take() {
+            let _ = stop.send(());
+        }
+
+        if let Some(serve) = self.serve.take() {
+            serve.await.unwrap().unwrap();
+        }
+    }
+
     pub fn db_path(&self) -> PathBuf {
         self._dir.path().join("dune.db")
     }
@@ -137,7 +194,7 @@ impl TestServer {
     pub async fn try_ws(&self, request: Request<()>) -> Result<WsClient, tungstenite::Error> {
         let (stream, _) = tokio_tungstenite::connect_async(request).await?;
 
-        Ok(WsClient { stream })
+        Ok(WsClient::new(stream))
     }
 
     pub async fn ws(&self, token: &str) -> WsClient {
@@ -181,112 +238,5 @@ pub fn rejected(
         }
         Err(other) => panic!("unexpected error: {other}"),
         Ok(_) => panic!("upgrade unexpectedly succeeded"),
-    }
-}
-
-pub struct WsClient {
-    stream: WebSocketStream<MaybeTlsStream<TcpStream>>,
-}
-
-impl WsClient {
-    pub async fn send_text(&mut self, text: String) {
-        self.stream.send(Message::text(text)).await.unwrap();
-    }
-
-    pub async fn send_frame(&mut self, frame: &ClientFrame) {
-        self.send_text(serde_json::to_string(frame).unwrap()).await;
-    }
-
-    pub async fn send_hello(&mut self, protocol: u32, resume_from: Option<u64>) {
-        self.send_hello_resuming(protocol, resume_from, None).await;
-    }
-
-    async fn send_hello_resuming(
-        &mut self,
-        protocol: u32,
-        resume_from: Option<u64>,
-        resume_run: Option<&str>,
-    ) {
-        let hello = Hello {
-            protocol,
-            client: "test".into(),
-            resume_from,
-            resume_run: resume_run.map(str::to_owned),
-        };
-
-        self.send_frame(&ClientFrame::Hello(hello)).await;
-    }
-
-    pub async fn hello(&mut self, resume_from: Option<u64>) -> Welcome {
-        self.resume(resume_from, None).await
-    }
-
-    /// Sends `hello` resuming after `resume_from` of the run `resume_run`.
-    pub async fn resume(&mut self, resume_from: Option<u64>, resume_run: Option<&str>) -> Welcome {
-        self.send_hello_resuming(dune_proto::PROTOCOL_MAX, resume_from, resume_run)
-            .await;
-
-        serde_json::from_str(&self.next_text().await).unwrap()
-    }
-
-    /// Sends a command and returns the reply of its `result` event, skipping
-    /// any other event that arrives first.
-    pub async fn request(&mut self, id: &str, command: Command) -> dune_proto::Reply {
-        self.send_command(id, command).await;
-
-        loop {
-            if let dune_proto::Event::Result(data) = self.next_envelope().await.event {
-                assert_eq!(data.id, id);
-
-                return data.reply;
-            }
-        }
-    }
-
-    pub async fn send_command(&mut self, id: &str, command: Command) {
-        let frame = CommandFrame {
-            id: id.to_owned(),
-            command,
-        };
-
-        self.send_frame(&ClientFrame::Command(frame)).await;
-    }
-
-    /// Next frame that is not a ping or pong.
-    pub async fn next_message(&mut self) -> Message {
-        loop {
-            let next = tokio::time::timeout(TIMEOUT, self.stream.next())
-                .await
-                .expect("timed out waiting for a frame")
-                .expect("stream ended")
-                .expect("websocket error");
-
-            if !matches!(next, Message::Ping(_) | Message::Pong(_)) {
-                return next;
-            }
-        }
-    }
-
-    pub async fn next_text(&mut self) -> String {
-        match self.next_message().await {
-            Message::Text(text) => text.as_str().to_owned(),
-            other => panic!("expected text, got {other:?}"),
-        }
-    }
-
-    pub async fn next_envelope(&mut self) -> Envelope {
-        serde_json::from_str(&self.next_text().await).unwrap()
-    }
-
-    /// Waits for the server's close frame and returns its code.
-    pub async fn close_code(&mut self, within: Duration) -> u16 {
-        let next = tokio::time::timeout(within, self.stream.next())
-            .await
-            .expect("timed out waiting for close");
-
-        match next {
-            Some(Ok(Message::Close(Some(frame)))) => u16::from(frame.code),
-            other => panic!("expected a close frame, got {other:?}"),
-        }
     }
 }

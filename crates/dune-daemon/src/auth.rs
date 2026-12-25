@@ -5,6 +5,7 @@
 //! token is checked by looking up its hash.
 
 use std::fmt::Write;
+use std::sync::OnceLock;
 
 use argon2::Argon2;
 use argon2::password_hash::phc::PasswordHash;
@@ -39,6 +40,28 @@ pub fn verify_password(password: &str, phc: &str) -> bool {
             .verify_password(password.as_bytes(), &hash)
             .is_ok()
     })
+}
+
+/// Runs one Argon2 verification of `password` against a fixed hash and
+/// discards the result, so a login without an owner takes as long as one
+/// with an owner and its timing does not tell whether an owner exists.
+pub fn verify_without_owner(password: &str) {
+    if let Some(phc) = no_owner_hash() {
+        let _ = verify_password(password, phc);
+    }
+}
+
+/// Computes the fixed hash of [`verify_without_owner`] ahead of the first
+/// login, so that login is not slower than the ones after it.
+pub fn prepare_no_owner_hash() {
+    let _ = no_owner_hash();
+}
+
+fn no_owner_hash() -> Option<&'static str> {
+    static HASH: OnceLock<Option<String>> = OnceLock::new();
+
+    HASH.get_or_init(|| hash_password("dune: no owner is set").ok())
+        .as_deref()
 }
 
 /// A new device token: 32 random bytes, base64url without padding.

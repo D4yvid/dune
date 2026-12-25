@@ -34,11 +34,17 @@ struct Guard {
 }
 
 impl Connections {
-    /// Registers a connection authenticated as `device_id`.
-    pub(crate) fn register(&self, device_id: &str) -> Registration {
+    /// Registers a connection authenticated as `device_id`, or `None` when
+    /// that device already has `max` open connections.
+    pub(crate) fn register(&self, device_id: &str, max: u32) -> Option<Registration> {
         let (tx, revoked) = oneshot::channel();
         let mut inner = self.lock();
         let id = inner.next_id;
+        let open = inner.by_device.get(device_id).map_or(0, HashMap::len);
+
+        if open >= usize::try_from(max).unwrap_or(usize::MAX) {
+            return None;
+        }
 
         inner.next_id += 1;
         inner
@@ -47,14 +53,14 @@ impl Connections {
             .or_default()
             .insert(id, tx);
 
-        Registration {
+        Some(Registration {
             revoked,
             guard: Guard {
                 connections: self.clone(),
                 device_id: device_id.to_owned(),
                 id,
             },
-        }
+        })
     }
 
     /// Signals every open connection of `device_id` to close; returns how
@@ -101,12 +107,14 @@ impl Drop for Guard {
 mod tests {
     use super::*;
 
+    const MAX: u32 = 16;
+
     #[test]
     fn revoke_signals_only_that_device() {
         let connections = Connections::default();
-        let mut a1 = connections.register("a");
-        let mut a2 = connections.register("a");
-        let mut b = connections.register("b");
+        let mut a1 = connections.register("a", MAX).unwrap();
+        let mut a2 = connections.register("a", MAX).unwrap();
+        let mut b = connections.register("b", MAX).unwrap();
 
         assert_eq!(connections.revoke("a"), 2);
         assert!(a1.revoked.try_recv().is_ok());
@@ -118,8 +126,22 @@ mod tests {
     fn dropped_registrations_are_removed() {
         let connections = Connections::default();
 
-        drop(connections.register("a"));
+        drop(connections.register("a", MAX));
 
         assert_eq!(connections.revoke("a"), 0);
+    }
+
+    #[test]
+    fn a_device_at_its_cap_is_refused_until_one_closes() {
+        let connections = Connections::default();
+        let first = connections.register("a", 2);
+        let _second = connections.register("a", 2).unwrap();
+
+        assert!(connections.register("a", 2).is_none());
+        assert!(connections.register("b", 2).is_some());
+
+        drop(first);
+
+        assert!(connections.register("a", 2).is_some());
     }
 }

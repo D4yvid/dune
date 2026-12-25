@@ -1,39 +1,50 @@
 //! One WebSocket session: the `hello` handshake, then commands from the
-//! client and hub events to it, until either side closes or the device is
-//! revoked.
+//! client and hub events to it, until either side closes, the device is
+//! revoked, the connection goes quiet or the server shuts down.
 
+mod frames;
 mod greet;
+mod keepalive;
 
 use std::time::{Duration, Instant};
 
 use axum::extract::ws::{CloseFrame, Message, WebSocket};
-use dune_proto::{
-    ClientFrame, ENVELOPE_VERSION, Envelope, ErrorCode, ErrorData, Event, WireError, decode_client,
-    encode_envelope,
-};
+use dune_proto::{ENVELOPE_VERSION, Envelope, ErrorCode, ErrorData, Event, try_encode_envelope};
 use dune_store::devices;
+use tokio::sync::OwnedSemaphorePermit;
 use tokio::sync::broadcast::{self, error::RecvError};
+use tokio::sync::watch;
+use tokio::time::Interval;
 
 use super::SharedState;
-use super::commands;
 use super::connections::Registration;
-use super::ws::MAX_MESSAGE;
 use crate::hub::now_ms;
-use crate::limits::{CommandLimiter, Verdict};
+use crate::limits::CommandLimiter;
+pub(crate) use keepalive::Keepalive;
 
-/// Policy violation: bad handshake or revoked device.
+/// Going away: the server is shutting down.
+const CLOSE_GOING_AWAY: u16 = 1001;
+/// Policy violation: bad or missing handshake, revoked device, flooding.
 const CLOSE_POLICY: u16 = 1008;
 /// Message too big.
 const CLOSE_TOO_BIG: u16 = 1009;
+/// Internal error: the server could not encode a frame.
+const CLOSE_INTERNAL: u16 = 1011;
+/// Try again later: the device has too many sessions open.
+const CLOSE_TRY_LATER: u16 = 1013;
 /// How long to wait for the client's close reply before dropping.
 const CLOSE_GRACE: Duration = Duration::from_secs(1);
 
 enum Input {
     Revoked,
+    GoingAway,
+    HelloTimeout,
+    Ping,
     Frame(Option<Result<Message, axum::Error>>),
     Live(Result<Envelope, RecvError>),
 }
 
+#[derive(Debug, PartialEq, Eq)]
 enum Step {
     Continue,
     /// Stop without a close frame (the peer is gone).
@@ -51,16 +62,39 @@ struct Session {
     /// Live envelopes up to this sequence were already sent.
     last_seq: u64,
     commands: CommandLimiter,
+    going_away: watch::Receiver<bool>,
+    /// When the client must have sent `hello`.
+    hello_by: tokio::time::Instant,
+    pings: Interval,
+    /// Pings sent since the last pong.
+    unanswered: u32,
+    /// Holds one of the server's session slots until the session ends.
+    _slot: OwnedSemaphorePermit,
 }
 
+/// Serves one upgraded socket. `registration` is `None` when the device is
+/// at its session cap: the socket is closed with 1013.
 pub(crate) async fn run(
-    socket: WebSocket,
+    mut socket: WebSocket,
     state: SharedState,
-    device_id: String,
+    slot: OwnedSemaphorePermit,
+    registration: Option<Registration>,
     token_hash: String,
 ) {
-    let registration = state.connections.register(&device_id);
+    let Some(registration) = registration else {
+        close(
+            &mut socket,
+            CLOSE_TRY_LATER,
+            "too many sessions for this device",
+        )
+        .await;
+
+        return;
+    };
+
     let commands = CommandLimiter::new(state.ws_commands, Instant::now());
+    let going_away = state.slots.going_away();
+    let (hello_by, pings) = state.keepalive.start();
     let mut session = Session {
         socket,
         state,
@@ -68,17 +102,44 @@ pub(crate) async fn run(
         live: None,
         last_seq: 0,
         commands,
+        going_away,
+        hello_by,
+        pings,
+        unanswered: 0,
+        _slot: slot,
     };
 
     // Registered first, checked second: a revoke racing with this upgrade
     // either shows up here or signals the registration.
-    let step = if session.device_is_valid(&token_hash) {
+    let step = if session.device_is_valid(token_hash).await {
         session.serve().await
     } else {
         Step::Close(CLOSE_POLICY, "device revoked")
     };
 
     session.finish(step).await;
+}
+
+/// Sends a close frame, then reads until the client's close reply so the
+/// frame is not lost to a reset caused by unread data.
+async fn close(socket: &mut WebSocket, code: u16, reason: &'static str) {
+    let frame = CloseFrame {
+        code,
+        reason: reason.into(),
+    };
+
+    if socket.send(Message::Close(Some(frame))).await.is_err() {
+        return;
+    }
+
+    let _ = tokio::time::timeout(CLOSE_GRACE, async {
+        while let Some(Ok(message)) = socket.recv().await {
+            if matches!(message, Message::Close(_)) {
+                break;
+            }
+        }
+    })
+    .await;
 }
 
 /// An envelope for the requesting connection only; it carries no sequence.
@@ -99,13 +160,14 @@ fn error_event(id: Option<String>, code: ErrorCode, message: &str) -> Event {
     })
 }
 
-/// The command id of a decoded frame, when it has one.
-fn frame_id(decoded: &Result<ClientFrame, WireError>) -> Option<String> {
-    match decoded {
-        Ok(ClientFrame::Command(frame)) => Some(frame.id.clone()),
-        Ok(ClientFrame::Hello(_)) => None,
-        Err(err) => err.command_id().map(str::to_owned),
-    }
+/// The encoded text, or the step that closes the session (1011) when the
+/// server cannot encode what it meant to send.
+fn encoded<E: std::fmt::Display>(result: Result<String, E>) -> Result<String, Step> {
+    result.map_err(|err| {
+        tracing::error!(error = %err, "cannot encode a websocket frame");
+
+        Step::Close(CLOSE_INTERNAL, "internal error")
+    })
 }
 
 async fn recv_live(
@@ -118,12 +180,11 @@ async fn recv_live(
 }
 
 impl Session {
-    fn device_is_valid(&self, token_hash: &str) -> bool {
+    async fn device_is_valid(&mut self, token_hash: String) -> bool {
         let found = self
             .state
-            .store
-            .reader()
-            .and_then(|reader| devices::device_by_token_hash(&reader, token_hash));
+            .read(move |reader| devices::device_by_token_hash(reader, &token_hash))
+            .await;
 
         matches!(found, Ok(Some(device)) if device.id == self.registration.device_id())
     }
@@ -133,16 +194,24 @@ impl Session {
             let input = tokio::select! {
                 biased;
                 _ = &mut self.registration.revoked => Input::Revoked,
+                _ = self.going_away.wait_for(|going| *going) => Input::GoingAway,
+                () = keepalive::hello_deadline(self.live.is_none(), self.hello_by) => {
+                    Input::HelloTimeout
+                }
+                _ = self.pings.tick() => Input::Ping,
                 frame = self.socket.recv() => Input::Frame(frame),
                 live = recv_live(self.live.as_mut()) => Input::Live(live),
             };
             let step = match input {
                 Input::Revoked => Step::Close(CLOSE_POLICY, "device revoked"),
+                Input::GoingAway => Step::Close(CLOSE_GOING_AWAY, "server shutting down"),
+                Input::HelloTimeout => Step::Close(CLOSE_POLICY, "no hello in time"),
+                Input::Ping => self.on_ping_tick().await,
                 Input::Frame(frame) => self.on_frame(frame).await,
                 Input::Live(live) => self.on_live(live).await,
             };
 
-            if !matches!(step, Step::Continue) {
+            if step != Step::Continue {
                 return step;
             }
         }
@@ -152,108 +221,16 @@ impl Session {
         let Step::Close(code, reason) = step else {
             return;
         };
-        let frame = CloseFrame {
-            code,
-            reason: reason.into(),
-        };
 
         tracing::debug!(device_id = %self.registration.device_id(), code, reason, "closing websocket");
-
-        if self.socket.send(Message::Close(Some(frame))).await.is_err() {
-            return;
-        }
-
-        // Read until the client's close reply so the close frame is not lost
-        // to a reset caused by unread data.
-        let _ = tokio::time::timeout(CLOSE_GRACE, async {
-            while let Some(Ok(message)) = self.socket.recv().await {
-                if matches!(message, Message::Close(_)) {
-                    break;
-                }
-            }
-        })
-        .await;
-    }
-
-    async fn on_frame(&mut self, frame: Option<Result<Message, axum::Error>>) -> Step {
-        match frame {
-            Some(Ok(Message::Close(_))) => Step::End,
-            // Includes messages over the library limit: the peer is still
-            // sending, so a close frame would be lost to the reset anyway.
-            None | Some(Err(_)) => Step::End,
-            Some(Ok(Message::Text(text))) if text.len() > MAX_MESSAGE => {
-                Step::Close(CLOSE_TOO_BIG, "message too big")
-            }
-            Some(Ok(Message::Text(text))) => self.on_text(text.as_str()).await,
-            Some(Ok(Message::Binary(_))) => {
-                if let Some(step) = self.throttle(None).await {
-                    return step;
-                }
-
-                let event = error_event(
-                    None,
-                    ErrorCode::BadRequest,
-                    "binary frames are not accepted",
-                );
-
-                self.send(&direct(event)).await
-            }
-            Some(Ok(Message::Ping(_) | Message::Pong(_))) => Step::Continue,
-        }
-    }
-
-    async fn on_text(&mut self, text: &str) -> Step {
-        let decoded = decode_client(text);
-
-        if self.live.is_none() {
-            return match decoded {
-                Ok(ClientFrame::Hello(hello)) => self.greet(hello).await,
-                _ => {
-                    self.refuse(ErrorCode::BadRequest, "the first frame must be hello")
-                        .await
-                }
-            };
-        }
-
-        if let Some(step) = self.throttle(frame_id(&decoded)).await {
-            return step;
-        }
-
-        let event = match decoded {
-            Ok(ClientFrame::Command(frame)) => commands::handle(&self.state, frame).await,
-            Ok(ClientFrame::Hello(_)) => {
-                error_event(None, ErrorCode::BadRequest, "hello was already sent")
-            }
-            Err(err) => error_event(
-                err.command_id().map(str::to_owned),
-                ErrorCode::BadRequest,
-                &err.to_string(),
-            ),
-        };
-
-        self.send(&direct(event)).await
-    }
-
-    /// Spends a command token: `None` to go on, or the step that answers a
-    /// command over the limit (an error, or a close when flooding).
-    async fn throttle(&mut self, id: Option<String>) -> Option<Step> {
-        match self.commands.check(Instant::now()) {
-            Verdict::Allow => None,
-            Verdict::Reject => {
-                let event = error_event(id, ErrorCode::RateLimited, "too many commands");
-
-                Some(self.send(&direct(event)).await)
-            }
-            Verdict::Close => {
-                tracing::warn!(device_id = %self.registration.device_id(), "closing websocket: command flood");
-
-                Some(Step::Close(CLOSE_POLICY, "too many commands"))
-            }
-        }
+        close(&mut self.socket, code, reason).await;
     }
 
     async fn send(&mut self, envelope: &Envelope) -> Step {
-        self.send_text(encode_envelope(envelope)).await
+        match encoded(try_encode_envelope(envelope)) {
+            Ok(text) => self.send_text(text).await,
+            Err(step) => step,
+        }
     }
 
     async fn send_text(&mut self, text: String) -> Step {
@@ -261,5 +238,21 @@ impl Session {
             Ok(()) => Step::Continue,
             Err(_) => Step::End,
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn an_encode_error_closes_with_1011() {
+        let failed: Result<String, &str> = Err("not encodable");
+
+        assert_eq!(
+            encoded(failed),
+            Err(Step::Close(CLOSE_INTERNAL, "internal error"))
+        );
+        assert_eq!(encoded::<&str>(Ok("{}".into())), Ok("{}".into()));
     }
 }

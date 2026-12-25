@@ -4,7 +4,7 @@
 use dune_proto::{Command, CommandFrame, Device, ErrorCode, ErrorData, Event, Reply, ResultData};
 use dune_store::{StoreError, devices};
 
-use super::AppState;
+use super::SharedState;
 use crate::hub::now_ms;
 
 struct Failure {
@@ -20,7 +20,7 @@ impl Failure {
         }
     }
 
-    fn internal(err: &StoreError) -> Failure {
+    fn internal(err: &dyn std::fmt::Display) -> Failure {
         tracing::error!(error = %err, "command failed");
 
         Failure::new(ErrorCode::Internal, "internal error")
@@ -28,7 +28,7 @@ impl Failure {
 }
 
 /// Runs one command and builds the event that answers it.
-pub(crate) async fn handle(state: &AppState, frame: CommandFrame) -> Event {
+pub(crate) async fn handle(state: &SharedState, frame: CommandFrame) -> Event {
     let id = frame.id;
 
     match execute(state, frame.command).await {
@@ -41,10 +41,10 @@ pub(crate) async fn handle(state: &AppState, frame: CommandFrame) -> Event {
     }
 }
 
-async fn execute(state: &AppState, command: Command) -> Result<Reply, Failure> {
+async fn execute(state: &SharedState, command: Command) -> Result<Reply, Failure> {
     match command {
         Command::Ping => Ok(Reply::Pong),
-        Command::DeviceList => list_devices(state),
+        Command::DeviceList => list_devices(state).await,
         Command::DeviceRevoke { device_id } => revoke(state, device_id).await,
         Command::ProjectList
         | Command::TeamList { .. }
@@ -63,11 +63,10 @@ async fn execute(state: &AppState, command: Command) -> Result<Reply, Failure> {
     }
 }
 
-fn list_devices(state: &AppState) -> Result<Reply, Failure> {
+async fn list_devices(state: &SharedState) -> Result<Reply, Failure> {
     let rows = state
-        .store
-        .reader()
-        .and_then(|reader| devices::list_devices(&reader))
+        .read(|reader| devices::list_devices(reader))
+        .await
         .map_err(|err| Failure::internal(&err))?;
     let devices = rows
         .into_iter()
@@ -82,7 +81,7 @@ fn list_devices(state: &AppState) -> Result<Reply, Failure> {
     Ok(Reply::DeviceList { devices })
 }
 
-async fn revoke(state: &AppState, device_id: String) -> Result<Reply, Failure> {
+async fn revoke(state: &SharedState, device_id: String) -> Result<Reply, Failure> {
     let id = device_id.clone();
     let revoked = state
         .store

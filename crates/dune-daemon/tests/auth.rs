@@ -2,7 +2,9 @@ mod support;
 
 use dune_daemon::auth::hash_password;
 use dune_store::owner;
-use support::{ALLOWED_ORIGIN, PASSWORD, rejected_status, start, start_without_owner, with_bearer};
+use support::{
+    ALLOWED_ORIGIN, PASSWORD, rejected, rejected_status, start, start_without_owner, with_bearer,
+};
 use tokio_tungstenite::tungstenite::http::HeaderValue;
 
 #[tokio::test]
@@ -96,8 +98,10 @@ async fn ws_with_disallowed_origin_is_403() {
     request
         .headers_mut()
         .insert("origin", HeaderValue::from_static("https://evil.example"));
+    let (status, body, _) = rejected(server.try_ws(request).await);
 
-    assert_eq!(rejected_status(server.try_ws(request).await), 403);
+    assert_eq!(status, 403);
+    assert_eq!(body["code"], "forbidden");
 }
 
 #[tokio::test]

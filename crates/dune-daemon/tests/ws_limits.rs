@@ -80,7 +80,10 @@ async fn the_origin_is_checked_before_the_failure_limit() {
     request
         .headers_mut()
         .insert("origin", HeaderValue::from_static("https://evil.example"));
-    assert_eq!(rejected(server.try_ws(request).await).0, 403);
+    let (status, body, _) = rejected(server.try_ws(request).await);
+
+    assert_eq!(status, 403);
+    assert_eq!(body["code"], "forbidden");
 
     let mut allowed = with_bearer(server.ws_request(), "not-a-token");
 

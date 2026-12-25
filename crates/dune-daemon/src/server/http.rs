@@ -1,6 +1,7 @@
 //! `POST /v1/auth/login`: password in, per-device token cookie out.
 
 use std::net::IpAddr;
+use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use axum::Json;
@@ -122,24 +123,33 @@ fn device_name(given: &str) -> Result<String, Response> {
 }
 
 /// Checks the password while holding `permit`, which the blocking task keeps
-/// until Argon2 is done even if the request goes away.
+/// until Argon2 is done even if the request goes away. Without an owner it
+/// still runs one verification, so timing does not reveal that.
 async fn password_matches(
     state: &SharedState,
     password: String,
     permit: OwnedSemaphorePermit,
 ) -> anyhow::Result<bool> {
-    let reader = state.store.reader()?;
-    let Some(phc) = owner::password_hash(&reader)? else {
-        return Ok(false);
-    };
+    let state = Arc::clone(state);
 
-    // Argon2 is deliberately slow; keep it off the async workers.
-    Ok(tokio::task::spawn_blocking(move || {
+    // Argon2 is deliberately slow and SQLite blocks: keep both off the
+    // async workers.
+    tokio::task::spawn_blocking(move || -> anyhow::Result<bool> {
         let _permit = permit;
+        let stored = state
+            .store
+            .reader()
+            .and_then(|reader| owner::password_hash(&reader))?;
 
-        auth::verify_password(&password, &phc)
+        let Some(phc) = stored else {
+            auth::verify_without_owner(&password);
+
+            return Ok(false);
+        };
+
+        Ok(auth::verify_password(&password, &phc))
     })
-    .await?)
+    .await?
 }
 
 async fn create_device(state: &SharedState, name: String) -> anyhow::Result<(String, String)> {

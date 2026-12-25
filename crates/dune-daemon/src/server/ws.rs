@@ -5,7 +5,7 @@ use std::time::{Duration, Instant};
 
 use axum::extract::State;
 use axum::extract::ws::WebSocketUpgrade;
-use axum::http::{HeaderMap, StatusCode, header};
+use axum::http::{HeaderMap, HeaderValue, StatusCode, header};
 use axum::response::Response;
 use dune_proto::ErrorCode;
 use dune_store::devices;
@@ -19,11 +19,16 @@ use crate::hub::now_ms;
 
 /// Largest text message a client may send.
 pub(crate) const MAX_MESSAGE: usize = 1024 * 1024;
-/// What the WebSocket library reads at most. Any message up to 16 MiB is
-/// read whole, and one over [`MAX_MESSAGE`] is answered with close code 1009
-/// by the session. A frame or message over 16 MiB makes the library fail
-/// the read and the connection is dropped without a close frame.
-const LIBRARY_LIMIT: usize = 16 * 1024 * 1024;
+/// What the WebSocket library reads at most, per frame and per message: a
+/// session may buffer this much. A message up to this size is read whole and,
+/// when over [`MAX_MESSAGE`], answered with close code 1009, so a client that
+/// overshoots by up to 1 MiB learns why. The library checks a frame's length
+/// from its header, so a bigger frame fails the read before its payload is
+/// buffered; the connection is then dropped without a close frame, because
+/// the unread payload would turn the close into a TCP reset anyway.
+const LIBRARY_LIMIT: usize = 2 * MAX_MESSAGE;
+/// `Retry-After` when every session slot is taken.
+const BUSY_RETRY_SECS: u32 = 1;
 
 pub(crate) async fn upgrade(
     State(state): State<SharedState>,
@@ -34,7 +39,7 @@ pub(crate) async fn upgrade(
     if !origin_allowed(&headers, &state.allowed_origins) {
         tracing::warn!("websocket refused: origin not allowed");
 
-        return error_response(StatusCode::FORBIDDEN, ErrorCode::Unauthorized);
+        return error_response(StatusCode::FORBIDDEN, ErrorCode::Forbidden);
     }
 
     let Some(token) = token_from(&headers) else {
@@ -42,13 +47,34 @@ pub(crate) async fn upgrade(
     };
     let token_hash = auth::hash_token(token);
 
-    match check_token(&state, ip, &token_hash).await {
-        Ok(device_id) => ws
-            .max_message_size(LIBRARY_LIMIT)
-            .max_frame_size(LIBRARY_LIMIT)
-            .on_upgrade(move |socket| session::run(socket, state, device_id, token_hash)),
-        Err(response) => response,
-    }
+    let device_id = match check_token(&state, ip, &token_hash).await {
+        Ok(device_id) => device_id,
+        Err(response) => return response,
+    };
+    let Some(slot) = state.slots.try_take() else {
+        tracing::warn!(%ip, "websocket refused: every session slot is taken");
+
+        return unavailable();
+    };
+    // `None` when the device is at its cap: the session closes with 1013.
+    let registration = state
+        .connections
+        .register(&device_id, state.max_device_sessions);
+
+    ws.max_message_size(LIBRARY_LIMIT)
+        .max_frame_size(LIBRARY_LIMIT)
+        .on_upgrade(move |socket| session::run(socket, state, slot, registration, token_hash))
+}
+
+/// `503 {"code":"unavailable"}` with `Retry-After`.
+fn unavailable() -> Response {
+    let mut response = error_response(StatusCode::SERVICE_UNAVAILABLE, ErrorCode::Unavailable);
+
+    response
+        .headers_mut()
+        .insert(header::RETRY_AFTER, HeaderValue::from(BUSY_RETRY_SECS));
+
+    response
 }
 
 /// Looks the token up unless `ip` already failed too often; an unknown token
@@ -126,10 +152,15 @@ fn token_from(headers: &HeaderMap) -> Option<&str> {
 
 /// The device id for a token hash, touching `last_seen` on success.
 async fn authenticate(state: &SharedState, token_hash: &str) -> anyhow::Result<Option<String>> {
-    let reader = state.store.reader()?;
-    let Some(device) = devices::device_by_token_hash(&reader, token_hash)? else {
+    let hash = token_hash.to_owned();
+    let found = state
+        .read(move |reader| devices::device_by_token_hash(reader, &hash))
+        .await?;
+
+    let Some(device) = found else {
         return Ok(None);
     };
+
     let id = device.id.clone();
 
     state

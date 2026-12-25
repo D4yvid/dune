@@ -4,7 +4,7 @@
 use dune_proto::{Envelope, ErrorCode, Event, Hello, PROTOCOL_MAX, PROTOCOL_MIN, Welcome};
 use tokio::sync::broadcast::error::RecvError;
 
-use super::{CLOSE_POLICY, Session, Step, direct, error_event};
+use super::{CLOSE_POLICY, Session, Step, direct, encoded, error_event};
 use crate::hub::Backlog;
 
 impl Session {
@@ -38,14 +38,16 @@ impl Session {
         };
 
         self.live = Some(subscription.live);
-        let mut step = self
-            .send_text(serde_json::to_string(&welcome).unwrap_or_default())
-            .await;
+
+        let mut step = match encoded(serde_json::to_string(&welcome)) {
+            Ok(text) => self.send_text(text).await,
+            Err(step) => step,
+        };
 
         match subscription.backlog {
             Backlog::Replay(envelopes) => {
                 for envelope in envelopes {
-                    if matches!(step, Step::Continue) {
+                    if step == Step::Continue {
                         self.last_seq = envelope.seq;
                         step = self.send(&envelope).await;
                     }
@@ -54,7 +56,7 @@ impl Session {
             Backlog::Resync { head_seq } => {
                 self.last_seq = head_seq;
 
-                if matches!(step, Step::Continue) {
+                if step == Step::Continue {
                     step = self.send(&direct(Event::Resync { head_seq })).await;
                 }
             }
