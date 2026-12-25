@@ -56,7 +56,7 @@ const pictureOf = (name: string) => agents.find((a) => a.name === name)?.picture
 {#snippet related(list: typeof items)}
   {#each list as w (w.id)}
     <a class="row link" href="/p/{projectId}/w/{w.id}">
-      <StateGlyph state={w.state} /><span class="id">{w.id}</span><span class="ellipsis">{w.title}</span>
+      <span class="lead"><StateGlyph state={w.state} /></span><span class="id">{w.id}</span><span class="ellipsis">{w.title}</span>
     </a>
   {/each}
 {/snippet}
@@ -86,7 +86,7 @@ const pictureOf = (name: string) => agents.find((a) => a.name === name)?.picture
         <Select borderless chevron={false} hideLabel label="Assigned to" options={agentOptions} value={item.assignee ?? NOBODY}
           lead={agentLead} onchange={(next) => workItems.update(itemId, { assignee: next === NOBODY ? null : next })} />
       </div>
-      <p class="row dim"><Icon name="user" />Created by {item.creator}</p>
+      <p class="row dim"><span class="lead"><Icon name="user" /></span>Created by {item.creator}</p>
     </PanelSection>
 
     <PanelSection title="Labels">
@@ -133,6 +133,14 @@ const pictureOf = (name: string) => agents.find((a) => a.name === name)?.picture
   .row > :global(.select) {
     flex: 1;
     min-width: 0;
+  }
+
+  .lead {
+    display: grid;
+    flex: none;
+    place-items: center;
+    width: 18px;
+    height: 18px;
   }
 
   .link:hover {

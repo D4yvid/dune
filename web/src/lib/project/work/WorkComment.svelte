@@ -4,9 +4,11 @@ import { Popover } from 'bits-ui';
 import { REACTIONS, type WorkActivity } from '../../adapters/work-items.ts';
 import Avatar from '../../components/Avatar.svelte';
 import ChatInput from '../../components/ChatInput.svelte';
+import type { RefLink } from '../../components/ref-links.ts';
 import Icon from '../../components/Icon.svelte';
 import type { IconName } from '../../icons/paths.ts';
 import { renderMarkdown } from '../markdown.ts';
+import { linkWorkRefs } from './work-refs.ts';
 import { ago } from './work-tone.ts';
 
 type Comment = Extract<WorkActivity, { kind: 'comment' }>;
@@ -14,11 +16,13 @@ type Comment = Extract<WorkActivity, { kind: 'comment' }>;
 /** A comment card: the message, its replies in the same card, its reactions, and Reply / React actions. */
 let {
   comment,
+  refs,
   pictureOf,
   onreply,
   onreact,
 }: {
   comment: Comment;
+  refs: RefLink[];
   pictureOf: (name: string) => string | null;
   onreply: (body: string) => void;
   onreact: (reaction: string) => void;
@@ -38,7 +42,7 @@ const pick = (reaction: string) => {
 {#snippet said(who: string, at: number, body: string)}
   <p class="who"><span class="name">{who}</span><span class="when">{ago(at)}</span></p>
   <!-- Sanitized by renderMarkdown (DOMPurify). -->
-  <div class="markdown body">{@html renderMarkdown(body)}</div>
+  <div class="markdown body">{@html linkWorkRefs(renderMarkdown(body), refs)}</div>
 {/snippet}
 
 <article class="card">

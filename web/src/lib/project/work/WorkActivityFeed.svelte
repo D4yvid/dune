@@ -1,5 +1,6 @@
 <script lang="ts">
 import type { WorkActivity } from '../../adapters/work-items.ts';
+import type { RefLink } from '../../components/ref-links.ts';
 import type { Agent } from '../../proto/index.ts';
 import Avatar from '../../components/Avatar.svelte';
 import ChatInput from '../../components/ChatInput.svelte';
@@ -9,11 +10,13 @@ import { ago } from './work-tone.ts';
 /** The item's activity as a timeline, oldest first: events as quiet lines, comments as cards holding their replies. */
 let {
   activity,
+  refs,
   agents,
   oncomment,
   onreact,
 }: {
   activity: WorkActivity[];
+  refs: RefLink[];
   agents: Agent[];
   oncomment: (body: string, replyTo?: string) => void;
   onreact: (commentId: string, reaction: string) => void;
@@ -31,7 +34,7 @@ const pictureOf = (name: string) => agents.find((a) => a.name === name)?.picture
         {#if a.kind === 'event'}
           <p class="line"><span class="name">{a.who}</span> {a.text} · {ago(a.at)}</p>
         {:else}
-          <WorkComment comment={a} {pictureOf} onreply={(body) => oncomment(body, a.id)} onreact={(r) => onreact(a.id, r)} />
+          <WorkComment comment={a} {refs} {pictureOf} onreply={(body) => oncomment(body, a.id)} onreact={(r) => onreact(a.id, r)} />
         {/if}
       </li>
     {/each}

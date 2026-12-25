@@ -8,6 +8,7 @@ let {
   iconColor,
   title,
   meta,
+  leading,
   trailing,
 }: {
   icon: IconName;
@@ -15,12 +16,15 @@ let {
   iconColor?: string;
   title: string;
   meta?: string;
+  /** Before the icon: a back button. */
+  leading?: Snippet;
   trailing?: Snippet;
 } = $props();
 </script>
 
 <!-- The v9 pane header: icon, title, a dim meta line, then actions on the right. -->
 <div class="head">
+  {#if leading}{@render leading()}{/if}
   <span class="icon-box" style:color={iconColor}><Icon name={icon} /></span>
   <h1 class="title">{title}</h1>
   {#if meta}<span class="meta">{meta}</span>{/if}

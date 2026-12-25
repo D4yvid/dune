@@ -2,7 +2,7 @@
 import type { Message } from '../proto/Message.ts';
 import { type Snippet, tick } from 'svelte';
 import { goto } from '$app/navigation';
-import { workspace } from '../adapters/index.ts';
+import { workItems, workspace } from '../adapters/index.ts';
 import type { Agent } from '../proto/Agent.ts';
 import AgentHoverCard from '../components/AgentHoverCard.svelte';
 import ApprovalCard from '../components/ApprovalCard.svelte';
@@ -18,6 +18,12 @@ import { liveWorkspace } from './live.svelte.ts';
 import { teamTone } from './team-tone.ts';
 
 let { projectId, threadId }: { projectId: string; threadId: string } = $props();
+
+const refs = $derived(
+  workItems
+    .list(projectId)
+    .map((w) => ({ id: w.id, title: w.title, href: `/p/${projectId}/w/${w.id}` })),
+);
 
 const live = liveWorkspace();
 let feed = $state<HTMLElement | null>(null);
@@ -117,7 +123,7 @@ $effect(() => {
         {#snippet hover(picture)}
           {@render card(agent, picture)}
         {/snippet}
-        <MessageParts parts={message.parts} agents={data.agents} channels={data.channels}>
+        <MessageParts parts={message.parts} agents={data.agents} channels={data.channels} {refs}>
           {#snippet approval(part)}
             <ApprovalCard
               title={part.title}

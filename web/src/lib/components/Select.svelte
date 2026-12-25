@@ -44,10 +44,16 @@ const current = $derived(options.find((o) => o.value === value));
 </script>
 
 {#snippet leading(option: Option | undefined)}
-  {#if option && lead}{@render lead(option.value)}{:else if option?.icon}<Icon name={option.icon} />{:else if !option && icon}<Icon name={icon} />{/if}
+  {#if (option && (lead || option.icon)) || (!option && icon)}
+    <span class="lead"
+      >{#if option && lead}{@render lead(option.value)}{:else if option?.icon}<Icon name={option.icon} />{:else if icon}<Icon
+          name={icon}
+        />{/if}</span
+    >
+  {/if}
 {/snippet}
 
-<div class={['select', { borderless, chip }]}>
+<div class={['select', { borderless, 'as-chip': chip }]}>
   <span class={['label', { 'visually-hidden': hideLabel }]} id="{id}-label">{label}</span>
   <Select.Root type="single" bind:value items={options} onValueChange={(next) => onchange?.(next)}>
     <Select.Trigger class="dune-select-trigger" aria-labelledby="{id}-label">
@@ -95,11 +101,11 @@ const current = $derived(options.find((o) => o.value === value));
     color: var(--fg-bright);
   }
 
-  .chip {
+  .as-chip {
     display: inline-grid;
   }
 
-  .chip :global(.dune-select-trigger) {
+  .as-chip :global(.dune-select-trigger) {
     min-width: 0;
     height: auto;
     padding: 0 var(--space-3);
@@ -107,8 +113,8 @@ const current = $derived(options.find((o) => o.value === value));
     color: var(--grey);
   }
 
-  .chip :global(.dune-select-trigger:hover),
-  .chip :global(.dune-select-trigger[data-state='open']) {
+  .as-chip :global(.dune-select-trigger:hover),
+  .as-chip :global(.dune-select-trigger[data-state='open']) {
     background: var(--bg1);
   }
 
@@ -117,6 +123,15 @@ const current = $derived(options.find((o) => o.value === value));
     align-items: center;
     gap: var(--icon-gap);
     min-width: 0;
+  }
+
+  /* Every lead sits centred in the same 18px square, so the labels line up whatever the icon. */
+  .lead {
+    display: grid;
+    flex: none;
+    place-items: center;
+    width: 18px;
+    height: 18px;
   }
 
   .ellipsis {

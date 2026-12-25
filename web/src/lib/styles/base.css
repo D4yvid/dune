@@ -405,3 +405,27 @@ textarea.grow::placeholder {
   color: var(--fg);
   text-decoration: none;
 }
+
+/* A work item cited in markdown (CLUB-28): the same chip as an agent or channel mention. */
+.mention-ref {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  padding: 0 5px 0 var(--space-1);
+  border: 1px solid var(--border-mention);
+  background: var(--bg-purple);
+  color: var(--fg-bright);
+  text-decoration: none;
+  vertical-align: baseline;
+}
+
+.mention-ref svg {
+  width: 1em;
+  height: 1em;
+  shape-rendering: crispEdges;
+}
+
+.mention-ref:hover {
+  background: var(--purple);
+  color: var(--bg-dim);
+}
