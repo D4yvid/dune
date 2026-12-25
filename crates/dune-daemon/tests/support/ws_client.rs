@@ -1,5 +1,6 @@
 //! A WebSocket client speaking the dune wire, for the tests.
 
+use std::collections::VecDeque;
 use std::time::Duration;
 
 use dune_proto::{ClientFrame, Command, CommandFrame, Envelope, Hello, Welcome};
@@ -12,11 +13,17 @@ const TIMEOUT: Duration = Duration::from_secs(5);
 
 pub struct WsClient {
     pub(super) stream: WebSocketStream<MaybeTlsStream<TcpStream>>,
+    /// Events [`WsClient::request_keeping`] read past; [`WsClient::next_envelope`] returns them
+    /// first.
+    kept: VecDeque<Envelope>,
 }
 
 impl WsClient {
     pub(super) fn new(stream: WebSocketStream<MaybeTlsStream<TcpStream>>) -> WsClient {
-        WsClient { stream }
+        WsClient {
+            stream,
+            kept: VecDeque::new(),
+        }
     }
 
     /// Sends text, returning the error instead of panicking (the server may
@@ -137,6 +144,37 @@ impl WsClient {
         }
     }
 
+    /// Sends a command and returns its answer (a `result` or an `error`); the other events read
+    /// meanwhile are kept for [`WsClient::next_envelope`]. Answers that run off the connection's
+    /// loop may come after live events they caused.
+    pub async fn request_keeping(&mut self, id: &str, command: Command) -> dune_proto::Event {
+        self.send_command(id, command).await;
+
+        let mut read = VecDeque::new();
+
+        loop {
+            let envelope = match self.kept.pop_front() {
+                Some(envelope) => envelope,
+                None => self.read_envelope().await,
+            };
+
+            match &envelope.event {
+                dune_proto::Event::Result(data) if data.id == id => {}
+                dune_proto::Event::Error(data) if data.id.as_deref() == Some(id) => {}
+                _ => {
+                    read.push_back(envelope);
+
+                    continue;
+                }
+            }
+
+            read.append(&mut self.kept);
+            self.kept = read;
+
+            return envelope.event;
+        }
+    }
+
     pub async fn send_command(&mut self, id: &str, command: Command) {
         let frame = CommandFrame {
             id: id.to_owned(),
@@ -169,6 +207,13 @@ impl WsClient {
     }
 
     pub async fn next_envelope(&mut self) -> Envelope {
+        match self.kept.pop_front() {
+            Some(envelope) => envelope,
+            None => self.read_envelope().await,
+        }
+    }
+
+    async fn read_envelope(&mut self) -> Envelope {
         serde_json::from_str(&self.next_text().await).unwrap()
     }
 

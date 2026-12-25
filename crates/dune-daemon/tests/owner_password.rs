@@ -5,6 +5,7 @@
 use std::net::SocketAddr;
 use std::time::Duration;
 
+use dune_daemon::agents::SessionTimings;
 use dune_daemon::config::ServerConfig;
 use dune_daemon::server;
 use tokio::sync::oneshot;
@@ -41,6 +42,8 @@ async fn start(data_dir: &std::path::Path, password: &str) -> Running {
         fixtures_tick: Duration::from_millis(50),
         owner_password: Some(password.to_owned()),
         limits: dune_daemon::limits::Limits::default(),
+        spawner: None,
+        sessions: SessionTimings::default(),
     };
 
     let (stop, rx) = oneshot::channel::<()>();

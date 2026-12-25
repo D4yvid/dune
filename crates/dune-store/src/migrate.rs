@@ -3,10 +3,14 @@ use rusqlite::{Connection, OpenFlags, Transaction};
 use std::path::{Path, PathBuf};
 
 /// Migration SQL files, applied in order. Index + 1 is the version they reach.
-const MIGRATIONS: &[&str] = &[include_str!("../migrations/0001_init.sql")];
+const MIGRATIONS: &[&str] = &[
+    include_str!("../migrations/0001_init.sql"),
+    include_str!("../migrations/0002_agents.sql"),
+    include_str!("../migrations/0003_session_connected_at.sql"),
+];
 
 /// The schema version this build of the store understands.
-pub const SCHEMA_VERSION: u32 = 1;
+pub const SCHEMA_VERSION: u32 = 3;
 
 /// Reads `user_version` through a read-only connection, so nothing is written.
 /// Returns `None` when the file does not exist or is empty.

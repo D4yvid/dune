@@ -213,7 +213,7 @@ enabled = false
 3. **Discussion before anything**: the CEO explains the value in plain words, the CTO flags risks and cost, specialists investigate. Bounded rounds (each speaks, one reply round; moe ADR 0029's council pattern), then Pearl writes the spec/plan.
 4. The plan reviewer reviews; the improver attaches notes.
 5. **Owner approval #1 (plan)**, inside the thread/document.
-6. Pearl breaks the approved plan into **work items** with dependencies (§22.1). Developers pick up ready items in parallel, each in its own git worktree; TDD throughout (§14); the tester covers everything; tasks run on the project's machines (§13).
+6. Pearl breaks the approved plan into **work items** with dependencies (§22.1). Developers pick up ready items in parallel, each in its own git worktree on a branch made from the feature branch; dune merges each finished item (gates green) into the feature branch right away, and the others sync at their next pause (agent-memory design §4). The owner follows all worktrees at once in the merged view (§20). TDD throughout (§14); the tester covers everything; tasks run on the project's machines (§13).
 7. Gates: tests, mutation score, fuzzing, doc staleness, logbook/state-machine rules, language rule; code review; **pentest** (§15); improver.
 8. **Owner approval #2 (merge)**, inside the thread.
 9. Merge through dune (the only path to the main branch, §11.3); logbook entry sealed.
@@ -242,6 +242,7 @@ docs/
   tasks.toml           declared heavy tasks (moe ADR 0116 style)
   skills/              project skills
   views/               agent-made views
+  memory/              snapshot of the agents' memory, copied by dune at each feature merge (§23)
   names.map            codegraph rename map (reverse engineering)
 ```
 
@@ -323,6 +324,7 @@ Docs, logbook entries, work items, channel messages and published documents refe
 - **Three layers**: global (owner's, all projects), project (`.dune/rules.md`, versioned), role (per agent type). The most specific wins, except **locked** global rules, which no project can override. "English only" is locked.
 - **Each rule says how it is verified**: machine-checkable rules block the merge (file/folder/route names, language of comments/docs/commit messages via language detection, etc.); judgment rules become items on the reviewer's checklist.
 - Rules are injected into every agent's prompt at start; a rule change notifies running agents.
+- **Agent attribution in commits** (owner decision, 2026-12-25): the harness instructs every agent, in the instructions it injects at session start, to end each commit message with the trailer `Agent-used: <Agent Name> <ProjectID:AgentID>`. When several agents took part, the entries are separated by commas in one trailer (e.g. `Agent-used: Pearl <dune:pearl>, Mark <dune:mark>`), so every commit can be traced to the agents that made it. Until named agents exist (milestone 2), the agent name is the engine profile's name and the agent id is the session id; projectless sessions use `home` as the project id.
 
 ### 12.1 Code quality baseline
 
@@ -464,6 +466,7 @@ The frontend is built separately from the backend; the owner iterates on compone
 - **Mentions** are square chips with the agent's small picture and name (no `@Name` text).
 - **Team list**: grouped by team (collapsible team headers with the lead first); each agent shows picture with status square, name, and below it the current activity and, if any, the machine in use (server icon + name).
 - **Machines list**: only machines in use; name, colored stats under it (CPU blue, memory purple, disk green, each with its icon and %), pictures of the agents using it on the right; one dim line for idle machines.
+- **Merged view**: the source code view (later other views) can show all agent worktrees of a feature as one tree, with each agent's cursor (its last tool location, with its picture) and early conflict marks; live and read-only (agent-memory design §5).
 - **Hover card** on any agent picture: picture, name, role, engine/model, current activity, machine, memory size.
 - **Fixed layout** (decided 2026-12-24, replacing "customizable by agents"): the frontend is v9 as designed, built by hand component by component; agents do not change the layout, so there is no safe mode and no per-device layouts chosen by agents. The layout still adapts to the device (desktop panes, mobile stacked views with back gestures). Agent-made views (§18.1) stay inside their own panes.
 - **Performance**: optimized for every device, down to browser-profiling-driven micro-optimizations; must degrade gracefully on low frame rates and low color depth.
@@ -499,7 +502,19 @@ The backlog of the project: every unit of work is a work item, so a big feature 
 ## 23. Memory, recall and search
 
 - **Pearl** runs in a continuous session and compacts like Claude does: when idle or past a context threshold. The compactor gets a must-keep list (the owner's original instructions, open tasks, decisions, pinned facts). Anything lost comes back through recall.
-- **Other agents** start fresh per task, with their **own memory** file (lessons, project preferences, mistakes already made) that dune curates and caps (moe ADR 0046 personas).
+- **Other agents** start fresh per task, with memory that carries over (moe ADR 0046 personas).
+- **Agent memory** (detailed in `docs/superpowers/specs/2026-12-25-agent-memory-design.md`): dune owns it, the same for every engine; engine-native memory is off.
+  - **Two layers:**
+    - a project layer shared by all agents: the owner's preferences and corrections, decisions, facts;
+    - a per-agent layer: lessons from its own work.
+  - **Index in context:** each layer has a `MEMORY.index.md` that dune puts in the agent's context at session start and after every compaction.
+  - **Live store:** the live memory sits outside the repo, in dune's data directory, versioned by its own git repo. At each feature merge, dune copies it into `.dune/memory/`, and it reaches the main branch through the normal PR.
+  - **`/agent` directory:** each agent has one in its sandbox:
+    - `memory/`, its own layer, written directly; dune watches it, checks format and caps, rebuilds the index and commits;
+    - `project-memory/`, read-only; changes go through the `memory_save` tool, and owner memories are changed only by the owner;
+    - `scratchpad/`, kept between sessions.
+  - **Memory page:** a page under Projects shows and edits every layer.
+  - **When:** it ships in milestone 2, with named agents.
 - **Nothing is ever summarized away on the server**: transcripts, channel messages, tool outputs, logbook, specs, plans are all stored. Channel messages that refer to old things carry an id; `recall(id)` returns the full content (idea from nexo's RACE engine, https://github.com/Locotir/nexo).
 - **Search**: text search (ripgrep) is the main tool and covers almost everything. **Semantic search is a last resort and returns only the files** where the content is, never the content; the agent opens files with normal tools. Its index can be simple and updated lazily in the background.
 - **Pinned facts and conflicts**: what the owner states is pinned as a project fact; when an agent or document contradicts it, the agent sees a `[CONFLICT]` notice instead of silently picking one (from nexo).
@@ -554,13 +569,13 @@ A dune instance that is not set up yet opens an onboarding flow in the frontend 
 
 Everything chosen here can be changed later from settings: add or remove engines, languages and tools at any time, globally or per project.
 
-API: `onboarding.state`, `onboarding.claim`, `engine.available|install|remove`, `tool.available|install|remove`, `engine.login.start|input|cancel` with live events for install progress and login state (`url_ready`, `code_needed`, `logged_in`, `failed`). Builds on plan 2 (engines, PTY) and plan 3 (task terminals); it gets its own plan after them.
+API: `onboarding.state`, `onboarding.claim`, `engine.available|install|remove`, `tool.available|install|remove`, `engine.login.start|input|cancel` with live events for install progress and login state (`url_ready`, `code_needed`, `logged_in`, `failed`). Builds on plan 3 (agent services: engine installation through Nix) and plan 4 (machines: PTY task terminals); it gets its own plan after them.
 
 ## 26. Milestones
 
 1. **Core**: daemon, holders, ACP client and adapters, store, API, auth, projects, sessions, machines and `run_task`, environment history, the dune MCP skeleton. (the core spec.)
-2. **Team and channel**: teams, roles, Pearl, channel/threads, work items with their threads, leases and dependencies, delivery levels, seen receipts, loop guard, approvals, inbox, workflow mode C, steering.
-3. **Project memory**: docs layout, logbook guard at integration, state machines, dependency sheets, staleness, rules layers, recall/search, pinned facts, agent memory, skills.
+2. **Team and channel**: teams, roles, Pearl, channel/threads, work items with their threads, leases and dependencies, delivery levels, seen receipts, loop guard, approvals, inbox, workflow mode C, steering, agent memory (both layers, `/agent`, the Memory page), the merged view and presence API.
+3. **Project memory**: docs layout, logbook guard at integration, state machines, dependency sheets, staleness, rules layers, recall/search, pinned facts, skills.
 4. **Quality gates**: TDD/property/fuzz/mutation gates, impact-based selection, codegraph (all tiers, RE support), pentest team and findings.
 5. **Document ingest.**
 6. **Views, publishing, streams** (sandbox, capability bridge, stream widget, simulator/emulator).

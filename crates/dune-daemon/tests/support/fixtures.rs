@@ -1,8 +1,10 @@
 //! Helpers for the fixtures-mode tests.
 
+use std::time::Duration;
+
 use dune_proto::{Command, Reply};
 
-use super::{TestServer, WsClient, start};
+use super::{Setup, TestServer, WsClient, start_with};
 
 pub async fn connected() -> (TestServer, WsClient) {
     let (server, ws, _) = connected_with_run().await;
@@ -12,7 +14,24 @@ pub async fn connected() -> (TestServer, WsClient) {
 
 /// Like `connected`, also returning the `run_id` from the welcome.
 pub async fn connected_with_run() -> (TestServer, WsClient, String) {
-    let server = start(true).await;
+    connect(None).await
+}
+
+/// A connected fixtures server whose script publishes every `tick`.
+pub async fn connected_with_tick(tick: Duration) -> (TestServer, WsClient) {
+    let (server, ws, _) = connect(Some(tick)).await;
+
+    (server, ws)
+}
+
+async fn connect(fixtures_tick: Option<Duration>) -> (TestServer, WsClient, String) {
+    let server = start_with(Setup {
+        fixtures: true,
+        fixtures_tick,
+        ..Setup::default()
+    })
+    .await;
+
     let token = server.login("fixtures").await;
     let mut ws = server.ws(&token).await;
     let run_id = ws.hello(None).await.run_id;

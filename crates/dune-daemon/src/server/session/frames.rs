@@ -1,6 +1,7 @@
 //! Frames from the client: the handshake, commands and control frames, all
 //! paid for from the connection's command bucket.
 
+use std::sync::Arc;
 use std::time::Instant;
 
 use axum::extract::ws::Message;
@@ -8,6 +9,7 @@ use dune_proto::{ClientFrame, ErrorCode, WireError, decode_client};
 
 use super::super::commands;
 use super::super::ws::MAX_MESSAGE;
+use super::detach::detached;
 use super::{CLOSE_POLICY, CLOSE_TOO_BIG, Session, Step, direct, error_event};
 use crate::limits::Verdict;
 
@@ -71,6 +73,14 @@ impl Session {
         }
 
         let event = match decoded {
+            Ok(ClientFrame::Command(frame)) if commands::waits(&frame.command) => {
+                let (state, id) = (Arc::clone(&self.state), frame.id.clone());
+                let command = async move { commands::handle(&state, frame).await };
+
+                self.running.spawn(detached(id, command));
+
+                return Step::Continue;
+            }
             Ok(ClientFrame::Command(frame)) => commands::handle(&self.state, frame).await,
             Ok(ClientFrame::Hello(_)) => {
                 error_event(None, ErrorCode::BadRequest, "hello was already sent")

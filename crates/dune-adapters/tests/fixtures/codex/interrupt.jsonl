@@ -1,0 +1,2 @@
+{"id":@ID@,"result":{}}
+{"method":"turn/completed","params":{"threadId":"019b4f5e-3a2c-7d81-b6e0-2f9a8c1d4e57","turn":{"id":"019b4f5e-4b10-7c22-a1d3-6e8f0b2c9d14","items":[],"status":"interrupted","error":null,"completedAt":1798200005}}}

@@ -1,6 +1,10 @@
 //! Command-line interface of the `dune` binary.
 
+mod acp;
+mod hold;
+mod launcher;
 mod limits;
+mod spawner;
 
 use std::net::SocketAddr;
 use std::path::PathBuf;
@@ -31,6 +35,17 @@ pub struct Cli {
 pub enum CliCommand {
     /// Run the HTTP and WebSocket server.
     Serve(ServeArgs),
+    /// Own one agent session: keep its process and journal its output (spawned detached).
+    Hold(hold::HoldArgs),
+    /// Speak ACP on stdio for an engine (`claude`, `codex` or `fake`).
+    Acp(acp::AcpArgs),
+    /// Run as root: supervise `dune serve` and spawn sandboxed agents for it.
+    Launcher(launcher::LauncherArgs),
+    /// Ask the launcher to import a folder (a check that its socket answers).
+    #[command(hide = true)]
+    LauncherPing(launcher::PingArgs),
+    /// Debug client: send JSON commands from stdin to a running server and print its events.
+    Client(crate::client::ClientArgs),
     /// Manage the owner account.
     Owner {
         #[command(subcommand)]
@@ -68,6 +83,15 @@ pub struct ServeArgs {
         value_parser = limits::at_least_one_ms()
     )]
     pub fixtures_tick_ms: u64,
+    /// The launcher socket that spawns sandboxed agents (set by `dune launcher`).
+    #[arg(long, env = "DUNE_LAUNCHER")]
+    pub launcher: Option<PathBuf>,
+    /// Run agents as the daemon's own user, without a sandbox (development and tests only).
+    #[arg(long, env = "DUNE_UNSANDBOXED_AGENTS", value_parser = BoolishValueParser::new())]
+    pub unsandboxed_agents: bool,
+    /// Where projects live (default `/work`, or `projects` in the data directory when unsandboxed).
+    #[arg(long, env = "DUNE_PROJECTS_ROOT")]
+    pub projects_root: Option<PathBuf>,
     #[command(flatten)]
     pub limits: LimitArgs,
 }
@@ -89,19 +113,34 @@ pub enum OwnerCommand {
 pub async fn execute(cli: Cli) -> anyhow::Result<()> {
     match cli.command {
         CliCommand::Serve(args) => {
+            let data_dir = resolve_data_dir(args.data_dir)?;
+            let spawner = spawner::select(
+                args.launcher,
+                args.unsandboxed_agents,
+                args.projects_root,
+                &data_dir,
+            )?;
+
             let config = ServerConfig {
                 listen: args.listen,
-                data_dir: resolve_data_dir(args.data_dir)?,
+                data_dir,
                 fixtures: args.fixtures,
                 allowed_origins: clean_origins(args.allowed_origins),
                 insecure_http: args.insecure_http,
                 fixtures_tick: Duration::from_millis(args.fixtures_tick_ms),
                 owner_password: owner_env::from_env()?,
                 limits: args.limits.into_limits()?,
+                spawner,
+                sessions: Default::default(),
             };
 
             server::run(config, shutdown_signal()).await
         }
+        CliCommand::Hold(args) => hold::execute(args).await,
+        CliCommand::Acp(args) => acp::execute(args).await,
+        CliCommand::Launcher(args) => launcher::execute(args).await,
+        CliCommand::LauncherPing(args) => launcher::ping(args).await,
+        CliCommand::Client(args) => crate::client::execute(args).await,
         CliCommand::Owner {
             command: OwnerCommand::SetPassword { data_dir, stdin },
         } => set_password(resolve_data_dir(data_dir)?, stdin).await,

@@ -1,0 +1,1 @@
+{"type":"command","id":"c3","command":{"kind":"engine.profile.add","name":"Claude (work)","engine":"claude-code","account":"work","model":"sonnet","command":null}}

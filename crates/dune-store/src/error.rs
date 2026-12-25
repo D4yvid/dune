@@ -27,4 +27,28 @@ pub enum StoreError {
     NotFound,
     #[error("timestamp does not fit the database integer range")]
     Overflow,
+    /// A unique column (a project or profile name, a project path) is taken.
+    #[error("a record with the same unique value already exists")]
+    Conflict,
+    #[error("a transcript slice is not a valid zstd frame")]
+    CorruptChunk,
+    #[error("transcript JSON error: {0}")]
+    Json(#[from] serde_json::Error),
+}
+
+/// Maps a unique-constraint violation to `Conflict`; anything else stays SQLite.
+pub(crate) fn conflict_on_unique(err: rusqlite::Error) -> StoreError {
+    match &err {
+        rusqlite::Error::SqliteFailure(failure, _)
+            if failure.code == rusqlite::ErrorCode::ConstraintViolation
+                && matches!(
+                    failure.extended_code.get(),
+                    rusqlite::ffi::SQLITE_CONSTRAINT_UNIQUE
+                        | rusqlite::ffi::SQLITE_CONSTRAINT_PRIMARYKEY
+                ) =>
+        {
+            StoreError::Conflict
+        }
+        _ => StoreError::Sqlite(err),
+    }
 }

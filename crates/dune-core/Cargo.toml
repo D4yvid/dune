@@ -1,0 +1,15 @@
+[package]
+name = "dune-core"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+dune-proto = { path = "../dune-proto" }
+serde_json = "1.0.157"
+
+[dev-dependencies]
+proptest = "1.12.0"

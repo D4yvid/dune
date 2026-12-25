@@ -5,26 +5,50 @@ use dune_proto::{Command, CommandFrame, Device, ErrorCode, ErrorData, Event, Rep
 use dune_store::{StoreError, devices};
 
 use super::SharedState;
+use crate::agents::{manager, profiles, projects};
 use crate::hub::now_ms;
 
-struct Failure {
+pub(crate) const NOT_YET: &str = "this command is not available yet";
+
+pub(crate) struct Failure {
     code: ErrorCode,
     message: String,
 }
 
 impl Failure {
-    fn new(code: ErrorCode, message: &str) -> Failure {
+    pub(crate) fn new(code: ErrorCode, message: &str) -> Failure {
         Failure {
             code,
             message: message.to_owned(),
         }
     }
 
-    fn internal(err: &dyn std::fmt::Display) -> Failure {
+    pub(crate) fn internal(err: &dyn std::fmt::Display) -> Failure {
         tracing::error!(error = %err, "command failed");
 
         Failure::new(ErrorCode::Internal, "internal error")
     }
+
+    /// What the client is told.
+    pub(crate) fn message(&self) -> &str {
+        &self.message
+    }
+}
+
+/// Whether `command` may wait long (on an agent coming up, or going away): the connection runs it
+/// off its loop and answers it by its id when it is done, so other commands and live events go on
+/// meanwhile. Replies are matched by id, so they may arrive in any order.
+pub(crate) fn waits(command: &Command) -> bool {
+    matches!(
+        command,
+        Command::SessionStart { .. }
+            | Command::SessionPrompt { .. }
+            | Command::SessionSteer { .. }
+            | Command::SessionStop { .. }
+            | Command::SessionClose { .. }
+            | Command::SessionTranscript { .. }
+            | Command::PermissionAnswer { .. }
+    )
 }
 
 /// Runs one command and builds the event that answers it.
@@ -46,8 +70,16 @@ async fn execute(state: &SharedState, command: Command) -> Result<Reply, Failure
         Command::Ping => Ok(Reply::Pong),
         Command::DeviceList => list_devices(state).await,
         Command::DeviceRevoke { device_id } => revoke(state, device_id).await,
-        Command::ProjectList
-        | Command::TeamList { .. }
+        Command::ProjectList => match &state.fixtures {
+            Some(fixtures) => fixtures
+                .reply(&command)
+                .ok_or_else(|| Failure::new(ErrorCode::NotAvailable, NOT_YET)),
+            None => projects::handle(state, command).await,
+        },
+        Command::ProjectCreate { .. } | Command::ProjectImport { .. } => {
+            projects::handle(state, command).await
+        }
+        Command::TeamList { .. }
         | Command::ThreadList { .. }
         | Command::ThreadMessages { .. }
         | Command::InboxList
@@ -56,9 +88,21 @@ async fn execute(state: &SharedState, command: Command) -> Result<Reply, Failure
             .fixtures
             .as_ref()
             .and_then(|fixtures| fixtures.reply(&command))
-            .ok_or_else(|| {
-                Failure::new(ErrorCode::NotAvailable, "this command is not available yet")
-            }),
+            .ok_or_else(|| Failure::new(ErrorCode::NotAvailable, NOT_YET)),
+        Command::EngineProfileAdd { .. } | Command::EngineProfileList => {
+            profiles::handle(state, command).await
+        }
+        Command::SessionStart { .. }
+        | Command::SessionPrompt { .. }
+        | Command::SessionSteer { .. }
+        | Command::SessionStop { .. }
+        | Command::SessionClose { .. }
+        | Command::SessionList { .. }
+        | Command::SessionTranscript { .. }
+        | Command::PermissionAnswer { .. } => match state.spawner {
+            Some(_) => manager::handle(state, command).await,
+            None => Err(projects::unavailable()),
+        },
         Command::Unknown => Err(Failure::new(ErrorCode::UnknownCommand, "unknown command")),
     }
 }

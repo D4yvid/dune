@@ -1,0 +1,239 @@
+//! What the direct spawner runs outside the daemon's own process: project commands and the
+//! holder, each in its own process group.
+
+use std::ffi::{OsStr, OsString};
+use std::path::{Path, PathBuf};
+use std::process::Stdio;
+use std::time::{Duration, Instant};
+
+use dune_launcher::tail::{byte_tail, file_tail, read_capped};
+
+use super::SpawnError;
+use super::holder_pids::{HolderPids, reap_after_forgetting};
+
+pub const SOCKET: &str = "hold.sock";
+const LOG: &str = "hold.log";
+const READY_LIMIT: Duration = Duration::from_secs(10);
+const POLL: Duration = Duration::from_millis(50);
+const TAIL_LINES: usize = 20;
+/// How long stderr gets to reach EOF once the command's group has been killed.
+const DRAIN_GRACE: Duration = Duration::from_secs(1);
+/// How much of a command's stderr is kept in memory.
+const CAPTURE_BYTES: usize = 64 << 10;
+
+/// How much of a failed command's output is shown.
+const TAIL_BYTES: usize = 2048;
+
+/// The variables the daemon's own environment lends to what it spawns: no secret among them.
+const LENT: [&str; 5] = ["PATH", "HOME", "USER", "LANG", "TERM"];
+
+/// The allowlisted environment for a child, copied from the daemon's.
+pub fn lent_env() -> Vec<(OsString, OsString)> {
+    LENT.iter()
+        .filter_map(|name| std::env::var_os(name).map(|value| ((*name).into(), value)))
+        .collect()
+}
+
+/// `argv` under umask 022 (so the folder it makes is readable), without a git password prompt,
+/// killing its whole process group after `limit`. Its stdout is discarded; a failure carries the
+/// tail of its stderr, of which at most [`CAPTURE_BYTES`] are ever kept.
+pub async fn run(argv: &[&OsStr], limit: Duration) -> Result<(), RunFailure> {
+    let mut command = tokio::process::Command::new("sh");
+
+    command
+        .args(["-c", "umask 022 && exec \"$@\"", "sh"])
+        .args(argv)
+        .env_clear()
+        .envs(lent_env())
+        .env("GIT_TERMINAL_PROMPT", "0")
+        .current_dir("/")
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::piped())
+        .process_group(0)
+        .kill_on_drop(true);
+
+    let mut child = command
+        .spawn()
+        .map_err(|error| RunFailure::Other(format!("cannot run sh: {error}")))?;
+
+    let pid = child.id();
+    let stderr = tokio::spawn(read_capped(child.stderr.take(), CAPTURE_BYTES));
+    let waited = tokio::time::timeout(limit, child.wait()).await;
+
+    // Whatever ended the command, its group goes too: a background helper (an ssh control
+    // master, say) must not outlive it or keep stderr open. The leader is already reaped here
+    // (tokio's `wait`), so the pgid could in theory belong to someone else; that needs the pid to
+    // be recycled within microseconds while no group member keeps it reserved, and a live
+    // helper is exactly what keeps it reserved. The launcher's kill-before-reap
+    // (`wait_exited_without_reaping`) is blocking and cannot share tokio's child, so this stays.
+    if let Some(pid) = pid {
+        let _ = dune_acp::process::kill_group(pid);
+    }
+
+    let kept = match tokio::time::timeout(DRAIN_GRACE, stderr).await {
+        Ok(kept) => kept.unwrap_or_default(),
+        Err(_) => Vec::new(),
+    };
+
+    match waited {
+        Ok(Ok(status)) if status.success() => Ok(()),
+        Ok(Ok(status)) => Err(RunFailure::Other(format!(
+            "{status}: {}",
+            byte_tail(&kept, TAIL_BYTES)
+        ))),
+        Ok(Err(error)) => Err(RunFailure::Other(error.to_string())),
+        Err(_) => Err(RunFailure::TimedOut(limit)),
+    }
+}
+
+/// Why a project command failed.
+pub enum RunFailure {
+    Other(String),
+    TimedOut(Duration),
+}
+
+impl RunFailure {
+    pub fn into_error(self, what: &str) -> SpawnError {
+        match self {
+            Self::Other(message) => SpawnError::Internal(format!("{what} failed: {message}")),
+            Self::TimedOut(limit) => SpawnError::Internal(format!(
+                "{what} failed: timed out after {} s",
+                limit.as_secs()
+            )),
+        }
+    }
+}
+
+/// The last `lines` lines of a file, empty when it cannot be read; reads only its end.
+async fn log_tail(path: &Path, lines: usize) -> String {
+    let path = path.to_owned();
+    let read = tokio::task::spawn_blocking(move || {
+        std::fs::File::open(path).map(|mut file| file_tail(&mut file, lines))
+    });
+
+    match read.await {
+        Ok(Ok(tail)) => tail,
+        _ => String::new(),
+    }
+}
+
+/// Kills a holder's process group when dropped while armed.
+struct GroupGuard(Option<u32>);
+
+impl GroupGuard {
+    fn disarm(&mut self) {
+        self.0 = None;
+    }
+}
+
+impl Drop for GroupGuard {
+    fn drop(&mut self) {
+        if let Some(pid) = self.0 {
+            let _ = dune_acp::process::kill_group(pid);
+        }
+    }
+}
+
+/// Forks the holder of `session` in its own process group and waits until its socket accepts.
+/// The holder is listed in `pids` until it is reaped.
+pub async fn start_holder(
+    argv: &[OsString],
+    env: Vec<(OsString, OsString)>,
+    session_dir: &Path,
+    (session, pids): (&str, &HolderPids),
+) -> Result<PathBuf, SpawnError> {
+    let internal =
+        |what: &str, error: std::io::Error| SpawnError::Internal(format!("{what}: {error}"));
+    let log_path = session_dir.join(LOG);
+    let log = tokio::fs::OpenOptions::new()
+        .create(true)
+        .append(true)
+        .open(&log_path)
+        .await
+        .map_err(|error| internal("cannot open the holder log", error))?
+        .into_std()
+        .await;
+
+    let (program, args) = argv
+        .split_first()
+        .ok_or_else(|| SpawnError::Internal("empty holder command".into()))?;
+    let mut child = tokio::process::Command::new(program)
+        .args(args)
+        .env_clear()
+        .envs(env)
+        .current_dir("/")
+        .stdin(Stdio::null())
+        .stdout(
+            log.try_clone()
+                .map_err(|error| internal("cannot share the log", error))?,
+        )
+        .stderr(log)
+        .process_group(0)
+        .spawn()
+        .map_err(|error| internal("cannot start the holder", error))?;
+
+    // Until the holder is handed to its reaper, a dropped request must not leave it running.
+    let mut guard = GroupGuard(child.id());
+    let socket = session_dir.join(SOCKET);
+    let deadline = Instant::now() + READY_LIMIT;
+
+    loop {
+        if let Ok(Some(status)) = child.try_wait() {
+            guard.disarm();
+
+            return Err(SpawnError::Internal(format!(
+                "the holder exited ({status}) before listening: {}",
+                log_tail(&log_path, TAIL_LINES).await
+            )));
+        }
+
+        if tokio::net::UnixStream::connect(&socket).await.is_ok() {
+            guard.disarm();
+
+            let (session, pids) = (session.to_owned(), pids.clone());
+
+            // Reap the holder when it ends; it outlives this call.
+            if let Some(pid) = child.id() {
+                pids.insert(&session, pid);
+                tokio::spawn(async move {
+                    let forget = || pids.forget(&session, pid);
+                    let _ = reap_after_forgetting(pid, forget, child.wait()).await;
+                });
+            } else {
+                tokio::spawn(async move { child.wait().await });
+            }
+
+            return Ok(socket);
+        }
+
+        if Instant::now() >= deadline {
+            return Err(SpawnError::Internal(format!(
+                "the holder did not listen within {} s: {}",
+                READY_LIMIT.as_secs(),
+                log_tail(&log_path, TAIL_LINES).await
+            )));
+        }
+
+        tokio::time::sleep(POLL).await;
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[tokio::test]
+    async fn a_grandchild_holding_stderr_does_not_hang_the_command() {
+        let argv = [
+            OsStr::new("sh"),
+            "-c".as_ref(),
+            "sleep 30 & exit 1".as_ref(),
+        ];
+        let ran = tokio::time::timeout(Duration::from_secs(5), run(&argv, Duration::from_secs(20)))
+            .await
+            .unwrap();
+
+        assert!(matches!(ran, Err(RunFailure::Other(_))));
+    }
+}
