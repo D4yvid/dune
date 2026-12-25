@@ -53,7 +53,10 @@ let {
   /* One line tall exactly: an inset outline instead of a border, so the chip never grows its line. */
   .mention {
     font-size: var(--size);
-    display: inline-block;
+    display: inline-flex;
+    align-items: center;
+    gap: var(--space-2);
+    height: 1lh;
     max-width: 100%;
     padding: 0 4px 0 2px;
     border: 0;
@@ -80,9 +83,7 @@ let {
 
   .mention :global(.avatar),
   .mention :global(.icon) {
-    display: inline-block;
-    margin-right: var(--space-2);
-    vertical-align: -0.125em;
+    flex: none;
   }
 
   .name {
@@ -90,6 +91,5 @@ let {
     max-width: 16ch;
     overflow: hidden;
     text-overflow: ellipsis;
-    vertical-align: top;
   }
 </style>

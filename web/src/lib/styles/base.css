@@ -410,7 +410,10 @@ textarea.grow::placeholder {
 /* A work item cited in markdown (CLUB-28): the same chip as an agent or channel mention. */
 .mention-ref {
   /* One line tall exactly, like Mention: an inset outline, so the chip never grows its line. */
-  display: inline-block;
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  height: 1lh;
   padding: 0 4px 0 2px;
   box-shadow: inset 0 0 0 1px var(--border-mention);
   background: var(--bg-purple);
@@ -424,11 +427,9 @@ textarea.grow::placeholder {
 .mention-ref svg,
 .mention-ref img,
 .mention-ref canvas {
-  display: inline-block;
+  flex: none;
   width: 18px;
   height: 18px;
-  margin-right: 0.25em;
-  vertical-align: -3px;
   shape-rendering: crispEdges;
 }
 
