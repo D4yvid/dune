@@ -7,6 +7,7 @@ import type { TextSize } from './text-size.ts';
 let {
   size = 'default',
   icon,
+  iconColor,
   active = false,
   sub = false,
   last = false,
@@ -20,6 +21,8 @@ let {
 }: {
   size?: TextSize;
   icon?: IconName;
+  /** A palette token for the icon alone (a file's language). */
+  iconColor?: string;
   active?: boolean;
   sub?: boolean;
   /** The last sub row under its parent: the tree guide ends here. */
@@ -39,7 +42,7 @@ const current = $derived(active ? 'page' : undefined);
 
 {#snippet body()}
   {#if sub}<span class="tree-branch" data-last={last} aria-hidden="true"></span>{/if}
-  {#if icon}<Icon name={icon} />{/if}
+  {#if icon}<span class="icon-box" style:color={iconColor}><Icon name={icon} /></span>{/if}
   <span class="label">{@render children()}</span>
   {#if badge}<span class="badge">{@render badge()}</span>{/if}
 {/snippet}
@@ -53,6 +56,11 @@ const current = $derived(active ? 'page' : undefined);
 {/if}
 
 <style>
+  .icon-box {
+    display: flex;
+    flex: none;
+  }
+
   .item {
     font-size: var(--size);
     display: flex;

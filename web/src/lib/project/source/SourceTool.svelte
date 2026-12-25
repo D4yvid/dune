@@ -5,6 +5,7 @@ import { sourceFiles } from '../../adapters/index.ts';
 import Icon from '../../components/Icon.svelte';
 import PaneHeader from '../../components/PaneHeader.svelte';
 import CodeView from './CodeView.svelte';
+import { fileIcon } from './file-icons.ts';
 import { languageFor } from './languages.ts';
 
 let { projectId }: { projectId: string } = $props();
@@ -35,7 +36,7 @@ const meta = $derived(
 );
 </script>
 
-<PaneHeader icon="code" title={name} meta={text === undefined ? folder : meta}>
+<PaneHeader icon={fileIcon(path).icon} iconColor={fileIcon(path).color} title={name} meta={text === undefined ? folder : meta}>
   {#snippet trailing()}
     <span class="mode" title="Read only for now"><Icon name="eye" /> Read only</span>
   {/snippet}

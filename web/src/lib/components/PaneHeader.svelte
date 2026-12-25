@@ -5,21 +5,34 @@ import Icon from './Icon.svelte';
 
 let {
   icon,
+  iconColor,
   title,
   meta,
   trailing,
-}: { icon: IconName; title: string; meta?: string; trailing?: Snippet } = $props();
+}: {
+  icon: IconName;
+  /** A palette token for the icon alone. */
+  iconColor?: string;
+  title: string;
+  meta?: string;
+  trailing?: Snippet;
+} = $props();
 </script>
 
 <!-- The v9 pane header: icon, title, a dim meta line, then actions on the right. -->
 <div class="head">
-  <Icon name={icon} />
+  <span class="icon-box" style:color={iconColor}><Icon name={icon} /></span>
   <h1 class="title">{title}</h1>
   {#if meta}<span class="meta">{meta}</span>{/if}
   {#if trailing}<span class="trailing">{@render trailing()}</span>{/if}
 </div>
 
 <style>
+  .icon-box {
+    display: flex;
+    flex: none;
+  }
+
   .head {
     display: flex;
     flex: none;

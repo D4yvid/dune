@@ -3,6 +3,7 @@ import { workspace } from '../adapters/index.ts';
 import type { FileNode } from '../adapters/workspace.ts';
 import PanelSection from '../components/PanelSection.svelte';
 import SidebarItem from '../components/SidebarItem.svelte';
+import { fileIcon } from './source/file-icons.ts';
 
 let { projectId, activeFile }: { projectId: string; activeFile?: string } = $props();
 
@@ -22,7 +23,7 @@ const href = (path: string) => `/p/${projectId}/t/source?file=${encodeURICompone
       <SidebarItem icon="folder" expanded={isOpen(node.path)} onclick={() => toggle(node.path)}>{node.name}</SidebarItem>
       {#if isOpen(node.path)}<div class="nest">{@render level(node.children)}</div>{/if}
     {:else}
-      <SidebarItem icon="file-text" href={href(node.path)} active={activeFile === node.path}>{node.name}</SidebarItem>
+      <SidebarItem icon={fileIcon(node.path).icon} iconColor={fileIcon(node.path).color} href={href(node.path)} active={activeFile === node.path}>{node.name}</SidebarItem>
     {/if}
   {/each}
 {/snippet}
