@@ -11,7 +11,7 @@ test('the docs page lists docs by folder and searches titles and text', async ()
 
   expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent('Docs');
   expect(screen.getByRole('heading', { name: 'Development specs' })).toBeInTheDocument();
-  await userEvent.type(screen.getByRole('searchbox', { name: 'Search docs' }), 'disk');
+  await userEvent.type(screen.getByRole('searchbox', { name: 'Search docs' }), 'never on disk');
   expect(screen.getAllByRole('link').map((l) => l.getAttribute('href'))).toEqual([
     '/p/club-device/d/spec-wa-login',
   ]);

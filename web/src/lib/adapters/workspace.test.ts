@@ -137,7 +137,6 @@ test('club-device has its views, docs, skills and symbols', () => {
     'plan v2: WA login',
     'spec: WA login',
     'Log book',
-    'state machines',
   ]);
 
   expect(ws.docs('club-device')[0]?.approval).not.toBeNull();

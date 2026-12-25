@@ -2,7 +2,7 @@
 import { workspace } from '../adapters/index.ts';
 import Avatar from '../components/Avatar.svelte';
 import Icon from '../components/Icon.svelte';
-import SectionHeader from '../components/SectionHeader.svelte';
+import PanelSection from '../components/PanelSection.svelte';
 import { agentById } from '../home/agents.ts';
 import { teamTone } from './team-tone.ts';
 
@@ -58,8 +58,8 @@ const when = (at: number) =>
   >
 {/snippet}
 
-<section class="info" aria-label="Document">
-  <SectionHeader>DOCUMENT</SectionHeader>
+<div class="info">
+  <PanelSection title="Document">
   <dl class="stats">
     {#if data.created}
       <div class="stat">
@@ -86,12 +86,13 @@ const when = (at: number) =>
       <dd>{data.words} words · {data.lines} lines</dd>
     </div>
   </dl>
+  </PanelSection>
 
-  <SectionHeader>HISTORY</SectionHeader>
-  <ol class="timeline">
+  <PanelSection title="History">
+  <ol class="timeline tl">
     {#each data.history as commit, i (commit.sha)}
-      <li class="commit">
-        <span class={['node', { head: i === 0 }]} data-hue={commit.who.hue} aria-hidden="true"></span>
+      <li class="commit tl-item">
+        <span class={['tl-node', { head: i === 0 }]} data-hue={commit.who.hue} aria-hidden="true"></span>
         <a class="body" href="/p/{projectId}/d/{docId}?rev={commit.sha}" aria-current={rev === commit.sha ? 'page' : undefined}>
           <p class="line">
             <span class="who" data-hue={commit.who.hue}>{commit.agent}</span>
@@ -108,7 +109,8 @@ const when = (at: number) =>
       <li class="none">No commits yet.</li>
     {/each}
   </ol>
-</section>
+  </PanelSection>
+</div>
 
 <style>
   .info {
@@ -161,35 +163,6 @@ const when = (at: number) =>
     list-style: none;
   }
 
-  .commit {
-    position: relative;
-    display: flex;
-    gap: var(--space-5);
-    padding-bottom: var(--space-5);
-  }
-
-  .commit:not(:last-child)::before {
-    content: '';
-    position: absolute;
-    top: 14px;
-    bottom: 0;
-    left: 5px;
-    width: 2px;
-    background: var(--bg3);
-  }
-
-  .node {
-    flex: none;
-    width: 12px;
-    height: 12px;
-    margin-top: 4px;
-    border: 2px solid var(--hue, var(--grey));
-    background: var(--bg-dim);
-  }
-
-  .node.head {
-    background: var(--hue, var(--grey));
-  }
 
   .body {
     display: grid;

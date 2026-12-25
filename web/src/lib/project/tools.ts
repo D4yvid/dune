@@ -8,6 +8,8 @@ export const CODEBASE: Tool[] = [
   { id: 'worktrees', label: 'Worktrees', icon: 'git-branch' },
   { id: 'work-items', label: 'Work items', icon: 'git-pull-request' },
   { id: 'symbols', label: 'Symbols', icon: 'circuit-board' },
+  { id: 'state-machines', label: 'State machines', icon: 'algorithm' },
+  { id: 'terminal', label: 'Terminal', icon: 'terminal' },
 ];
 
 /** What the project's agents can use. */

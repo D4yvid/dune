@@ -28,7 +28,7 @@ const id = $props.id();
     <span class="badge" data-hue={tone}><Icon name={icon} size={12} snap={false} /></span>
     <span class="name">{name}</span>
     <span class="count">{count}</span>
-    <span class="chevron" data-open={open}><Icon name="chevron-down" /></span>
+    <span class="fold" data-open={open}><Icon name="chevron-down" /></span>
   </button>
   {#if open}
     <div class="members guide" id="{id}-members">{@render children()}</div>
@@ -85,13 +85,4 @@ const id = $props.id();
     border-left: 1px solid var(--bg3);
   }
 
-  /* A quarter turn, snapped: no tween through in-between angles. */
-  .chevron {
-    display: flex;
-    transform: rotate(-90deg);
-  }
-
-  .chevron[data-open='true'] {
-    transform: none;
-  }
 </style>

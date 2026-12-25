@@ -171,6 +171,48 @@ textarea.grow::placeholder {
   color: var(--grey-dim);
 }
 
+/* A timeline: square nodes on one rail (git history, the log book). */
+.tl-item {
+  position: relative;
+  display: flex;
+  gap: var(--space-5);
+  padding-bottom: var(--space-5);
+}
+
+.tl-item:not(:last-child)::before {
+  content: "";
+  position: absolute;
+  top: 14px;
+  bottom: 0;
+  left: 5px;
+  width: 2px;
+  background: var(--bg3);
+}
+
+.tl-node {
+  flex: none;
+  width: 12px;
+  height: 12px;
+  margin-top: 4px;
+  border: 2px solid var(--hue, var(--grey));
+  background: var(--bg-dim);
+}
+
+.tl-node.head {
+  background: var(--hue, var(--grey));
+}
+
+/* A fold chevron: points right when closed, down when open; a snapped quarter turn, no tween. */
+.fold {
+  display: flex;
+  color: var(--grey);
+  transform: rotate(-90deg);
+}
+
+.fold[data-open="true"] {
+  transform: none;
+}
+
 /* A highlighted card in a side panel: limits, machines. */
 .side-card {
   margin: var(--space-2) var(--space-6);

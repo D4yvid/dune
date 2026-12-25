@@ -10,7 +10,7 @@ import type { Thread } from '../proto/Thread.ts';
 import type { LocalStore } from './local-store.ts';
 import { clubAgents, clubMessages, clubTeams, clubThreads } from './workspace-seed.ts';
 import { chatMessages, chatThreads } from './workspace-seed-chat.ts';
-import { clubFiles, clubWorktrees } from './workspace-seed-code.ts';
+import { clubFiles, clubStateMachines, clubWorktrees } from './workspace-seed-code.ts';
 import { docHistory, withSnapshots } from './workspace-seed-history.ts';
 import {
   clubDocs,
@@ -41,6 +41,8 @@ export type DocEntry = {
   approval: string | null;
   /** The folder the agent filed it in, as a path ('specs/auth'); null for a loose doc. */
   folder: string | null;
+  /** A doc with a fixed format and its own view: the log book is a timeline. */
+  kind?: 'logbook';
 };
 /** An agent engine's subscription use: the rolling 5-hour window and the week. */
 export type AgentLimit = {
@@ -74,6 +76,15 @@ export type DocCommit = {
 };
 /** A file or, with children, a folder of the project's checkout. */
 export type FileNode = { name: string; path: string; children?: FileNode[] };
+/** A state machine found in the code: its states and what moves it between them. */
+export type StateMachine = {
+  id: string;
+  projectId: string;
+  name: string;
+  file: string;
+  states: string[];
+  transitions: { from: string; to: string; on: string }[];
+};
 /** A git worktree and the agent working in it, if any. */
 export type Worktree = {
   id: string;
@@ -108,6 +119,7 @@ export type WorkspaceAdapter = {
   /** The doc's commits, newest first. */
   docHistory(docId: string): DocCommit[];
   worktrees(projectId: string): Worktree[];
+  stateMachines(projectId: string): StateMachine[];
   /** A view's options with the owner's changes applied. */
   viewOptions(viewId: string): ViewOption[];
   setViewOption(viewId: string, optionId: string, value: boolean | string): void;
@@ -217,6 +229,7 @@ export function localWorkspace(
       return withSnapshots(docHistory[docId] ?? [], doc?.markdown ?? '');
     },
     worktrees: (projectId) => clubWorktrees.filter((w) => w.projectId === projectId),
+    stateMachines: (projectId) => clubStateMachines.filter((m) => m.projectId === projectId),
     viewOptions(viewId) {
       const changed = changes().viewOptions[viewId] ?? {};
       const view = clubViews.find((v) => v.id === viewId);

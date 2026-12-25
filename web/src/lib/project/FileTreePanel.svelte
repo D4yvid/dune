@@ -1,7 +1,7 @@
 <script lang="ts">
 import { workspace } from '../adapters/index.ts';
 import type { FileNode } from '../adapters/workspace.ts';
-import SectionHeader from '../components/SectionHeader.svelte';
+import PanelSection from '../components/PanelSection.svelte';
 import SidebarItem from '../components/SidebarItem.svelte';
 
 let { projectId, activeFile }: { projectId: string; activeFile?: string } = $props();
@@ -28,8 +28,7 @@ const href = (path: string) => `/p/${projectId}/t/source?file=${encodeURICompone
 {/snippet}
 
 <nav class="files" aria-label="Files">
-  <SectionHeader>FILES</SectionHeader>
-  {@render level(files)}
+  <PanelSection title="Files">{@render level(files)}</PanelSection>
 </nav>
 
 <style>

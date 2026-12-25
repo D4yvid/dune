@@ -18,6 +18,28 @@ Users log in once and the device stays linked.
 About 2 days. Improver notes: 2.
 `;
 
+/** The log book in its fixed format (see project/logbook.ts). */
+const logbook = `# Log book
+
+## 2026-12-24
+- 16:45 · Leo · fuzz · Started 12 corpora on build-box.
+- 16:41 · Mark · build · Prepared the worktree for the WA login flow.
+- 16:40 · Pearl · plan · Plan v2 ready for the owner, with the Keystore change.
+- 16:38 · Saul · review · Plan v2 ok after the Keystore change; improver left 2 notes.
+- 16:30 · Tony · rename · Renamed the login classes in the graph (31 refs).
+- 16:24 · CTO · risk · Session tokens stored on disk in clear: needs Android Keystore.
+- 16:21 · Pearl · task · New task from the owner: WA login flow.
+- 09:02 · Pearl · standup · Two threads open: WA login flow and fuzz adb bridge.
+
+## 2026-12-23
+- 18:10 · Leo · fuzz · Harness compiles against the adb bridge.
+- 14:50 · Tony · design · Drew the link states: idle, linking, linked, expired.
+- 11:04 · Pearl · spec · Wrote the spec for the WA login.
+
+## 2026-12-20
+- 09:15 · Pearl · start · Started the log book.
+`;
+
 export const clubDocs: DocEntry[] = [
   {
     id: 'plan-v2',
@@ -42,18 +64,10 @@ export const clubDocs: DocEntry[] = [
     projectId: 'club-device',
     title: 'Log book',
     icon: 'notebook',
-    markdown: '# Log book\n\n- **16:30** Tony renamed the login classes (31 refs).\n',
+    markdown: logbook,
     approval: null,
     folder: null,
-  },
-  {
-    id: 'state-machines',
-    projectId: 'club-device',
-    title: 'state machines',
-    icon: 'algorithm',
-    markdown: '# State machines\n\n`idle → linking → linked → expired`\n',
-    approval: null,
-    folder: 'specs/design',
+    kind: 'logbook',
   },
 ];
 

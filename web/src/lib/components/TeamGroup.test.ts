@@ -39,7 +39,7 @@ test('the chevron sits last, right of the count', () => {
     children: text('Tony'),
   });
 
-  expect(container.querySelector('.head')?.lastElementChild).toHaveClass('chevron');
+  expect(container.querySelector('.head')?.lastElementChild).toHaveClass('fold');
 });
 
 test('members hang off an indent guide', () => {

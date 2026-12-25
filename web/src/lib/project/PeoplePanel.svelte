@@ -4,7 +4,7 @@ import AgentHoverCard from '../components/AgentHoverCard.svelte';
 import LimitRow from '../components/LimitRow.svelte';
 import MachineRow from '../components/MachineRow.svelte';
 import MemberRow from '../components/MemberRow.svelte';
-import SectionHeader from '../components/SectionHeader.svelte';
+import PanelSection from '../components/PanelSection.svelte';
 import TeamGroup from '../components/TeamGroup.svelte';
 import { type IconName, iconPaths } from '../icons/paths.ts';
 import type { Agent } from '../proto/Agent.ts';
@@ -63,7 +63,7 @@ const usersOf = (usedBy: string[]): Agent[] => data.agents.filter((a) => usedBy.
 </script>
 
 <div class="people">
-  <SectionHeader>TEAM</SectionHeader>
+  <PanelSection title="Team">
   {#each data.teams as { team, members } (team.id)}
     <TeamGroup name={team.name} icon={teamIcon(team.icon)} tone={teamTone(team.icon)} count={members.length}>
       {#each members as agent (agent.name)}
@@ -75,9 +75,9 @@ const usersOf = (usedBy: string[]): Agent[] => data.agents.filter((a) => usedBy.
       {/each}
     </TeamGroup>
   {/each}
+  </PanelSection>
 
-  <section aria-label="Limits">
-    <SectionHeader>LIMITS</SectionHeader>
+  <PanelSection title="Limits">
     {#each limits as { agent, limit } (agent.id)}
       <LimitRow
         name={agent.name}
@@ -86,14 +86,13 @@ const usersOf = (usedBy: string[]): Agent[] => data.agents.filter((a) => usedBy.
         week={{ pct: limit.week.pct, resets: resetIn(limit.week.resetsAt, Date.now()) }}
       />
     {/each}
-  </section>
+  </PanelSection>
 
-  <section aria-label="Machines">
-    <SectionHeader>MACHINES</SectionHeader>
+  <PanelSection title="Machines">
     {#each data.machines as machine (machine.id)}
       <MachineRow {machine} users={usersOf(machine.used_by)} />
     {/each}
-  </section>
+  </PanelSection>
 </div>
 
 <style>

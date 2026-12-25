@@ -2,7 +2,7 @@
 import { workspace } from '../adapters/index.ts';
 import Avatar from '../components/Avatar.svelte';
 import Icon from '../components/Icon.svelte';
-import SectionHeader from '../components/SectionHeader.svelte';
+import PanelSection from '../components/PanelSection.svelte';
 
 let { projectId }: { projectId: string } = $props();
 
@@ -15,8 +15,8 @@ const worktrees = $derived.by(() => {
 });
 </script>
 
-<section class="worktrees" aria-label="Who works where">
-  <SectionHeader>WHO WORKS WHERE</SectionHeader>
+<div class="worktrees">
+  <PanelSection title="Who works where">
   {#each worktrees as { tree, who } (tree.id)}
     <div class={['tree', 'side-card', { free: !who }]}>
       <span class="branch"><Icon name="git-branch" />{tree.branch}</span>
@@ -30,7 +30,8 @@ const worktrees = $derived.by(() => {
       {/if}
     </div>
   {/each}
-</section>
+  </PanelSection>
+</div>
 
 <style>
   .worktrees {

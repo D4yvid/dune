@@ -6,6 +6,9 @@ import Icon from '../components/Icon.svelte';
 import PaneHeader from '../components/PaneHeader.svelte';
 import NotFound from '../shell/NotFound.svelte';
 import { lineDiff } from '../diff/line-diff.ts';
+import LogbookFilters from './LogbookFilters.svelte';
+import LogbookView from './LogbookView.svelte';
+import type { LogFilter } from './logbook.ts';
 import { liveWorkspace } from './live.svelte.ts';
 import { renderMarkdown } from './markdown.ts';
 
@@ -35,6 +38,7 @@ const revision = $derived.by(() => {
     : null;
 });
 let mode = $state<'diff' | 'contents'>('diff');
+let filter = $state<LogFilter>({ query: '', day: '', agent: '', kind: '' });
 const SIGNS = { added: '+', removed: '−', same: ' ' } as const;
 const html = $derived(doc ? renderMarkdown(revision?.commit.markdown ?? doc.markdown) : '');
 const when = (at: number) =>
@@ -52,7 +56,11 @@ const approval = $derived.by(() => {
 </script>
 
 {#if doc}
-  <PaneHeader icon={doc.icon} title={doc.title} meta={revision ? `revision ${revision.commit.sha}` : 'doc'} />
+  <PaneHeader icon={doc.icon} title={doc.title} meta={revision ? `revision ${revision.commit.sha}` : undefined}>
+    {#snippet trailing()}
+      {#if doc.kind === 'logbook' && !revision}<LogbookFilters markdown={doc.markdown} bind:filter />{/if}
+    {/snippet}
+  </PaneHeader>
   {#if revision}
     <div class="revision">
       <span class="what">
@@ -72,6 +80,8 @@ const approval = $derived.by(() => {
             ><span class="sign" aria-hidden="true">{SIGNS[line.kind]}</span
             >{line.text}
 </span>{/each}</pre>
+    {:else if doc.kind === 'logbook' && !revision}
+      <LogbookView {projectId} markdown={doc.markdown} {filter} />
     {:else}
       <!-- Sanitized by renderMarkdown (DOMPurify): the only {@html} in the app. -->
       <article class="markdown">{@html html}</article>

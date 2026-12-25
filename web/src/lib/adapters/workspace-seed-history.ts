@@ -97,15 +97,4 @@ export const docHistory: Record<string, DocCommit[]> = {
       0,
     ),
   ],
-  'state-machines': [
-    commit(
-      '3c1d5e8',
-      'docs: link states for the login',
-      'Tony',
-      'claude-code',
-      day(22, 14, 50),
-      4,
-      0,
-    ),
-  ],
 };

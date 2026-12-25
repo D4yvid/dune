@@ -34,7 +34,7 @@ const hue = $derived.by(() => {
     <img src={logo} alt="" width="18" height="18" />
     <span class="name">{name}</span>
     <span class="pct" aria-label="5-hour use">{session.pct}%</span>
-    <span class="chevron" data-open={open}><Icon name="chevron-down" /></span>
+    <span class="fold" data-open={open}><Icon name="chevron-down" /></span>
   </button>
   {#if open}
     <div class="more" id="{id}-more">
@@ -77,16 +77,6 @@ const hue = $derived.by(() => {
     color: var(--hue);
   }
 
-  /* A quarter turn, snapped: no tween through in-between angles. */
-  .chevron {
-    display: flex;
-    color: var(--grey);
-    transform: rotate(-90deg);
-  }
-
-  .chevron[data-open='true'] {
-    transform: none;
-  }
 
   .more {
     display: grid;

@@ -1,7 +1,7 @@
 <script lang="ts">
 import { workspace } from '../adapters/index.ts';
 import Checkbox from '../components/Checkbox.svelte';
-import SectionHeader from '../components/SectionHeader.svelte';
+import PanelSection from '../components/PanelSection.svelte';
 import Select from '../components/Select.svelte';
 import { liveWorkspace } from './live.svelte.ts';
 
@@ -15,8 +15,8 @@ const options = $derived.by(() => {
 });
 </script>
 
-<section class="options" aria-label="View options">
-  <SectionHeader>VIEW OPTIONS</SectionHeader>
+<div class="options">
+  <PanelSection title="View options">
   {#each options as option (option.id)}
     <div class="option side-card">
       {#if option.kind === 'toggle'}
@@ -40,7 +40,8 @@ const options = $derived.by(() => {
   {:else}
     <p class="none">This view has no options.</p>
   {/each}
-</section>
+  </PanelSection>
+</div>
 
 <style>
   .options {

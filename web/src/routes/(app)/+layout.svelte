@@ -79,13 +79,22 @@ const inboxCount = $derived.by(() => {
 });
 
 const active = $derived(railActive(page.route.id, page.params));
-/** The right column follows the page: people in chats, files in source, and so on. */
-const rightPanel = $derived(asideFor(page.route.id, page.params));
 /** The open project, when the route is inside a known one. */
 const projectId = $derived.by(() => {
   const id = page.params.project;
 
   return id && workspace.project(id) ? id : null;
+});
+/** The right column follows the page: people in chats, files in source, and so on. */
+const rightPanel = $derived.by(() => {
+  const panel = asideFor(page.route.id, page.params);
+  const doc =
+    panel === 'doc-info' && projectId
+      ? workspace.docs(projectId).find((d) => d.id === page.params.doc)
+      : null;
+
+  // The log book is a timeline of its own: no document column beside it.
+  return doc?.kind === 'logbook' ? null : panel;
 });
 </script>
 
