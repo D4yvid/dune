@@ -133,6 +133,42 @@ grep -q 'Permission denied' <<< "$listing" \
 echo "permission denied, as expected"
 echo "data dir mode $(in_dune dune stat -c %a /var/lib/dune), db mode $(in_dune dune stat -c %a /var/lib/dune/dune.db)"
 
+# Runs $1 with sh as dune-agent inside the agent sandbox (ADR 0001).
+sandbox() {
+  in_dune dune setpriv --reuid dune-agent --regid dune-agent --clear-groups \
+    bwrap --unshare-pid --unshare-ipc --unshare-uts --new-session \
+    --ro-bind /nix/store /nix/store --ro-bind /nix/var/nix/profiles /nix/var/nix/profiles \
+    --ro-bind /proc /proc --dev /dev --tmpfs /tmp --tmpfs /home/dune-agent \
+    --bind /work/.dune-smoke /work/.dune-smoke --chdir /work/.dune-smoke \
+    --setenv PATH /nix/var/nix/profiles/default/bin -- sh -c "$1"
+}
+
+check_sandbox() {
+  local out expected pid denied
+
+  echo "==> agents run in a bubblewrap sandbox"
+  in_dune dune sh -c 'mkdir -p /work/.dune-smoke && chown "$DUNE_UID:$DUNE_GID" /work/.dune-smoke'
+  out=$(sandbox 'id -u; ls /; test ! -e /var/lib/dune && echo no-data-dir; echo $$')
+  echo "$out"
+  expected=$(printf '%s\n' "$DUNE_UID" dev home nix proc tmp work no-data-dir)
+  [ "$(head -n -1 <<< "$out")" = "$expected" ] \
+    || { echo "smoke failed: unexpected sandbox output" >&2; exit 1; }
+  case "$(tail -n 1 <<< "$out")" in
+    1 | 2) ;;
+    *) echo "smoke failed: the sandbox has no PID namespace" >&2; exit 1 ;;
+  esac
+
+  echo "==> the sandbox cannot read another agent process's memory"
+  echo "ptrace_scope: $(in_dune dune cat /proc/sys/kernel/yama/ptrace_scope)"
+  pid=$(in_dune -u dune-agent dune sh -c 'sleep 300 >/dev/null 2>&1 & echo $!')
+  denied=$(sandbox "test -e /proc/$pid && head -c1 /proc/$pid/mem" 2>&1 || true)
+  in_dune dune kill "$pid"
+  echo "$denied"
+  grep -q 'Permission denied' <<< "$denied" \
+    || { echo "smoke failed: the sandbox could open /proc/$pid/mem" >&2; exit 1; }
+}
+check_sandbox
+
 echo "==> the entrypoint refuses agent ids of root or of the dune user"
 for ids in DUNE_UID=0 DUNE_UID=900 DUNE_GID=900; do
   if refused=$(timeout 120 docker compose -p dune-smoke run --rm -T -e "$ids" dune 2>&1); then
