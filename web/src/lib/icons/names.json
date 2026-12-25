@@ -69,5 +69,8 @@
   "download",
   "link",
   "play",
-  "circle"
+  "circle",
+  "zoom-in",
+  "zoom-out",
+  "scale"
 ]

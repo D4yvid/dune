@@ -1,13 +1,7 @@
 <script lang="ts">
 import '@xyflow/svelte/dist/style.css';
-import {
-  Background,
-  BackgroundVariant,
-  Controls,
-  type Edge,
-  type Node,
-  SvelteFlow,
-} from '@xyflow/svelte';
+import { Background, BackgroundVariant, type Edge, type Node, SvelteFlow } from '@xyflow/svelte';
+import FlowControls from './FlowControls.svelte';
 import type { StateMachine } from '../adapters/state-machines.ts';
 import { TURN_AT, TURN_STEP, unrollMachine } from './machine-layout.ts';
 import { stateRole } from './machine-tone.ts';
@@ -99,11 +93,18 @@ let edges = $derived<Edge[]>(
     onpaneclick={() => (selected = '')}
   >
     <Background variant={BackgroundVariant.Dots} gap={16} size={1} />
-    <Controls showLock={false} />
+    <FlowControls />
   </SvelteFlow>
 </div>
 
 <style>
+  /* The library caps its own icons at 12px; dune's pixel icons keep their grid size. */
+  .flow :global(.svelte-flow__controls-button svg) {
+    width: auto;
+    max-width: none;
+    max-height: none;
+  }
+
   .flow {
     width: 100%;
     height: 100%;
