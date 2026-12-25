@@ -34,3 +34,12 @@ if (typeof Element.prototype.animate !== 'function') {
     },
   });
 }
+
+/** jsdom has no ResizeObserver, which the bits-ui slider measures its track with. */
+if (typeof globalThis.ResizeObserver !== 'function') {
+  globalThis.ResizeObserver = class {
+    observe() {}
+    unobserve() {}
+    disconnect() {}
+  };
+}

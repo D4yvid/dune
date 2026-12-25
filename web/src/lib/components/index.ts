@@ -43,3 +43,7 @@ export { default as MessageParts } from './MessageParts.svelte';
 export { default as SeenLine } from './SeenLine.svelte';
 export { default as TeamGroup } from './TeamGroup.svelte';
 export { default as PaneHeader } from './PaneHeader.svelte';
+export { default as SettingRow } from './SettingRow.svelte';
+export { default as SettingsTree } from './SettingsTree.svelte';
+export { default as Slider } from './Slider.svelte';
+export { default as Toggle } from './Toggle.svelte';

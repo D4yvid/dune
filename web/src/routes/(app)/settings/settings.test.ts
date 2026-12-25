@@ -12,9 +12,9 @@ beforeEach(() => {
 });
 
 const sectionPage = async (id: string) => {
-  const { default: Page } = await import('./[section]/+page.svelte');
+  const { default: Page } = await import('./[...path]/+page.svelte');
 
-  return render(Page, { data: { section: id } });
+  return render(Page, { data: { path: id } });
 };
 
 test('wide /settings goes to Account', async () => {
@@ -55,13 +55,13 @@ test('About shows the build', async () => {
 test('Agents picks the engine the orchestrator runs on', async () => {
   await sectionPage('agents');
 
-  expect(screen.getByRole('heading', { name: 'Agents' })).toBeInTheDocument();
+  expect(screen.getByRole('heading', { name: 'Default engine' })).toBeInTheDocument();
   expect(screen.getByRole('radio', { name: 'Claude Code' })).toBeChecked();
 });
 
 test('an unknown section offers the way back', async () => {
   await sectionPage('nope');
 
-  expect(screen.getByText('No such section')).toBeInTheDocument();
+  expect(screen.getByText('No such settings page')).toBeInTheDocument();
   expect(screen.getByRole('link', { name: 'All settings' })).toHaveAttribute('href', '/settings');
 });

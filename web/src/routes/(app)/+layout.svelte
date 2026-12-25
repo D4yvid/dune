@@ -16,6 +16,7 @@ import ViewOptionsPanel from '#lib/project/ViewOptionsPanel.svelte';
 import MachinePanel from '#lib/project/MachinePanel.svelte';
 import WorktreesPanel from '#lib/project/WorktreesPanel.svelte';
 import ProjectSidebar from '#lib/project/ProjectSidebar.svelte';
+import ProjectSettingsNav from '#lib/project/settings/ProjectSettingsNav.svelte';
 import AgentCardHost from '#lib/project/AgentCardHost.svelte';
 import ConversationList from '#lib/shell/ConversationList.svelte';
 import SettingsNav from '#lib/shell/SettingsNav.svelte';
@@ -178,7 +179,9 @@ const rightPanel = $derived.by(() => {
       {#if active === 'home'}
         <ConversationList conversations={chats} activeId={chatId} now={Date.now()} inbox={inboxCount} />
       {:else if active === 'settings'}
-        <SettingsNav activeId={page.params.section ?? null} />
+        <SettingsNav activePath={page.url.pathname} />
+      {:else if projectId && page.route.id?.startsWith('/(app)/p/[project]/settings')}
+        <ProjectSettingsNav {projectId} activePath={page.url.pathname} />
       {:else if projectId}
         <ProjectSidebar {projectId} activePath={page.url.pathname} />
       {:else}

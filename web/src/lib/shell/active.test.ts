@@ -7,7 +7,7 @@ test.each([
   ['/(app)/inbox', {}, 'home'],
   ['/(app)/c/[id]', { id: 'x' }, 'home'],
   ['/(app)/settings', {}, 'settings'],
-  ['/(app)/settings/[section]', { section: 'about' }, 'settings'],
+  ['/(app)/settings/[...path]', { path: 'about' }, 'settings'],
   ['/(app)/p/[project]', { project: 'dune' }, 'dune'],
   ['/(app)/p/[project]/c/[thread]', { project: 'dune', thread: 't' }, 'dune'],
   ['/(app)/p/[project]/people', { project: 'infra' }, 'infra'],

@@ -8,7 +8,7 @@ test('with in-app history, back is the browser back', () => {
 test.each([
   ['/(app)/c/[id]', '/'],
   ['/(app)/p/[project]', '/'],
-  ['/(app)/settings/[section]', '/settings'],
+  ['/(app)/settings/[...path]', '/settings'],
   [null, '/'],
 ])('landing straight on %s, back goes to %s', (route, parent) => {
   expect(backTarget(false, route)).toBe(parent);

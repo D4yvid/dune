@@ -23,6 +23,17 @@ export type ProjectSettings = {
   /** Machine ids the agents may not use; the rest are open to them. */
   blockedMachines: string[];
   notify: 'everything' | 'approvals' | 'nothing';
+  /** Per agent changes from its team defaults, by agent name. */
+  agents: Record<string, AgentOverride>;
+};
+
+/** What the owner changed about one agent in this project. */
+export type AgentOverride = {
+  engine?: string;
+  model?: string;
+  machine?: string;
+  paused?: boolean;
+  autoApprove?: boolean;
 };
 
 export type ProjectSettingsAdapter = {
@@ -49,6 +60,7 @@ const defaults = (projectId: string): ProjectSettings => ({
   nixPackages: 'git ripgrep fd jq',
   blockedMachines: [],
   notify: 'approvals',
+  agents: {},
 });
 
 /** Settings kept in the browser until the daemon has `project.settings.*`. */

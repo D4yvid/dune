@@ -442,3 +442,14 @@ textarea.grow::placeholder {
   background: var(--purple);
   color: var(--bg-dim);
 }
+
+/* A shell command to copy, on a settings page. */
+.command-block {
+  margin: 0;
+  padding: var(--space-4) var(--space-5);
+  overflow-x: auto;
+  border: 1px solid var(--bg3);
+  background: var(--bg-dim);
+  color: var(--fg-bright);
+  font: inherit;
+}
