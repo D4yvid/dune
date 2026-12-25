@@ -10,7 +10,19 @@ export type WorkReply = { who: string; at: number; body: string };
 /** What happened to an item: a line (created, moved) or a comment with its replies. */
 export type WorkActivity =
   | { kind: 'event'; id: string; who: string; at: number; text: string }
-  | { kind: 'comment'; id: string; who: string; at: number; body: string; replies: WorkReply[] };
+  | {
+      kind: 'comment';
+      id: string;
+      who: string;
+      at: number;
+      body: string;
+      replies: WorkReply[];
+      /** Who reacted, by reaction icon. */
+      reactions?: Record<string, string[]>;
+    };
+
+/** The reactions a comment can get, as pixel icon names. */
+export const REACTIONS = ['thumbs-up', 'heart', 'fire', 'check', 'eye', 'smile'] as const;
 
 export type WorkItemsAdapter = {
   list(projectId: string): WorkItemEntry[];
@@ -21,6 +33,8 @@ export type WorkItemsAdapter = {
   move(id: string, state: WorkItemState): void;
   /** A new comment, or a reply when `replyTo` names a comment. */
   comment(id: string, body: string, replyTo?: string): void;
+  /** Adds the owner's reaction to a comment, or takes it back. */
+  react(commentId: string, reaction: string): void;
   subscribe(listener: () => void): () => void;
 };
 
@@ -29,18 +43,23 @@ type Saved = {
   moves: Record<string, { state: WorkItemState; at: number }>;
   added: Record<string, WorkActivity[]>;
   replies: Record<string, WorkReply[]>;
+  reactions: Record<string, Record<string, string[]>>;
 };
 const OWNER = 'you';
 
 /** The seed, with the owner's moves and comments kept in the browser until the daemon has `work_item.*`. */
 export function localWorkItems(store: LocalStore, now: () => number = Date.now): WorkItemsAdapter {
   const listeners = new Set<() => void>();
-  const saved = (): Saved => ({
-    moves: {},
-    added: {},
-    replies: {},
-    ...store.get<Partial<Saved>>(KEY),
-  });
+  const saved = (): Saved => {
+    const raw = store.get<Partial<Saved>>(KEY) ?? {};
+
+    return {
+      moves: raw.moves ?? {},
+      added: raw.added ?? {},
+      replies: raw.replies ?? {},
+      reactions: raw.reactions ?? {},
+    };
+  };
 
   const save = (next: Saved) => {
     store.set(KEY, next);
@@ -63,25 +82,31 @@ export function localWorkItems(store: LocalStore, now: () => number = Date.now):
     },
     description: (id) => detailOf(id, now()).description,
     activity(id) {
-      const { added, replies } = saved();
+      const { added, replies, reactions } = saved();
+      const detail = detailOf(id, now()).activity;
       const item = seed().find((w) => w.id === id);
+      const first = Math.min(item?.updated_at ?? now(), ...detail.map((a) => a.at));
       const created: WorkActivity[] = item
         ? [
             {
               kind: 'event',
               id: `${id}-created`,
               who: item.creator,
-              at: item.updated_at,
+              at: first - 60_000,
               text: 'created the item',
             },
           ]
         : [];
 
-      const all = [...created, ...detailOf(id, now()).activity, ...(added[id] ?? [])];
-
-      return all
+      return [...created, ...detail, ...(added[id] ?? [])]
         .map((a) =>
-          a.kind === 'comment' ? { ...a, replies: [...a.replies, ...(replies[a.id] ?? [])] } : a,
+          a.kind === 'comment'
+            ? {
+                ...a,
+                replies: [...a.replies, ...(replies[a.id] ?? [])],
+                reactions: { ...a.reactions, ...reactions[a.id] },
+              }
+            : a,
         )
         .toSorted((a, b) => a.at - b.at);
     },
@@ -126,6 +151,18 @@ export function localWorkItems(store: LocalStore, now: () => number = Date.now):
       };
 
       save({ ...s, added: { ...s.added, [id]: [...(s.added[id] ?? []), comment] } });
+    },
+    react(commentId, reaction) {
+      const s = saved();
+      const seeded = seed()
+        .flatMap((w) => detailOf(w.id, now()).activity)
+        .find((a) => a.id === commentId);
+
+      const base = seeded?.kind === 'comment' ? seeded.reactions : undefined;
+      const current = { ...base, ...s.reactions[commentId] };
+      const who = current[reaction] ?? [];
+      const next = who.includes(OWNER) ? who.filter((w) => w !== OWNER) : [...who, OWNER];
+      save({ ...s, reactions: { ...s.reactions, [commentId]: { ...current, [reaction]: next } } });
     },
     subscribe(listener) {
       listeners.add(listener);

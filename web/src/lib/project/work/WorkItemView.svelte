@@ -59,6 +59,7 @@ const next = $derived(hrefOf(items[index + 1]?.id));
         {activity}
         agents={workspace.agents(projectId)}
         oncomment={(body, replyTo) => workItems.comment(itemId, body, replyTo)}
+        onreact={(commentId, reaction) => workItems.react(commentId, reaction)}
       />
     </article>
   </div>

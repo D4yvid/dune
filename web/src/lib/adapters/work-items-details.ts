@@ -35,6 +35,7 @@ const DETAILS: Record<string, Detail> = {
           },
           { who: 'Tony', at: now - 17 * H, body: 'Done, `LoginManagerTest.noTokenInLogs`.' },
         ],
+        reactions: { 'thumbs-up': ['Saul', 'Pearl'], eye: ['Pentest'] },
       },
       {
         kind: 'event',
