@@ -10,6 +10,7 @@
 //! Agent lines are forwarded as UTF-8: invalid bytes become U+FFFD, and the line cap applies to
 //! the converted size.
 
+mod accept;
 mod conn;
 mod journal;
 mod lines;

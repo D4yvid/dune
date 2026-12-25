@@ -4,6 +4,9 @@
 //! Client to holder: `{"dune_hold":"attach","v":1,"from":N}` first, then raw ACP lines for the
 //! agent's stdin, or `{"dune_hold":"kill"}`. Holder to client: `hello`, then
 //! `{"seq":N,"line":"..."}` frames and finally `{"exit":"<stderr tail>"}`.
+//!
+//! The `bytes` of the `_dune/oversized` marker is the raw length when the raw line exceeds the
+//! cap, and the UTF-8-converted length when only the converted line exceeds it.
 
 use serde::Deserialize;
 use serde_json::json;

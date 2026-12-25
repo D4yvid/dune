@@ -2,7 +2,7 @@
 //! `dune hold`: bind, start the agent in its own process group, then accept clients until the
 //! agent is gone and its exit delivered.
 
-use std::io::{self, Read};
+use std::io::Read;
 use std::os::unix::net::{UnixListener, UnixStream};
 use std::path::Path;
 use std::process::Child;
@@ -13,6 +13,7 @@ use std::time::Duration;
 use rustix::event::{PollFd, PollFlags, Timespec};
 use rustix::fs::Mode;
 
+use super::accept;
 use super::state::{Holder, State, StdinQueue};
 use super::watch::{self, Pipes};
 use super::{HoldArgs, HoldConfig, HoldError, SOCKET_NAME, conn, socket, spawn_thread};
@@ -191,17 +192,11 @@ fn drain_wake(wake_rx: &mut UnixStream) {
 }
 
 fn accept_ready(holder: &Arc<Holder>, listener: &UnixListener) {
-    loop {
-        match listener.accept() {
-            Ok((stream, _)) => serve_connection(holder, stream),
-            Err(error) if error.kind() == io::ErrorKind::WouldBlock => return,
-            Err(error) => {
-                tracing::warn!(%error, "accept failed");
-
-                return;
-            }
-        }
-    }
+    accept::drain(
+        || listener.accept().map(|(stream, _)| stream),
+        |stream| serve_connection(holder, stream),
+        accept::ERROR_BACKOFF,
+    );
 }
 
 fn serve_connection(holder: &Arc<Holder>, stream: UnixStream) {

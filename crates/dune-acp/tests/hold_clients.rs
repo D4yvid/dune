@@ -117,6 +117,7 @@ fn a_peer_with_another_uid_is_closed_before_any_hello() {
     let mut cfg = config();
 
     cfg.client_uid = Some(rustix::process::getuid().as_raw() + 1);
+    cfg.idle_ttl = Duration::from_secs(1);
 
     let holder = start("read l", cfg);
     let mut conn = attach(&holder.sock, 0);
@@ -124,9 +125,12 @@ fn a_peer_with_another_uid_is_closed_before_any_hello() {
     assert!(conn.frame().is_none(), "no hello for a stranger");
     drop(conn);
     std::thread::sleep(Duration::from_millis(100));
-    assert!(!holder.thread.is_finished());
-    // Nobody allowed can kill it: end the test by letting the idle path finish it.
-    drop(holder);
+    assert!(
+        !holder.thread.is_finished(),
+        "a stranger cannot end the holder"
+    );
+    // Nobody allowed can kill it: the idle TTL (no client was ever served) ends it.
+    join(holder);
 }
 
 #[test]
