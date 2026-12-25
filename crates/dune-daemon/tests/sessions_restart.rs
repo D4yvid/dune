@@ -1,0 +1,155 @@
+//! Re-attaching to live holders: after a daemon restart, and after a lost holder connection.
+#![allow(clippy::unwrap_used)]
+
+mod support;
+
+use std::time::Duration;
+
+use dune_acp::client::AcpClient;
+use dune_proto::model::session::SessionState;
+use dune_proto::model::transcript::SessionItem;
+use dune_proto::{Command, Reply};
+use support::restart_env::*;
+use support::sessions_env::*;
+
+const LOST: &str = "some agent output was lost while dune was down";
+
+fn ticks_once(items: &[SessionItem], last: u32) {
+    let text = said(items);
+
+    for tick in 1..=last {
+        assert_eq!(text.matches(&format!("tick {tick}")).count(), 1, "{text}");
+    }
+}
+
+fn ends_the_turn(items: &[SessionItem]) {
+    assert!(
+        matches!(items.last(), Some(SessionItem::TurnEnd { stop_reason, .. }) if stop_reason == "end_turn"),
+        "{items:?}"
+    );
+}
+
+#[tokio::test]
+async fn the_daemon_restarts_mid_turn_and_the_turn_completes_once() {
+    let mut env = env().await;
+    let id = warmed_up(&mut env).await;
+
+    prompt(&mut env.client, &id, "sleep 4").await;
+    events_until(&mut env.client, |event| says(event, "tick 1")).await;
+
+    let mut env = env.stop().await.start().await;
+    let items = idle_transcript(&mut env, &id, 10).await;
+
+    ticks_once(&items, 4);
+    ends_the_turn(&items);
+    assert_eq!(turns(&items).len(), 2, "{items:?}");
+    assert_eq!(errors(&items), Vec::<String>::new());
+
+    let prompts = items
+        .iter()
+        .filter(|item| matches!(item, SessionItem::User { text, .. } if text == "sleep 4"));
+
+    assert_eq!(prompts.count(), 1);
+}
+
+#[tokio::test]
+async fn a_replay_gap_is_reported_in_the_transcript() {
+    let (root, holders) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
+    // A one-byte journal keeps only the newest line.
+    let spawner = capped_spawner(root.path(), holders.path(), 1);
+    let mut env = env_with(vec![fake_profile()], Some(spawner)).await;
+    let id = warmed_up(&mut env).await;
+
+    prompt(&mut env.client, &id, "sleep 3").await;
+    events_until(&mut env.client, |event| says(event, "tick 1")).await;
+
+    let parked = env.stop().await;
+
+    // Ticks the journal drops are written while no daemon is attached.
+    tokio::time::sleep(Duration::from_millis(1500)).await;
+
+    let mut env = parked.start().await;
+    let items = idle_transcript(&mut env, &id, 10).await;
+
+    assert_eq!(errors(&items), [LOST]);
+    ends_the_turn(&items);
+}
+
+/// Answers the open permission request of `id` with `allow`; the turn then ends.
+async fn allow(env: &mut Env, id: &str) {
+    settles(env, id, SessionState::WaitingOwner, 10).await;
+
+    let items = transcript(&mut env.client, id).await;
+    let Some(SessionItem::Permission {
+        request_id,
+        answer: None,
+        expired: false,
+        ..
+    }) = items.last()
+    else {
+        panic!("expected an open permission, got {items:?}");
+    };
+
+    let answer = Command::PermissionAnswer {
+        session_id: id.to_owned(),
+        request_id: request_id.clone(),
+        option_id: "allow".to_owned(),
+    };
+
+    assert_eq!(ask(&mut env.client, "answer", answer).await, Reply::Ok);
+
+    let items = idle_transcript(env, id, 10).await;
+
+    assert_eq!(agent_texts(&items).last().unwrap(), "answer: allow");
+    assert_eq!(errors(&items), Vec::<String>::new());
+}
+
+#[tokio::test]
+async fn a_permission_replayed_after_a_restart_can_be_answered() {
+    let mut env = env().await;
+    let id = warmed_up(&mut env).await;
+
+    prompt(&mut env.client, &id, "ask").await;
+    state(&mut env.client, SessionState::WaitingOwner).await;
+
+    let mut env = env.stop().await.start().await;
+
+    allow(&mut env, &id).await;
+}
+
+#[tokio::test]
+async fn a_permission_stored_before_a_restart_can_be_answered() {
+    let mut env = env().await;
+    let id = warmed_up(&mut env).await;
+
+    prompt(&mut env.client, &id, "ask").await;
+    state(&mut env.client, SessionState::WaitingOwner).await;
+    // Past the debounced save: the request and its seq are stored, so nothing is replayed.
+    tokio::time::sleep(Duration::from_millis(5500)).await;
+
+    let mut env = env.stop().await.start().await;
+
+    allow(&mut env, &id).await;
+}
+
+#[tokio::test]
+async fn a_lost_holder_connection_is_reattached() {
+    let mut env = env().await;
+    let id = warmed_up(&mut env).await;
+
+    prompt(&mut env.client, &id, "sleep 3").await;
+    events_until(&mut env.client, |event| says(event, "tick 1")).await;
+
+    // A second client takes the holder's only client slot: the daemon's connection drops.
+    let socket = holder_socket(env.state.path(), &id);
+    let (intruder, _events, _hello) = AcpClient::attach(&socket, 0).await.unwrap();
+
+    tokio::time::sleep(Duration::from_millis(200)).await;
+    drop(intruder);
+
+    let items = idle_transcript(&mut env, &id, 10).await;
+
+    ticks_once(&items, 3);
+    ends_the_turn(&items);
+    assert_eq!(errors(&items), Vec::<String>::new());
+}

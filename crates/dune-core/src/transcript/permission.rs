@@ -15,22 +15,44 @@ fn option_of(o: &Value) -> PermissionOption {
 
 impl Transcript {
     /// Records a `session/request_permission`; `request_id` is the JSON-RPC
-    /// id, kept as its JSON text.
+    /// id, kept as its JSON text. An open request with the same id (an agent
+    /// that asks again after a re-attach) is superseded: it is marked expired.
     pub fn push_permission(&mut self, request_id: &Value, params: &Value) -> Changes {
         let options = params["options"]
             .as_array()
             .map_or_else(Vec::new, |a| a.iter().map(option_of).collect());
 
-        self.push(SessionItem::Permission {
-            request_id: request_id.to_string(),
-            title: params["toolCall"]["title"]
-                .as_str()
-                .unwrap_or_default()
-                .to_string(),
-            options,
-            answer: None,
-            expired: false,
-        })
+        let id = request_id.to_string();
+        let mut changes = Changes::new();
+
+        for (index, item) in self.items.iter_mut().enumerate() {
+            if let SessionItem::Permission {
+                request_id: asked,
+                answer: None,
+                expired: expired @ false,
+                ..
+            } = item
+                && *asked == id
+            {
+                *expired = true;
+                changes.push(index);
+            }
+        }
+
+        changes.extend(
+            self.push(SessionItem::Permission {
+                request_id: id,
+                title: params["toolCall"]["title"]
+                    .as_str()
+                    .unwrap_or_default()
+                    .to_string(),
+                options,
+                answer: None,
+                expired: false,
+            }),
+        );
+
+        changes
     }
 
     /// Records the option chosen for the permission with that id text.

@@ -6,6 +6,7 @@ mod http;
 mod limits;
 mod session;
 mod slots;
+mod startup;
 mod ws;
 
 use std::future::Future;
@@ -17,7 +18,7 @@ use anyhow::Context;
 use axum::Router;
 use axum::middleware;
 use axum::routing::{get, post};
-use dune_store::{Reader, Store, StoreError, owner};
+use dune_store::{Reader, Store, StoreError};
 use tokio::net::TcpListener;
 use tokio::task::JoinHandle;
 
@@ -27,10 +28,10 @@ use crate::config::{ServerConfig, create_data_dir, database_path};
 use crate::fixtures::{Fixtures, spawn_script};
 use crate::hub::Hub;
 use crate::limits::{FailureLimiter, KeyedBuckets, PasswordGate, Rate, TrustedProxies};
-use crate::owner_env;
 use connections::Connections;
 use session::Keepalive;
 use slots::{GoAwayOnDrop, Slots};
+use startup::{release_reservations, settle_owner, warn_about_modes};
 
 /// How long shutdown waits for sessions to finish their close handshakes.
 const DRAIN_LIMIT: Duration = Duration::from_secs(3);
@@ -114,6 +115,9 @@ pub async fn start(
     shutdown: impl Future<Output = ()> + Send + 'static,
 ) -> anyhow::Result<Bound<impl Future<Output = anyhow::Result<()>>>> {
     let state = open_state(&config).await?;
+
+    // Sessions whose holders outlived the last run go on where they were.
+    tokio::spawn(crate::agents::reattach_all(Arc::clone(&state)));
 
     let listener = TcpListener::bind(config.listen)
         .await
@@ -221,45 +225,6 @@ async fn open_state(config: &ServerConfig) -> anyhow::Result<SharedState> {
     }))
 }
 
-/// Deletes project names reserved by a run that died before making their folders.
-async fn release_reservations(store: &Store) -> anyhow::Result<()> {
-    let swept = store
-        .write(dune_store::projects::delete_pending_projects)
-        .await?;
-
-    if swept > 0 {
-        tracing::warn!(swept, "released project names reserved by an earlier run");
-    }
-
-    Ok(())
-}
-
-/// Applies the environment password, if any, then reports whether an owner
-/// exists. In this order an owner set from the environment counts, so the
-/// no-owner hash is only prepared when there is still no owner.
-async fn settle_owner(store: &Store, password: Option<&str>) -> anyhow::Result<bool> {
-    if let Some(password) = password {
-        owner_env::apply(store, password).await?;
-    }
-
-    let hash = store.write(|tx| owner::password_hash(tx)).await?;
-
-    Ok(hash.is_some())
-}
-
-fn warn_about_modes(config: &ServerConfig) {
-    if config.fixtures {
-        tracing::warn!("--fixtures: serving fake data; nothing here is real");
-    }
-
-    if config.insecure_http {
-        tracing::warn!(
-            "--insecure-http: the device cookie is sent without `Secure`; \
-             use this only on a trusted private network"
-        );
-    }
-}
-
 fn router(state: SharedState) -> Router {
     Router::new()
         .route("/v1/health", get(http::health))
@@ -270,30 +235,4 @@ fn router(state: SharedState) -> Router {
             limits::http_rate_limit,
         ))
         .with_state(state)
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    fn empty_store() -> (tempfile::TempDir, Store) {
-        let dir = tempfile::tempdir().unwrap();
-        let store = Store::open(&database_path(dir.path())).unwrap();
-
-        (dir, store)
-    }
-
-    #[tokio::test]
-    async fn an_environment_password_counts_as_an_owner_at_start() {
-        let (_dir, store) = empty_store();
-
-        assert!(settle_owner(&store, Some("env password")).await.unwrap());
-    }
-
-    #[tokio::test]
-    async fn without_a_password_an_empty_store_has_no_owner() {
-        let (_dir, store) = empty_store();
-
-        assert!(!settle_owner(&store, None).await.unwrap());
-    }
 }

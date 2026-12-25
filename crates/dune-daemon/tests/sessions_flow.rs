@@ -5,6 +5,7 @@
 
 mod support;
 
+use std::collections::BTreeMap;
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -37,6 +38,7 @@ async fn a_slow_start_does_not_hold_up_other_commands() {
         inner: spawner(root.path(), state.path()),
         delay: Duration::from_millis(1500),
         spawned: Arc::default(),
+        env: BTreeMap::new(),
     };
 
     let mut env = env_with(vec![fake_profile()], Some(Arc::new(slow))).await;

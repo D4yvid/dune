@@ -63,6 +63,11 @@ impl Persist {
         }
     }
 
+    /// The replay point: every holder line up to it is folded.
+    pub(super) fn applied(&self) -> u64 {
+        self.applied_seq
+    }
+
     /// A new holder journals from seq 1 again.
     pub(super) fn restart_seq(&mut self) {
         self.applied_seq = 0;

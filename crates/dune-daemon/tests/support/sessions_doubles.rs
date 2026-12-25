@@ -2,6 +2,7 @@
 //! that ignores kills.
 #![allow(dead_code, clippy::unwrap_used)]
 
+use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
@@ -51,16 +52,20 @@ pub fn only_option(id: &str) -> String {
     json!([{"optionId": id, "name": id, "kind": "allow_once"}]).to_string()
 }
 
-/// The direct spawner, made to wait `delay` before each holder start.
+/// The direct spawner, made to wait `delay` before each holder start and to add `env` to each
+/// holder request.
 #[derive(Debug)]
 pub struct Slow {
     pub inner: DirectSpawner,
     pub delay: Duration,
     pub spawned: Arc<AtomicUsize>,
+    pub env: BTreeMap<String, String>,
 }
 
 impl Spawner for Slow {
-    fn spawn_holder(&self, request: HolderRequest) -> SpawnFuture<'_, HolderHandle> {
+    fn spawn_holder(&self, mut request: HolderRequest) -> SpawnFuture<'_, HolderHandle> {
+        request.env.extend(self.env.clone());
+
         Box::pin(async move {
             tokio::time::sleep(self.delay).await;
 

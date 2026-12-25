@@ -24,6 +24,7 @@ use tokio_tungstenite::tungstenite::http::{HeaderValue, Request};
 pub mod fixtures;
 pub mod projects_env;
 mod rejects;
+pub mod restart_env;
 pub mod sessions_doubles;
 pub mod sessions_env;
 mod ws_client;

@@ -16,9 +16,10 @@ use tokio::time::Instant;
 
 use super::SessionTimings;
 pub(crate) use super::ops::{Answer, Op, Seed};
-pub(super) use super::ops::{Closing, Flow, Inner, Link, Up, Waiting};
+pub(super) use super::ops::{Closing, Flow, Inner, Link, Turn, Up, Waiting};
 use super::outbox::Outbox;
 use super::persist::Persist;
+use super::queue::PromptQueue;
 use super::report::page;
 use crate::server::{AppState, SharedState};
 
@@ -38,8 +39,12 @@ pub(crate) struct Actor {
     inner_rx: mpsc::UnboundedReceiver<Inner>,
     pub(super) generation: u64,
     pub(super) link: Link,
-    /// When the running turn started.
-    pub(super) turn: Option<Instant>,
+    pub(super) turn: Option<Turn>,
+    /// How many turns this task started; the id of the latest.
+    pub(super) turns: u64,
+    pub(super) queue: PromptQueue,
+    /// Re-attaches after a lost connection since the agent last sent a line.
+    pub(super) reattaches: u32,
     /// Unanswered permission requests: the id as text (as the item has it) to the JSON id.
     pub(super) permissions: HashMap<String, Value>,
     pub(super) waiting: Option<Waiting>,
@@ -58,6 +63,7 @@ enum Input {
     Save,
     Flush,
     CloseTimeout,
+    CancelTimeout,
     Evict,
 }
 
@@ -73,9 +79,19 @@ impl Actor {
             title: None,
         };
 
-        // No agent connection lives yet: permission requests still open in the store can never
-        // be answered.
-        let expired = transcript.expire_permissions();
+        // A closed session's queued prompts were dropped with it.
+        let queue = match seed.row.state.as_str() {
+            "closed" => PromptQueue::default(),
+            _ => PromptQueue::from_items(&transcript.items),
+        };
+
+        // Without a holder to re-attach to, permission requests still open in the store can
+        // never be answered.
+        let expired = if seed.live {
+            Vec::new()
+        } else {
+            transcript.expire_permissions()
+        };
 
         let mut actor = Actor {
             app: Arc::downgrade(app),
@@ -97,6 +113,9 @@ impl Actor {
             generation: 0,
             link: Link::Down,
             turn: None,
+            turns: 0,
+            queue,
+            reattaches: 0,
             permissions: HashMap::new(),
             waiting: None,
             closing: None,
@@ -107,6 +126,11 @@ impl Actor {
 
         actor.persist.changed(&expired);
         actor.outbox.add(&expired);
+
+        if seed.live {
+            actor.begin_reattach(false);
+        }
+
         tokio::spawn(actor.run());
 
         ops_tx
@@ -122,6 +146,7 @@ impl Actor {
                 () = sleep_until(self.persist.due()) => Input::Save,
                 () = sleep_until(self.outbox.due()) => Input::Flush,
                 () = sleep_until(self.closing.as_ref().map(|c| c.deadline)) => Input::CloseTimeout,
+                () = sleep_until(self.turn.as_ref().and_then(|t| t.cancel_by)) => Input::CancelTimeout,
                 () = sleep_until(evict_at) => Input::Evict,
             };
 
@@ -156,8 +181,28 @@ impl Actor {
 
                 Flow::Stay
             }
-            Input::Inner(Some(Inner::TurnDone { generation, result })) => {
-                self.on_turn_done(app, generation, result).await
+            Input::Inner(Some(Inner::TurnDone {
+                generation,
+                turn,
+                result,
+            })) => self.on_turn_done(app, generation, turn, result).await,
+            Input::Inner(Some(Inner::Steered {
+                index,
+                text,
+                result,
+            })) => {
+                self.on_steered(app, index, text, result).await;
+
+                Flow::Stay
+            }
+            Input::Inner(Some(Inner::Reattached {
+                generation,
+                lost,
+                result,
+            })) => {
+                self.on_reattached(app, generation, lost, result).await;
+
+                Flow::Stay
             }
             // The task holds a sender itself, so this channel never ends.
             Input::Inner(None) => Flow::Stay,
@@ -183,6 +228,11 @@ impl Actor {
                 self.kill_holder(app).await;
                 self.finish_close(app).await
             }
+            Input::CancelTimeout => {
+                self.on_cancel_timeout(app).await;
+
+                Flow::Stay
+            }
             // The next command loads the session from the store again; a failed save keeps the
             // task, which retries it.
             Input::Evict if self.save(app, true).await => Flow::Exit,
@@ -204,6 +254,12 @@ impl Actor {
     async fn on_op(&mut self, app: &SharedState, op: Op) -> Flow {
         match op {
             Op::Prompt { text, reply } => self.on_prompt(app, text, reply).await,
+            Op::Steer { text, reply } => self.on_steer(app, text, reply).await,
+            Op::Stop { reply } => {
+                self.on_stop(app).await;
+
+                let _ = reply.send(Ok(dune_proto::Reply::Ok));
+            }
             Op::Answer {
                 request_id,
                 option_id,

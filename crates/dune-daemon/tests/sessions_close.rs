@@ -4,6 +4,7 @@
 
 mod support;
 
+use std::collections::BTreeMap;
 use std::sync::Arc;
 use std::sync::atomic::Ordering;
 use std::time::Duration;
@@ -36,6 +37,7 @@ async fn a_close_during_the_start_cancels_it_and_stops_the_holder() {
         inner: spawner(root.path(), holders.path()),
         delay: Duration::from_millis(800),
         spawned: Arc::default(),
+        env: BTreeMap::new(),
     };
     let spawned = Arc::clone(&slow.spawned);
     let mut env = env_with(vec![fake_profile()], Some(Arc::new(slow))).await;

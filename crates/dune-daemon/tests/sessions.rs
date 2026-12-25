@@ -64,7 +64,13 @@ async fn items_arrive_as_session_item_events_in_order() {
         .send_command("start", start_command(Some("hi"), None))
         .await;
 
-    let events = turn_end(&mut env.client).await;
+    let mut events = turn_end(&mut env.client).await;
+
+    // The answer may also come after the turn's end.
+    while !events.iter().any(|event| matches!(event, Event::Result(_))) {
+        events.push(env.client.next_envelope().await.event);
+    }
+
     let session = events
         .iter()
         .find_map(|event| match event {

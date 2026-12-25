@@ -13,6 +13,8 @@ use crate::server::SharedState;
 /// The adapter's stderr line when its engine binary is missing: `dune-adapter: not found: <engine>`.
 const NOT_FOUND: &str = "dune-adapter: not found:";
 const LOST: &str = "lost the connection to the agent holder";
+/// How often in a row a lost connection is re-attached without a line from the agent between.
+const MAX_REATTACHES: u32 = 3;
 
 impl Actor {
     pub(super) async fn on_event(&mut self, app: &SharedState, event: AcpEvent) -> Flow {
@@ -30,10 +32,10 @@ impl Actor {
                 self.folded(&changes);
                 self.set_state(app, SessionState::WaitingOwner, None).await;
             }
-            AcpEvent::Orphan(message) => {
-                tracing::debug!(session = %self.row.id, %message, "response to no pending request");
-            }
+            AcpEvent::Orphan(message) => self.on_orphan(app, &message).await,
             AcpEvent::Seq(seq) => {
+                self.reattaches = 0;
+
                 if self.persist.seq(seq) {
                     self.save(app, false).await;
                 }
@@ -130,19 +132,46 @@ impl Actor {
         Flow::Stay
     }
 
-    /// The connection ended without the holder's exit frame, so the agent may still run. Task 12
-    /// re-attaches here (from the saved seq); until then the session goes to `error`, and the next
-    /// prompt spawns a new holder.
+    /// The connection ended without the holder's exit frame, so the agent may still run: the
+    /// session re-attaches from its replay point, keeping its turn, its open permission requests
+    /// and its queue. After [`MAX_REATTACHES`] in a row without a line from the agent, the
+    /// session goes to `error` instead, and the next prompt spawns a new holder.
     async fn on_lost(&mut self, app: &SharedState) -> Flow {
-        self.drop_link();
-
         if self.closing.is_some() {
+            self.drop_link();
+
             return self.finish_close(app).await;
         }
 
-        self.fail(app, LOST.to_owned(), LOST.to_owned()).await;
+        if self.reattaches < MAX_REATTACHES {
+            self.reattaches += 1;
+            self.events = None;
+            self.begin_reattach(true);
+
+            return Flow::Stay;
+        }
+
+        self.lost(app).await;
 
         Flow::Stay
+    }
+
+    /// Gives up on the holder: the connection and its turn end, and the session goes to `error`.
+    pub(super) async fn lost(&mut self, app: &SharedState) {
+        self.drop_link();
+        self.fail(app, LOST.to_owned(), LOST.to_owned()).await;
+    }
+
+    /// A response to a request this connection never sent: the prompt of a turn that began
+    /// before a re-attach. One with a `stopReason` ends the running turn.
+    async fn on_orphan(&mut self, app: &SharedState, message: &serde_json::Value) {
+        let result = &message["result"];
+
+        if self.turn.is_some() && result["stopReason"].is_string() {
+            return self.end_turn(app, result).await;
+        }
+
+        tracing::debug!(session = %self.row.id, %message, "response to no pending request");
     }
 
     /// Adds the `Error` item `item`, saves, and puts the session in `error` with `error`.

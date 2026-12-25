@@ -236,3 +236,26 @@ fn expiring_marks_only_the_unanswered_permissions() {
     ));
     assert!(t.expire_permissions().is_empty());
 }
+
+#[test]
+fn a_request_sent_again_with_the_same_id_supersedes_the_open_one() {
+    let mut t = Transcript::default();
+    let ask = json!({"toolCall": {"title": "Run rm"}, "options": []});
+
+    t.push_permission(&json!(1), &ask);
+    t.push_permission(&json!(2), &ask);
+
+    assert_eq!(t.push_permission(&json!(1), &ask), vec![0, 2]);
+    assert!(matches!(
+        &t.items[0],
+        SessionItem::Permission { expired: true, .. }
+    ));
+    assert!(matches!(
+        &t.items[1],
+        SessionItem::Permission { expired: false, .. }
+    ));
+    assert!(matches!(
+        &t.items[2],
+        SessionItem::Permission { expired: false, .. }
+    ));
+}

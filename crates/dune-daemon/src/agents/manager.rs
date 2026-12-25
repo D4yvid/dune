@@ -9,8 +9,8 @@ use std::time::Duration;
 use dune_proto::{Command, ErrorCode, Reply};
 use tokio::sync::{mpsc, oneshot};
 
-use super::seed;
 use super::session::{Actor, Answer, Op, Seed};
+use super::{reattach, seed};
 use crate::server::{Failure, SharedState};
 
 /// How often a command looks for its session's task again after the task ended under it.
@@ -34,6 +34,9 @@ pub struct SessionTimings {
     pub close_wait: Duration,
     /// Item changes are published at most this often per item.
     pub flush: Duration,
+    /// How long a stopped turn waits for the agent's answer to `session/cancel` before the
+    /// session ends the turn itself.
+    pub cancel_grace: Duration,
 }
 
 impl Default for SessionTimings {
@@ -42,6 +45,7 @@ impl Default for SessionTimings {
             idle_ttl: Duration::from_secs(15 * 60),
             close_wait: Duration::from_secs(10),
             flush: Duration::from_millis(50),
+            cancel_grace: Duration::from_secs(10),
         }
     }
 }
@@ -108,6 +112,15 @@ impl SessionManager {
         ops
     }
 
+    /// The task of the stored session `id`: the running one, or one loaded from the store (which
+    /// re-attaches to the session's holder when it still listens).
+    pub(super) async fn revive(&self, app: &SharedState, id: &str) -> Result<Ops, Failure> {
+        match self.lookup(id) {
+            Some(ops) => Ok(ops),
+            None => Ok(self.adopt(app, reattach::load(app, id).await?)),
+        }
+    }
+
     /// Called by a task that ends; a newer task under the same id stays.
     pub(super) fn remove(&self, id: &str, token: u64) {
         let mut live = self.live();
@@ -127,7 +140,25 @@ pub(crate) async fn handle(state: &SharedState, command: Command) -> Result<Repl
             title,
             prompt,
         } => start(state, profile_id, project_id, title, prompt).await,
-        Command::SessionPrompt { session_id, text } => prompt(state, &session_id, text).await,
+        Command::SessionPrompt { session_id, text } => {
+            let op = |text: &str| {
+                let text = Some(text.to_owned());
+
+                move |reply| Op::Prompt { text, reply }
+            };
+
+            prompt(state, &session_id, &text, op).await
+        }
+        Command::SessionSteer { session_id, text } => {
+            let op = |text: &str| {
+                let text = text.to_owned();
+
+                move |reply| Op::Steer { text, reply }
+            };
+
+            prompt(state, &session_id, &text, op).await
+        }
+        Command::SessionStop { session_id } => stop(state, &session_id).await,
         Command::SessionClose { session_id } => close(state, &session_id).await,
         Command::SessionTranscript {
             session_id,
@@ -181,28 +212,34 @@ async fn start(
     .unwrap_or_else(|| Err(Failure::internal(&"the session task ended while starting")))
 }
 
-async fn prompt(state: &SharedState, id: &str, text: String) -> Result<Reply, Failure> {
+/// A prompt or a steer: `op` makes the op for the text, for each attempt.
+async fn prompt<O: FnOnce(Answer) -> Op>(
+    state: &SharedState,
+    id: &str,
+    text: &str,
+    op: impl Fn(&str) -> O,
+) -> Result<Reply, Failure> {
     if text.trim().is_empty() {
         return Err(bad("the prompt is empty"));
     }
 
     for _ in 0..ATTEMPTS {
-        let ops = match state.sessions.lookup(id) {
-            Some(ops) => ops,
-            None => state.sessions.adopt(state, seed::load(state, id).await?),
-        };
+        let ops = state.sessions.revive(state, id).await?;
 
-        let op = |reply| Op::Prompt {
-            text: Some(text.clone()),
-            reply,
-        };
-
-        if let Some(answered) = send(&ops, op).await {
+        if let Some(answered) = send(&ops, op(text)).await {
             return answered;
         }
     }
 
     Err(Failure::internal(&"the session task kept ending"))
+}
+
+/// A session without a task runs no turn: its stop is a no-op.
+async fn stop(state: &SharedState, id: &str) -> Result<Reply, Failure> {
+    match ask_live(state, id, |reply| Op::Stop { reply }).await {
+        Some(stopped) => stopped,
+        None => seed::check(state, id).await.map(|()| Reply::Ok),
+    }
 }
 
 async fn close(state: &SharedState, id: &str) -> Result<Reply, Failure> {

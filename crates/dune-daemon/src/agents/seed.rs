@@ -115,6 +115,7 @@ pub(super) async fn create(
         engine,
         project,
         items: Vec::new(),
+        live: false,
     })
 }
 
@@ -153,6 +154,7 @@ pub(super) async fn load(state: &SharedState, id: &str) -> Result<Seed, Failure>
         row,
         profile,
         project,
+        live: false,
     })
 }
 
@@ -206,13 +208,27 @@ pub(super) async fn stored_transcript(
     Ok(page(&decode(items)?, from, limit))
 }
 
+/// Refuses an unknown session.
+pub(super) async fn check(state: &SharedState, id: &str) -> Result<(), Failure> {
+    stored(state, id).await.map(drop)
+}
+
 /// `session.close` for a session without a task: it has no agent to stop.
 pub(super) async fn close_stored(state: &SharedState, id: &str) -> Result<Reply, Failure> {
-    let (mut row, engine) = stored(state, id).await?;
-    let closed = state_name(SessionState::Closed);
+    set_stored(state, id, SessionState::Closed).await
+}
 
-    if row.state != closed || row.error.is_some() {
-        row.state = closed.to_owned();
+/// Puts a session without a task in `target` (its error cleared) and announces it.
+pub(super) async fn set_stored(
+    state: &SharedState,
+    id: &str,
+    target: SessionState,
+) -> Result<Reply, Failure> {
+    let (mut row, engine) = stored(state, id).await?;
+    let name = state_name(target);
+
+    if row.state != name || row.error.is_some() {
+        row.state = name.to_owned();
         row.error = None;
         row.updated_at = now_ms();
 
@@ -220,7 +236,7 @@ pub(super) async fn close_stored(state: &SharedState, id: &str) -> Result<Reply,
 
         state
             .store
-            .write(move |tx| sessions::set_state(tx, &id, closed, None, now))
+            .write(move |tx| sessions::set_state(tx, &id, name, None, now))
             .await
             .map_err(|error| Failure::internal(&error))?;
 

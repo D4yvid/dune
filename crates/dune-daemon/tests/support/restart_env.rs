@@ -1,0 +1,171 @@
+//! Helpers for the steer, stop and restart tests: a daemon stopped and started again on the same
+//! data dir while its holders keep running, and polling the store-side view of a session.
+#![allow(dead_code, clippy::unwrap_used)]
+
+use std::collections::BTreeMap;
+use std::path::Path;
+use std::sync::Arc;
+use std::time::Duration;
+
+use dune_daemon::agents::Spawner;
+use dune_proto::model::session::{Session, SessionState};
+use dune_proto::model::transcript::SessionItem;
+use dune_proto::{Command, Event, Reply};
+use tempfile::TempDir;
+
+use super::sessions_doubles::Slow;
+use super::sessions_env::{
+    Env, ask, connect, listed, spawner, start, state as wait_state, transcript, turn_end,
+};
+use super::{Setup, TestServer, start_in};
+
+/// A daemon that was stopped: its data dir and its spawner's dirs, its holders still running.
+pub struct Parked {
+    dir: TempDir,
+    root: TempDir,
+    state: TempDir,
+}
+
+impl Env {
+    /// Stops the daemon; the agents' holders keep running.
+    pub async fn stop(self) -> Parked {
+        let Env {
+            mut server,
+            client,
+            root,
+            state,
+        } = self;
+
+        drop(client);
+        server.shut_down().await;
+
+        let TestServer { _dir: dir, .. } = server;
+
+        Parked { dir, root, state }
+    }
+}
+
+impl Parked {
+    /// A new daemon on the same data dir, with a direct spawner on the same dirs.
+    pub async fn start(self) -> Env {
+        let Parked { dir, root, state } = self;
+        let setup = Setup {
+            spawner: Some(Arc::new(spawner(root.path(), state.path()))),
+            ..Setup::default()
+        };
+
+        connect(start_in(dir, setup).await, root, state).await
+    }
+}
+
+/// A direct spawner whose holders keep a journal of at most `cap` bytes.
+pub fn capped_spawner(root: &Path, state: &Path, cap: u64) -> Arc<dyn Spawner> {
+    Arc::new(Slow {
+        inner: spawner(root, state),
+        delay: Duration::ZERO,
+        spawned: Arc::default(),
+        env: BTreeMap::from([("DUNE_HOLD_JOURNAL_CAP".to_owned(), cap.to_string())]),
+    })
+}
+
+/// Polls `session.list` for up to `secs` seconds until the session is in `state`.
+pub async fn settles(env: &mut Env, id: &str, state: SessionState, secs: u64) -> Session {
+    let mut last = None;
+
+    for _ in 0..secs * 10 {
+        let found = listed(&mut env.client)
+            .await
+            .into_iter()
+            .find(|s| s.id == id);
+
+        if let Some(session) = found.as_ref().filter(|session| session.state == state) {
+            return session.clone();
+        }
+
+        last = found;
+        tokio::time::sleep(Duration::from_millis(100)).await;
+    }
+
+    panic!("the session never reached {state:?}: {last:?}");
+}
+
+pub async fn steer(env: &mut Env, id: &str, text: &str) -> Reply {
+    let command = Command::SessionSteer {
+        session_id: id.to_owned(),
+        text: text.to_owned(),
+    };
+
+    ask(&mut env.client, "steer", command).await
+}
+
+pub async fn stop(env: &mut Env, id: &str) -> Reply {
+    let command = Command::SessionStop {
+        session_id: id.to_owned(),
+    };
+
+    ask(&mut env.client, "stop", command).await
+}
+
+/// Whether `event` is an agent item whose text contains `text`.
+pub fn says(event: &Event, text: &str) -> bool {
+    matches!(
+        event,
+        Event::SessionItem { item: SessionItem::Agent { text: said }, .. } if said.contains(text)
+    )
+}
+
+/// The transcript cut at each `TurnEnd`: the items of every turn, its `TurnEnd` last.
+pub fn turns(items: &[SessionItem]) -> Vec<Vec<SessionItem>> {
+    let mut turns = vec![Vec::new()];
+
+    for item in items {
+        let end = matches!(item, SessionItem::TurnEnd { .. });
+
+        turns.last_mut().unwrap().push(item.clone());
+
+        if end {
+            turns.push(Vec::new());
+        }
+    }
+
+    turns.retain(|turn| !turn.is_empty());
+
+    turns
+}
+
+/// All agent text of a turn, joined.
+pub fn said(turn: &[SessionItem]) -> String {
+    turn.iter()
+        .filter_map(|item| match item {
+            SessionItem::Agent { text } => Some(text.as_str()),
+            _ => None,
+        })
+        .collect()
+}
+
+pub fn errors(items: &[SessionItem]) -> Vec<String> {
+    items
+        .iter()
+        .filter_map(|item| match item {
+            SessionItem::Error { text } => Some(text.clone()),
+            _ => None,
+        })
+        .collect()
+}
+
+/// The transcript once the session is idle again.
+pub async fn idle_transcript(env: &mut Env, id: &str, secs: u64) -> Vec<SessionItem> {
+    settles(env, id, SessionState::Idle, secs).await;
+
+    transcript(&mut env.client, id).await
+}
+
+/// A session that answered its first prompt (which carries the harness rule) and is idle.
+pub async fn warmed_up(env: &mut Env) -> String {
+    let session = start(&mut env.client, Some("hi")).await;
+
+    turn_end(&mut env.client).await;
+    wait_state(&mut env.client, SessionState::Idle).await;
+
+    session.id
+}

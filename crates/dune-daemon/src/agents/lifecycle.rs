@@ -122,7 +122,7 @@ impl Actor {
         }
     }
 
-    async fn adopt(&mut self, app: &SharedState, conn: Conn, waiting: Option<Waiting>) {
+    async fn adopt(&mut self, app: &SharedState, conn: Conn, mut waiting: Option<Waiting>) {
         let socket = conn.socket.display().to_string();
 
         self.row.acp_session_id = Some(conn.acp_id.clone());
@@ -155,15 +155,16 @@ impl Actor {
         self.save(app, true).await;
         self.set_state(app, SessionState::Idle, None).await;
 
-        let Some(waiting) = waiting else {
-            return;
-        };
+        let text = waiting.as_mut().and_then(|waiting| waiting.text.take());
 
-        if let Some(text) = waiting.text {
-            self.send_prompt(app, text).await;
+        match text {
+            Some(text) => self.send_prompt(app, text).await,
+            None => self.pump(app).await,
         }
 
-        let _ = waiting.reply.send(Ok(self.session_reply()));
+        if let Some(waiting) = waiting {
+            let _ = waiting.reply.send(Ok(self.session_reply()));
+        }
     }
 
     /// The `Error` item, the session error and the reply code for a failed connect.
@@ -230,6 +231,16 @@ impl Actor {
     /// it cancelled) are answered with the closed session.
     pub(super) async fn finish_close(&mut self, app: &SharedState) -> Flow {
         self.drop_link();
+
+        let dropped = self.queue.clear();
+
+        if dropped > 0 {
+            let text = format!("{dropped} queued prompt(s) were not sent: the session was closed");
+            let changes = self.transcript.push_error(text);
+
+            self.changed(&changes);
+        }
+
         self.persist.touch();
         self.save(app, true).await;
         self.set_state(app, SessionState::Closed, None).await;

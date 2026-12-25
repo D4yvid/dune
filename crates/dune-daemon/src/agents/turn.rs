@@ -8,13 +8,12 @@ use serde_json::{Value, json};
 use tokio::time::Instant;
 
 use super::instructions::instructions;
-use super::session::{Actor, Answer, Flow, Inner, Link};
+use super::queue::cancelled_outcome;
+use super::session::{Actor, Answer, Flow, Inner, Link, Turn};
 use crate::hub::now_ms;
 use crate::server::{Failure, SharedState};
 
-/// Task 12 queues a prompt that arrives during a turn; until then it is refused.
-const WORKING: &str = "the session is working; send the prompt when the turn has ended";
-const STARTING: &str = "the session is starting";
+const STOP_IGNORED: &str = "the agent did not end the turn after the stop";
 const EXPIRED: &str = "that permission request expired when the agent's connection ended";
 pub(super) const CLOSING: &str = "the session is closing";
 
@@ -22,42 +21,53 @@ pub(super) fn busy(message: &str) -> Failure {
     Failure::new(ErrorCode::Busy, message)
 }
 
-fn text_block(text: &str) -> Value {
+pub(super) fn text_block(text: &str) -> Value {
     json!({"type": "text", "text": text})
 }
 
 impl Actor {
+    /// `session.prompt`: sent now when the agent is up and idle, else queued (a session without
+    /// an agent brings it up first).
     pub(super) async fn on_prompt(
         &mut self,
         app: &SharedState,
         text: Option<String>,
         reply: Answer,
     ) {
-        let refusal = match (&self.link, self.closing.is_some()) {
-            (_, true) => Some(CLOSING),
-            (Link::Connecting, _) => Some(STARTING),
-            (Link::Up(_), _) if self.turn.is_some() => Some(WORKING),
-            _ => None,
-        };
-
-        if let Some(refusal) = refusal {
-            let _ = reply.send(Err(busy(refusal)));
+        if self.closing.is_some() {
+            let _ = reply.send(Err(busy(CLOSING)));
 
             return;
         }
 
-        if matches!(self.link, Link::Down) {
-            return self.begin_connect(app, text, reply).await;
-        }
+        let occupied = self.turn.is_some() || matches!(self.link, Link::Connecting);
 
-        if let Some(text) = text {
-            self.send_prompt(app, text).await;
+        match (&self.link, text) {
+            // Queued prompts go first: the new one waits behind them.
+            (Link::Down, Some(text)) if !self.queue.is_empty() => {
+                self.enqueue(text);
+
+                return self.begin_connect(app, None, reply).await;
+            }
+            (Link::Down, text) => return self.begin_connect(app, text, reply).await,
+            (_, Some(text)) if occupied => self.enqueue(text),
+            (_, Some(text)) => self.send_prompt(app, text).await,
+            (_, None) => {}
         }
 
         let _ = reply.send(Ok(self.session_reply()));
     }
 
+    /// Sends a new prompt: its user item, then the turn.
     pub(super) async fn send_prompt(&mut self, app: &SharedState, text: String) {
+        let changes = self.transcript.push_user(text.clone(), now_ms(), false);
+
+        self.changed(&changes);
+        self.start_turn(app, text).await;
+    }
+
+    /// Starts a turn with `text`, whose user item is in the transcript already.
+    pub(super) async fn start_turn(&mut self, app: &SharedState, text: String) {
         let rule = instructions(
             &self.profile.name,
             self.row.project_id.as_deref(),
@@ -75,19 +85,27 @@ impl Actor {
         }
 
         blocks.push(text_block(&text));
+        self.turns += 1;
 
         let reply = up.client.prompt(&up.acp_id, blocks, json!({}));
-        let (generation, inner) = (self.generation, self.inner.clone());
+        let (generation, turn, inner) = (self.generation, self.turns, self.inner.clone());
 
         tokio::spawn(async move {
             let result = reply.await.unwrap_or(Err(AcpError::Exited));
-            let _ = inner.send(Inner::TurnDone { generation, result });
+            let _ = inner.send(Inner::TurnDone {
+                generation,
+                turn,
+                result,
+            });
         });
 
-        let changes = self.transcript.push_user(text, now_ms(), false);
-
-        self.changed(&changes);
-        self.turn = Some(Instant::now());
+        self.turn = Some(Turn {
+            id: turn,
+            started: Instant::now(),
+            cancel_by: None,
+        });
+        // The prompt is stored before its turn's output: a daemon that restarts mid-turn shows it.
+        self.save(app, false).await;
         self.set_state(app, SessionState::Working, None).await;
     }
 
@@ -95,9 +113,12 @@ impl Actor {
         &mut self,
         app: &SharedState,
         generation: u64,
+        turn: u64,
         result: Result<Value, AcpError>,
     ) -> Flow {
-        if generation != self.generation || self.turn.is_none() {
+        let current = self.turn.as_ref().is_some_and(|running| running.id == turn);
+
+        if generation != self.generation || !current {
             return Flow::Stay;
         }
 
@@ -106,35 +127,78 @@ impl Actor {
             return Flow::Exit;
         }
 
-        let Some(started) = self.turn else {
-            return Flow::Stay;
-        };
-
         match result {
             // The connection is gone; its terminal event ends the session's turn.
             Err(AcpError::Exited | AcpError::Socket(_)) => {}
-            Ok(result) => self.end_turn(app, &result, started).await,
+            Ok(result) => self.end_turn(app, &result).await,
             Err(error) => {
                 let changes = self.transcript.push_error(error.to_string());
 
                 self.changed(&changes);
-                self.end_turn(app, &json!({"stopReason": "error"}), started)
-                    .await;
+                self.end_turn(app, &json!({"stopReason": "error"})).await;
             }
         }
 
         Flow::Stay
     }
 
-    async fn end_turn(&mut self, app: &SharedState, result: &Value, started: Instant) {
-        let secs = u32::try_from(started.elapsed().as_secs()).unwrap_or(u32::MAX);
+    /// Ends the running turn with the prompt response `result`, then sends the next queued
+    /// prompt. The single point where a turn ends.
+    pub(super) async fn end_turn(&mut self, app: &SharedState, result: &Value) {
+        let Some(turn) = self.turn.take() else {
+            return;
+        };
+
+        let secs = u32::try_from(turn.started.elapsed().as_secs()).unwrap_or(u32::MAX);
         let changes = self.transcript.end_turn(result, secs);
 
         self.changed(&changes);
-        self.turn = None;
         self.permissions.clear();
         self.save(app, false).await;
         self.set_state(app, SessionState::Idle, None).await;
+        self.pump(app).await;
+    }
+
+    /// `session.stop`: `session/cancel` for the running turn, whose response then ends it. Open
+    /// permission requests are answered `cancelled`. An agent that does not end the turn within
+    /// the cancel grace has it ended for it. Without a running turn this is a no-op.
+    pub(super) async fn on_stop(&mut self, app: &SharedState) {
+        let grace = self.timings.cancel_grace;
+        let Some(turn) = self.turn.as_mut() else {
+            return;
+        };
+
+        turn.cancel_by.get_or_insert_with(|| Instant::now() + grace);
+        self.cancel(app).await;
+    }
+
+    /// Sends the cancel of a stopped turn to the agent, if it is connected.
+    pub(super) async fn cancel(&mut self, app: &SharedState) {
+        let Link::Up(up) = &self.link else {
+            return;
+        };
+
+        up.client.cancel(&up.acp_id);
+
+        for (_, id) in self.permissions.drain() {
+            up.client.respond(id, cancelled_outcome());
+        }
+
+        let changes = self.transcript.expire_permissions();
+
+        self.changed(&changes);
+        self.set_state(app, SessionState::Working, None).await;
+    }
+
+    /// The cancel grace ran out: the turn ends without the agent's answer.
+    pub(super) async fn on_cancel_timeout(&mut self, app: &SharedState) {
+        tracing::warn!(session = %self.row.id, "the agent did not answer the cancel");
+
+        let changes = self.transcript.push_error(STOP_IGNORED.to_owned());
+
+        self.changed(&changes);
+        self.end_turn(app, &json!({"stopReason": "cancelled"}))
+            .await;
     }
 
     pub(super) async fn answer(

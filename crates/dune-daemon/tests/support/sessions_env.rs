@@ -84,7 +84,7 @@ pub async fn env_timed(
     .await
 }
 
-async fn connect(server: TestServer, root: TempDir, state: TempDir) -> Env {
+pub async fn connect(server: TestServer, root: TempDir, state: TempDir) -> Env {
     let token = server.login("laptop").await;
     let mut client = server.ws(&token).await;
 
