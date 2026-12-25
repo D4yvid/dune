@@ -1,0 +1,49 @@
+{
+  "parse": [
+    {
+      "input": "see {!@code-reference(symbol: \"Foo::print_struct\", file_name: \"foo.rs\")!} now",
+      "segments": [
+        { "text": "see " },
+        {
+          "directive": { "name": "code-reference", "args": { "symbol": "Foo::print_struct", "file_name": "foo.rs" } },
+          "raw": "{!@code-reference(symbol: \"Foo::print_struct\", file_name: \"foo.rs\")!}"
+        },
+        { "text": " now" }
+      ]
+    },
+    {
+      "input": "{!@adr(number: 12)!}",
+      "segments": [{ "directive": { "name": "adr", "args": { "number": 12 } }, "raw": "{!@adr(number: 12)!}" }]
+    },
+    {
+      "input": "{!@agent(name: \"Tony\", all: true, weight: -1.5)!}",
+      "segments": [
+        {
+          "directive": { "name": "agent", "args": { "name": "Tony", "all": true, "weight": -1.5 } },
+          "raw": "{!@agent(name: \"Tony\", all: true, weight: -1.5)!}"
+        }
+      ]
+    },
+    {
+      "input": "{!@doc(path: \"a \\\"b\\\" \\\\c\")!}",
+      "segments": [
+        { "directive": { "name": "doc", "args": { "path": "a \"b\" \\c" } }, "raw": "{!@doc(path: \"a \\\"b\\\" \\\\c\")!}" }
+      ]
+    },
+    { "input": "\\{!@adr(number: 1)!}", "segments": [{ "text": "{!@adr(number: 1)!}" }] },
+    {
+      "input": "{!@adr(number 1)!} {!@Bad(x: 1)!} {!@adr(number: 1)}",
+      "segments": [{ "text": "{!@adr(number 1)!} {!@Bad(x: 1)!} {!@adr(number: 1)}" }]
+    },
+    { "input": "{!@commit()!}", "segments": [{ "directive": { "name": "commit", "args": {} }, "raw": "{!@commit()!}" }] }
+  ],
+  "format": [
+    {
+      "name": "code-reference",
+      "args": { "symbol": "Foo::print_struct", "file_name": "foo.rs" },
+      "output": "{!@code-reference(symbol: \"Foo::print_struct\", file_name: \"foo.rs\")!}"
+    },
+    { "name": "doc", "args": { "path": "a \"b\" \\c" }, "output": "{!@doc(path: \"a \\\"b\\\" \\\\c\")!}" },
+    { "name": "adr", "args": { "number": 12 }, "output": "{!@adr(number: 12)!}" }
+  ]
+}

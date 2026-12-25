@@ -1,40 +1,24 @@
 import { expect, test } from 'vitest';
-import { formatDirective, parseDirectives } from './directives.ts';
+import fixtures from '../../../../crates/dune-core/tests/fixtures/directives.json';
+import { type DirectiveValue, formatDirective, parseDirectives } from './directives.ts';
 
-test('directives parse out of text with their arguments, and format back the same', () => {
-  const raw = '{!@code-reference(symbol: "Foo::print_struct", file_name: "foo.rs")!}';
+// The fixtures are shared with the Rust parser in dune-core, so the two never disagree (DESIGN §11.9).
 
-  expect(parseDirectives(`see ${raw} now`)).toEqual([
-    { text: 'see ' },
-    {
-      directive: {
-        name: 'code-reference',
-        args: { symbol: 'Foo::print_struct', file_name: 'foo.rs' },
-      },
-      raw,
-    },
-    { text: ' now' },
-  ]);
-
-  expect(
-    formatDirective('code-reference', { symbol: 'Foo::print_struct', file_name: 'foo.rs' }),
-  ).toBe(raw);
-
-  expect(parseDirectives('{!@adr(number: 12)!}')).toEqual([
-    { directive: { name: 'adr', args: { number: 12 } }, raw: '{!@adr(number: 12)!}' },
-  ]);
+test.each(fixtures.parse)('parses $input', ({ input, segments }) => {
+  expect(parseDirectives(input)).toEqual(segments);
 });
 
-test('quotes and backslashes escape; an escaped or malformed directive stays text', () => {
-  const raw = formatDirective('doc', { path: 'a "b" \\c' });
+/** JSON's union of shapes gives absent keys as undefined; a directive's arguments have none. */
+const argsOf = (args: Record<string, DirectiveValue | undefined>) =>
+  Object.fromEntries(
+    Object.entries(args).filter(
+      (entry): entry is [string, DirectiveValue] => entry[1] !== undefined,
+    ),
+  );
 
-  expect(raw).toBe('{!@doc(path: "a \\"b\\" \\\\c")!}');
-  expect(parseDirectives(raw)).toEqual([
-    { directive: { name: 'doc', args: { path: 'a "b" \\c' } }, raw },
-  ]);
+test.each(fixtures.format)('formats $name', ({ name, args: raw, output }) => {
+  const args = argsOf(raw);
 
-  expect(parseDirectives('\\{!@adr(number: 1)!}')).toEqual([{ text: '{!@adr(number: 1)!}' }]);
-  expect(parseDirectives('{!@adr(number 1)!} {!@Bad(x: 1)!}')).toEqual([
-    { text: '{!@adr(number 1)!} {!@Bad(x: 1)!}' },
-  ]);
+  expect(formatDirective(name, args)).toBe(output);
+  expect(parseDirectives(output)).toEqual([{ directive: { name, args }, raw: output }]);
 });
