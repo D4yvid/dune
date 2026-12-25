@@ -218,4 +218,5 @@ fn an_overloaded_result_carries_its_message_and_no_status() {
     assert_eq!(error["message"], "API Error: 529 overloaded_error");
     assert_eq!(error["status"], json!(null));
     assert_eq!(error["noStopReason"], false);
+    assert!(dune_core::quota::turn_sleep(&reply["result"], None, 1_796_240_100).is_none());
 }

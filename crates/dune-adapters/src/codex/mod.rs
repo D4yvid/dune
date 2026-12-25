@@ -199,7 +199,20 @@ impl Codex {
 
             me.rpc.close();
 
-            let done = locked(&me.turn).take_failed();
+            // A held usage limit gets no completion now: show it, the prompt fails with the exit.
+            let (done, held) = {
+                let mut turn = locked(&me.turn);
+
+                (turn.take_failed(), turn.take_quota())
+            };
+
+            if let Some(message) = held {
+                me.acp.update(
+                    &me.session,
+                    json!({"sessionUpdate": "agent_message_chunk", "content": {"type": "text",
+                        "text": format!("\n\n**Codex:** {message}\n")}}),
+                );
+            }
 
             if let Some(done) = done {
                 done(Err(EXITED.to_owned()));

@@ -3,6 +3,7 @@
 
 mod approval;
 mod bench;
+mod quota;
 mod steer;
 #[path = "../support/mod.rs"]
 mod support;
@@ -244,54 +245,4 @@ fn a_codex_that_fails_its_setup_is_reaped() {
         );
         std::thread::sleep(std::time::Duration::from_millis(20));
     }
-}
-
-#[test]
-fn a_codex_quota_rejection_at_turn_start_is_replayable() {
-    let mut bench = Bench::open(&[("turn-start-1", "quota-start")], &json!({}));
-    let (_, reply) = bench.turn("hi");
-    let quota = &reply["result"]["_meta"]["dune"]["quotaError"];
-
-    assert_eq!(reply["result"]["stopReason"], "end_turn");
-    assert_eq!(quota["message"], "Codex usage limit: Plan exhausted");
-    assert!(quota["reportedAt"].as_i64().is_some_and(|stamp| stamp > 0));
-    assert!(reply["error"].is_null());
-}
-
-#[test]
-fn a_codex_quota_notification_is_reported_on_the_failed_turn() {
-    let mut bench = Bench::open(&[("turn-start-1", "quota-turn")], &json!({}));
-    let (updates, reply) = bench.turn("hi");
-
-    assert_eq!(
-        reply["result"]["_meta"]["dune"]["quotaError"],
-        json!({"message": "You've hit your usage limit. Try again at 7:08 PM.", "reportedAt": 1_796_240_000})
-    );
-    assert!(reply["result"]["_meta"]["dune"]["turnError"].is_null());
-    assert_eq!(reply["result"]["stopReason"], "end_turn");
-    assert!(texts(&updates, "agent_message_chunk").is_empty());
-}
-
-#[test]
-fn a_failed_codex_turn_without_quota_carries_the_turn_error() {
-    let mut bench = Bench::open(&[("turn-start-1", "failed")], &json!({}));
-    let (_, reply) = bench.turn("hi");
-    let meta = &reply["result"]["_meta"]["dune"];
-
-    assert_eq!(
-        meta["turnError"],
-        json!({"source": "codex", "message": "stream disconnected before completion", "code": null})
-    );
-    assert!(meta["quotaError"].is_null());
-}
-
-#[test]
-fn a_rate_limited_codex_error_is_not_a_quota_error() {
-    let mut bench = Bench::open(&[("turn-start-1", "quota-rate")], &json!({}));
-    let (_, reply) = bench.turn("hi");
-    let meta = &reply["result"]["_meta"]["dune"];
-
-    assert!(meta["quotaError"].is_null());
-    assert_eq!(meta["turnError"]["code"], "rateLimitExceeded");
-    assert_eq!(meta["turnError"]["source"], "codex");
 }

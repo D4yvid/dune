@@ -25,6 +25,8 @@ pub(super) const EXITED: &str = "codex exited";
 #[derive(Default)]
 struct Pending {
     replies: HashMap<u64, Done>,
+    /// The method each waiting request asked.
+    methods: HashMap<u64, String>,
     /// The app-server's stdout closed: nothing will be answered any more.
     closed: bool,
 }
@@ -68,6 +70,7 @@ impl Rpc {
                 Some(reply)
             } else {
                 pending.replies.insert(id, reply);
+                pending.methods.insert(id, method.to_owned());
 
                 None
             }
@@ -86,7 +89,12 @@ impl Rpc {
             tracing::warn!(%error, method, "write to codex failed");
 
             // Bound first: the guard must drop before the reply runs.
-            let reply = locked(&self.pending).replies.remove(&id);
+            let reply = {
+                let mut pending = locked(&self.pending);
+
+                pending.methods.remove(&id);
+                pending.replies.remove(&id)
+            };
 
             if let Some(reply) = reply {
                 reply(Err(error.to_string()));
@@ -132,11 +140,19 @@ impl Rpc {
         );
     }
 
+    /// The method of the waiting request `id`, `None` once it is answered.
+    pub(super) fn method_of(&self, id: &Value) -> Option<String> {
+        locked(&self.pending).methods.get(&id.as_u64()?).cloned()
+    }
+
     /// Hands the app-server's answer to one of our requests to whoever asked.
     pub(super) fn resolve(&self, message: &Value) {
-        let reply = message["id"]
-            .as_u64()
-            .and_then(|id| locked(&self.pending).replies.remove(&id));
+        let reply = message["id"].as_u64().and_then(|id| {
+            let mut pending = locked(&self.pending);
+
+            pending.methods.remove(&id);
+            pending.replies.remove(&id)
+        });
 
         let Some(reply) = reply else {
             return;
@@ -157,6 +173,7 @@ impl Rpc {
             let mut pending = locked(&self.pending);
 
             pending.closed = true;
+            pending.methods.clear();
             pending.replies.drain().map(|(_, reply)| reply).collect()
         };
 
@@ -258,6 +275,23 @@ mod tests {
             *seen.lock().unwrap(),
             [Err("nope".to_owned()), Ok(json!({"ok": true}))]
         );
+        child.kill().unwrap();
+        child.wait().unwrap();
+    }
+
+    #[test]
+    fn a_waiting_request_is_known_by_its_method_until_answered() {
+        let (rpc, mut child) = rpc();
+        let (_, reply) = recorder();
+
+        rpc.request("model/list", json!({}), reply());
+
+        assert_eq!(rpc.method_of(&json!(1)).as_deref(), Some("model/list"));
+        assert_eq!(rpc.method_of(&json!(2)), None);
+
+        rpc.resolve(&json!({"id": 1, "result": {}}));
+
+        assert_eq!(rpc.method_of(&json!(1)), None);
         child.kill().unwrap();
         child.wait().unwrap();
     }

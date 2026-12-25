@@ -25,8 +25,6 @@ pub(super) struct Translate {
     usage: (u64, u64),
     /// The errors this turn already showed: its failure does not repeat one.
     shown_errors: HashSet<String>,
-    /// A usage-limit error Codex announced: held until the turn completes, then reported on it.
-    quota_error: Option<String>,
 }
 
 /// `_meta.dune` for a finished turn: the quota error, else the failure of a failed turn.
@@ -53,7 +51,6 @@ impl Translate {
             streamed: HashSet::new(),
             usage: (0, 0),
             shown_errors: HashSet::new(),
-            quota_error: None,
         }
     }
 
@@ -69,8 +66,8 @@ impl Translate {
         let params = &message["params"];
 
         match (message["method"].as_str(), message.get("id")) {
-            (None, Some(_)) => {
-                self.reject_quota(me, message);
+            (None, Some(id)) => {
+                self.reject_quota(me, id, message);
                 me.rpc.resolve(message);
             }
             (Some(method), Some(id)) => self.server_request(me, method, id, params),
@@ -82,6 +79,9 @@ impl Translate {
     fn notification(&mut self, me: &Codex, method: &str, params: &Value) {
         match method {
             "turn/started" => {
+                // A usage limit announced between turns belongs to no turn: show it.
+                self.drop_quota(me);
+
                 if let Some(id) = params["turn"]["id"].as_str() {
                     me.turn_started(id);
                 }
@@ -106,14 +106,18 @@ impl Translate {
             })),
             "thread/name/updated" => self.renamed(params),
             "turn/completed" => self.completed(me, &params["turn"]),
-            "error" => self.error(params),
+            "error" => self.error(me, params),
             other => tracing::trace!(method = other, "codex notification ignored"),
         }
     }
 
     /// `turn/start` refused with a usage limit: no turn began, so the prompt is answered with
     /// the quota error (the daemon replays it after the reset), not with an RPC error.
-    fn reject_quota(&self, me: &Codex, message: &Value) {
+    fn reject_quota(&self, me: &Codex, id: &Value, message: &Value) {
+        if me.rpc.method_of(id).as_deref() != Some("turn/start") {
+            return;
+        }
+
         let Some(quota) = message.get("error").and_then(codex_quota_error) else {
             return;
         };
@@ -149,12 +153,30 @@ impl Translate {
         }
     }
 
+    /// Shows a held usage-limit error that no quota answer will carry.
+    fn show_quota(&self, held: Option<String>) {
+        if let Some(message) = held {
+            self.chunk(
+                "agent_message_chunk",
+                &json!(format!("\n\n**Codex:** {message}\n")),
+            );
+        }
+    }
+
+    fn drop_quota(&self, me: &Codex) {
+        let held = locked(&me.turn).take_quota();
+
+        self.show_quota(held);
+    }
+
     /// The usage-limit error of a failed turn, from the turn or the notification that came
     /// first; any other failure is shown once, unless a notification already showed it.
-    fn failure(&mut self, turn: &Value, failed: bool) -> Option<String> {
-        let held = self.quota_error.take();
+    fn failure(&mut self, me: &Codex, turn: &Value, failed: bool) -> Option<String> {
+        let held = locked(&me.turn).take_quota();
 
         if !failed {
+            self.show_quota(held);
+
             return None;
         }
 
@@ -178,7 +200,7 @@ impl Translate {
         let cancelled = finished.as_ref().is_some_and(|(_, cancelled)| *cancelled);
 
         let failed = status == "failed" && !cancelled;
-        let quota = self.failure(turn, failed);
+        let quota = self.failure(me, turn, failed);
 
         self.streamed.clear();
         self.shown_errors.clear();
@@ -209,19 +231,25 @@ impl Translate {
         done(Ok(result));
     }
 
-    /// An `error` notification: shown once, unless Codex retries on its own.
-    fn error(&mut self, params: &Value) {
+    /// An `error` notification: shown once, unless Codex retries on its own; a usage limit is
+    /// held until the turn completes.
+    fn error(&mut self, me: &Codex, params: &Value) {
         let error = params.get("error").unwrap_or(params);
-        let message = error["message"].as_str().unwrap_or("error");
-
-        tracing::warn!(%message, retried = params["willRetry"] == true, "codex error notification");
+        let message = error["message"]
+            .as_str()
+            .or_else(|| params["message"].as_str())
+            .unwrap_or("error");
 
         if params["willRetry"] == true {
+            tracing::debug!(%message, "codex error, retried by codex");
+
             return;
         }
 
+        tracing::warn!(%message, "codex error notification");
+
         if let Some(quota) = codex_quota_error(error) {
-            self.quota_error = Some(quota);
+            locked(&me.turn).hold_quota(quota);
 
             return;
         }

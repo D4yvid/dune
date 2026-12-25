@@ -1,0 +1,4 @@
+{"id":@ID@,"result":{"turn":{"id":"019b4f5e-4b10-7c22-a1d3-6e8f0b2c9d14","items":[],"status":"inProgress","error":null}}}
+{"method":"error","params":{"threadId":"019b4f5e-3a2c-7d81-b6e0-2f9a8c1d4e57","turnId":"019b4f5e-4b10-7c22-a1d3-6e8f0b2c9d14","willRetry":false,"error":{"message":"You've hit your usage limit. Try again at 7:08 PM.","codexErrorInfo":"usageLimitExceeded","additionalDetails":null}}}
+{"method":"turn/started","params":{"threadId":"019b4f5e-3a2c-7d81-b6e0-2f9a8c1d4e57","turn":{"id":"019b4f5e-4b10-7c22-a1d3-6e8f0b2c9d14","items":[],"status":"inProgress","error":null}}}
+{"method":"turn/completed","params":{"threadId":"019b4f5e-3a2c-7d81-b6e0-2f9a8c1d4e57","turn":{"id":"019b4f5e-4b10-7c22-a1d3-6e8f0b2c9d14","items":[],"status":"failed","error":{"message":"stream disconnected before completion","codexErrorInfo":null,"additionalDetails":null},"completedAt":1796240000}}}

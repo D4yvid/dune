@@ -16,6 +16,9 @@ pub(super) struct Turn {
     cancelled: bool,
     /// A `turn/interrupt` went out for this turn.
     interrupted: bool,
+    /// A usage-limit error Codex announced: held until the turn completes. Shared with the
+    /// exit path, which shows it when no completion comes.
+    quota: Option<String>,
 }
 
 impl Turn {
@@ -27,10 +30,21 @@ impl Turn {
 
         *self = Self {
             done: Some(done),
+            quota: self.quota.take(),
             ..Self::default()
         };
 
         Ok(())
+    }
+
+    /// Holds a usage-limit error until the turn completes.
+    pub(super) fn hold_quota(&mut self, message: String) {
+        self.quota = Some(message);
+    }
+
+    /// The held usage-limit error, if any.
+    pub(super) fn take_quota(&mut self) -> Option<String> {
+        self.quota.take()
     }
 
     /// Codex named the prompt's turn; the id to interrupt when a cancel came before it.
