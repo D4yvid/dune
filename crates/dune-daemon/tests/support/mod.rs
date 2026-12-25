@@ -104,6 +104,7 @@ pub async fn start_with(setup: Setup) -> TestServer {
     if let Some(tick) = setup.fixtures_tick {
         config.fixtures_tick = tick;
     }
+
     let (stop, stopped) = oneshot::channel::<()>();
     let bound = server::start(config, async {
         let _ = stopped.await;
