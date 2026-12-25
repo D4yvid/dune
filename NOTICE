@@ -20,3 +20,6 @@ crates/moe-acp/src/platform/unix.rs).
 
 Ported from moe: the Codex adapter in crates/dune-adapters/src/codex/*.rs
 (crates/moe-adapters/src/codex.rs and crates/moe-core/src/text.rs).
+
+Ported from moe: the quota rules in crates/dune-core/src/quota/{mod,reset}.rs
+(crates/moe-core/src/sleep.rs).
