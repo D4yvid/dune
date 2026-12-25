@@ -106,3 +106,15 @@ describe('pwa/service-worker policy for the dune daemon', () => {
     expect(shouldBypassCache(new URL(`${origin}/__design_kit`), origin, 'GET')).toBe(false);
   });
 });
+
+describe('pwa/service-worker in the dev server', () => {
+  const origin = 'https://dune.local';
+
+  test('bypasses every request, so edited source files are never served stale', () => {
+    expect(
+      shouldBypassCache(new URL(`${origin}/src/lib/components/Icon.svelte`), origin, 'GET', false),
+    ).toBe(true);
+
+    expect(shouldBypassCache(new URL(`${origin}/settings`), origin, 'GET', false)).toBe(true);
+  });
+});

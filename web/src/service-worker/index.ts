@@ -32,7 +32,11 @@ async function precacheShell(): Promise<void> {
 
 async function cleanupOldCaches(): Promise<void> {
   const keys = await caches.keys();
-  const stale = keys.filter((key) => key !== STATIC_CACHE && key !== RUNTIME_CACHE);
+  // The dev server keeps no cache: drop what an older worker stored.
+  const stale = IS_PROD_BUILD
+    ? keys.filter((key) => key !== STATIC_CACHE && key !== RUNTIME_CACHE)
+    : keys;
+
   await Promise.all(stale.map((key) => caches.delete(key)));
 }
 
@@ -95,7 +99,7 @@ if (isServiceWorkerScope(scope)) {
     const { request } = event;
     const url = new URL(request.url);
 
-    if (shouldBypassCache(url, sw.location.origin, request.method)) return;
+    if (shouldBypassCache(url, sw.location.origin, request.method, IS_PROD_BUILD)) return;
 
     if (request.mode === 'navigate') {
       event.respondWith(handleNavigation(request));
