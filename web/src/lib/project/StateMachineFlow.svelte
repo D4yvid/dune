@@ -9,8 +9,8 @@ import {
   type Node,
   SvelteFlow,
 } from '@xyflow/svelte';
-import { describeTransition, movesOf, type StateMachine } from '../adapters/state-machines.ts';
-import { layoutMachine } from './machine-layout.ts';
+import type { StateMachine } from '../adapters/state-machines.ts';
+import { unrollMachine } from './machine-layout.ts';
 import { stateRole } from './machine-tone.ts';
 import StateNode from './StateNode.svelte';
 
@@ -20,29 +20,32 @@ let { machine, selected = $bindable('') }: { machine: StateMachine; selected?: s
 const nodeTypes = { state: StateNode };
 
 // Writable deriveds: Svelte Flow moves nodes when dragged, and a new machine or selection lays them out again.
+const tree = $derived(unrollMachine(machine));
 let nodes = $derived<Node[]>(
-  layoutMachine(machine).map((p) => ({
-    id: p.name,
+  tree.nodes.map((p) => ({
+    id: p.key,
     type: 'state',
     position: { x: p.x, y: p.y },
     data: {
-      name: p.name,
-      role: stateRole(machine, p.name),
-      lit: p.name === selected,
-      runs: machine.states.find((s) => s.name === p.name)?.runs ?? null,
+      name: p.state,
+      role: stateRole(machine, p.state),
+      lit: p.state === selected,
+      copy: p.copy,
+      runs: machine.states.find((s) => s.name === p.state)?.runs ?? null,
     },
   })),
 );
+const stateOf = (key: string) => tree.nodes.find((p) => p.key === key)?.state ?? '';
 let edges = $derived<Edge[]>(
-  movesOf(machine).map((t, i) => {
-    const touched = t.from === selected || t.to === selected;
+  tree.links.map((l) => {
+    const touched = stateOf(l.source) === selected || stateOf(l.target) === selected;
 
     return {
-      id: `${i}:${t.from}->${t.to}`,
-      source: t.from,
-      target: t.to,
+      id: l.key,
+      source: l.source,
+      target: l.target,
       type: 'smoothstep',
-      label: describeTransition(t.transition) || undefined,
+      label: l.label || undefined,
       class: selected ? (touched ? 'lit' : 'dim') : '',
       markerEnd: { type: MarkerType.ArrowClosed, width: 14, height: 14 },
       pathOptions: { borderRadius: 0 },
@@ -60,7 +63,10 @@ let edges = $derived<Edge[]>(
     fitView
     nodesConnectable={false}
     proOptions={{ hideAttribution: true }}
-    onnodeclick={({ node }) => (selected = selected === node.id ? '' : node.id)}
+    onnodeclick={({ node }) => {
+      const state = stateOf(node.id);
+      selected = selected === state ? '' : state;
+    }}
     onpaneclick={() => (selected = '')}
   >
     <Background variant={BackgroundVariant.Dots} gap={16} size={1} />

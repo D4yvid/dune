@@ -6,15 +6,17 @@ import { ROLE_LABEL, type StateRole } from './machine-tone.ts';
 let {
   data,
   selected,
-}: NodeProps & { data: { name: string; role: StateRole; lit: boolean; runs: string | null } } =
-  $props();
+}: NodeProps & {
+  data: { name: string; role: StateRole; lit: boolean; copy: boolean; runs: string | null };
+} = $props();
 </script>
 
-<div class="state role-tone" data-role={data.role} data-lit={data.lit || selected}>
+<div class="state role-tone" data-role={data.role} data-lit={data.lit || selected} data-copy={data.copy}>
   <Handle type="target" position={Position.Left} />
   <span class="name">{data.name}</span>
-  <span class="role">{ROLE_LABEL[data.role]}</span>
-  {#if data.runs}<span class="runs">runs {data.runs}</span>{/if}
+  {#if data.copy}<span class="role">↩ {data.role === 'state' ? 'again' : ROLE_LABEL[data.role]}</span>
+  {:else if data.role !== 'state'}<span class="role">{ROLE_LABEL[data.role]}</span>{/if}
+  {#if data.runs && !data.copy}<span class="runs">runs {data.runs}</span>{/if}
   <Handle type="source" position={Position.Right} />
 </div>
 
@@ -40,6 +42,13 @@ let {
   .state[data-role='failed'] {
     outline: 2px solid var(--tone);
     outline-offset: -6px;
+  }
+
+  /* A state drawn again where a move comes back to it: dashed, quieter. */
+  .state[data-copy='true'] {
+    border-style: dashed;
+    outline: none;
+    color: var(--fg);
   }
 
   .state[data-lit='true'] {
