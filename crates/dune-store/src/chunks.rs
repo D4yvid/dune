@@ -55,6 +55,25 @@ pub fn save_transcript(
     Ok(SliceHashes { hashes })
 }
 
+/// Writes only `slices` (each `(slice index, its items)`, uncompressed JSON of at most
+/// `CHUNK_ITEMS` items), deletes the slices from `slice_count` on, and records `last_applied_seq`,
+/// all in the caller's transaction. The caller tracks which slices changed, so unchanged ones are
+/// neither serialized nor hashed.
+pub fn save_slices(
+    tx: &Transaction,
+    session_id: &str,
+    slices: &[(usize, Vec<Value>)],
+    slice_count: usize,
+    last_applied_seq: u64,
+) -> Result<(), StoreError> {
+    for (index, items) in slices {
+        write_slice(tx, session_id, *index, &serde_json::to_vec(items)?)?;
+    }
+
+    delete_past(tx, session_id, slice_count)?;
+    set_seq(tx, session_id, last_applied_seq)
+}
+
 fn index_to_db(index: usize) -> Result<i64, StoreError> {
     i64::try_from(index).map_err(|_| StoreError::Overflow)
 }
