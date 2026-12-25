@@ -1,6 +1,7 @@
 <script lang="ts">
 import Avatar from './Avatar.svelte';
 import Icon from './Icon.svelte';
+import type { MentionMatch } from './mention-search.ts';
 import { KIND_TITLE, type Mentionable } from './mentionables.ts';
 
 /** The @ picker's list, grouped by kind; the field keeps focus and points at the chosen row. */
@@ -11,15 +12,30 @@ let {
   onpick,
 }: {
   listId: string;
-  options: Mentionable[];
+  options: MentionMatch[];
   chosen: number;
   onpick: (mention: Mentionable) => void;
 } = $props();
+
+/** The label cut into runs of matched and unmatched characters. */
+const pieces = (label: string, hits: number[]) => {
+  const hit = new Set(hits);
+  const runs: { text: string; hit: boolean }[] = [];
+
+  [...label].forEach((char, i) => {
+    const last = runs.at(-1);
+
+    if (last && last.hit === hit.has(i)) last.text += char;
+    else runs.push({ text: char, hit: hit.has(i) });
+  });
+
+  return runs;
+};
 </script>
 
 <ul class="options" id={listId} role="listbox" aria-label="Mention">
-  {#each options as mention, i (`${mention.kind}:${mention.id}`)}
-    {#if mention.kind !== options[i - 1]?.kind}<li class="group" role="presentation">{KIND_TITLE[mention.kind]}</li>{/if}
+  {#each options as { mention, hits }, i (`${mention.kind}:${mention.id}`)}
+    {#if mention.kind !== options[i - 1]?.mention.kind}<li class="group" role="presentation">{KIND_TITLE[mention.kind]}</li>{/if}
     <!-- The field keeps focus (aria-activedescendant); a click still picks. -->
     <li
       id="{listId}-{i}"
@@ -36,7 +52,9 @@ let {
             name={mention.icon}
           />{/if}
       </span>
-      <span class="label">{mention.label}</span>
+      <span class="label"
+        >{#each pieces(mention.label, hits) as piece, k (k)}{#if piece.hit}<mark>{piece.text}</mark>{:else}{piece.text}{/if}{/each}</span
+      >
       {#if mention.detail}<span class="detail">{mention.detail}</span>{/if}
     </li>
   {/each}
@@ -88,6 +106,13 @@ let {
 
   .label {
     flex: none;
+  }
+
+  mark {
+    background: none;
+    color: var(--yellow);
+    text-decoration: underline;
+    text-underline-offset: 2px;
   }
 
   .detail {

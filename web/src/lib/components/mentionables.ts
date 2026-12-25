@@ -40,46 +40,8 @@ export const KIND_TITLE: Record<MentionKind, string> = {
   channel: 'Channels',
 };
 
-const KIND_ORDER = Object.keys(KIND_TITLE);
-
 /** The text a mention is written as: `@Tony` for an agent, `@kind:id` for anything else. */
 export const tokenOf = (m: Mentionable) => (m.kind === 'agent' ? `@${m.id}` : `@${m.kind}:${m.id}`);
-
-/** Every character of the query appears in the text, in order: `whastate` finds `(wha)tsappmessage.(state)`. */
-const inOrder = (query: string, text: string) => {
-  let at = 0;
-
-  for (const char of query) {
-    at = text.indexOf(char, at) + 1;
-
-    if (at === 0) return false;
-  }
-
-  return true;
-};
-
-/** Mentionables matching what follows the `@`: starts with it, then contains it, then has its letters in order; grouped by kind. */
-export function searchMentionables(all: Mentionable[], query: string, limit = 12): Mentionable[] {
-  const q = query.toLowerCase();
-  const score = (m: Mentionable) => {
-    const label = m.label.toLowerCase();
-    const token = tokenOf(m).slice(1).toLowerCase();
-
-    if (label.startsWith(q) || token.startsWith(q)) return 0;
-
-    if (label.includes(q) || token.includes(q)) return 1;
-
-    return inOrder(q, label) || inOrder(q, token) ? 2 : -1;
-  };
-
-  return all
-    .map((m) => ({ m, s: score(m) }))
-    .filter(({ s }) => s >= 0)
-    .toSorted((a, b) => a.s - b.s || KIND_ORDER.indexOf(a.m.kind) - KIND_ORDER.indexOf(b.m.kind))
-    .slice(0, limit)
-    .map(({ m }) => m)
-    .toSorted((a, b) => KIND_ORDER.indexOf(a.kind) - KIND_ORDER.indexOf(b.kind));
-}
 
 export type MentionSegment = { text: string } | { mention: Mentionable };
 

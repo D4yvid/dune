@@ -4,7 +4,8 @@ import AttachMenu from './AttachMenu.svelte';
 import FileChips from './FileChips.svelte';
 import Icon from './Icon.svelte';
 import MentionOptions from './MentionOptions.svelte';
-import { type Mentionable, searchMentionables } from './mentionables.ts';
+import { searchMentionables } from './mention-search.ts';
+import type { Mentionable } from './mentionables.ts';
 import {
   caretToEnd,
   insertChip,
@@ -126,7 +127,7 @@ function pick(event: KeyboardEvent): boolean {
   if (move !== undefined) chosen = (chosen + move + options.length) % options.length;
   else if (event.key === 'Escape') dismissed = true;
   else if (event.key === 'Enter' || event.key === 'Tab') {
-    const mention = options[chosen];
+    const mention = options[chosen]?.mention;
 
     if (mention) insert(mention);
   } else return false;
