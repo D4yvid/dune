@@ -1,6 +1,7 @@
 import { render, screen } from '@testing-library/svelte';
 import { createRawSnippet } from 'svelte';
-import { expect, test } from 'vitest';
+import userEvent from '@testing-library/user-event';
+import { expect, test, vi } from 'vitest';
 import AppShell from './AppShell.svelte';
 import Rail from './Rail.svelte';
 
@@ -69,4 +70,52 @@ test('the rail links Home, each project, New project and Settings, and marks the
   expect(screen.getByRole('link', { name: 'New project' })).toHaveAttribute('href', '/new');
   expect(screen.getByRole('link', { name: 'Settings' })).toHaveAttribute('href', '/settings');
   expect(screen.getByRole('link', { name: 'Home' })).not.toHaveAttribute('aria-current');
+});
+
+const draftCenter = createRawSnippet(() => ({
+  render: () => '<section aria-label="center"><textarea aria-label="draft"></textarea></section>',
+}));
+
+test('crossing the breakpoint keeps the same page mounted, draft included', async () => {
+  const view = render(AppShell, {
+    narrow: true,
+    pushed: true,
+    onback: () => {},
+    rail: box('rail'),
+    sidebar: box('sidebar'),
+    children: draftCenter,
+  });
+
+  const field = screen.getByRole('textbox', { name: 'draft' });
+  (field as HTMLTextAreaElement).value = 'half typed';
+
+  await view.rerender({ narrow: false, pushed: true });
+  expect(screen.getByRole('textbox', { name: 'draft' })).toBe(field);
+  expect(view.container.querySelector('[aria-hidden="true"]')).toBeNull();
+
+  await view.rerender({ narrow: true, pushed: true });
+  expect(screen.getByRole('textbox', { name: 'draft' })).toBe(field);
+  expect(field).toHaveValue('half typed');
+});
+
+test('Escape while typing in a pushed level does not go back', async () => {
+  const onback = vi.fn();
+  render(AppShell, {
+    narrow: true,
+    pushed: true,
+    onback,
+    rail: box('rail'),
+    sidebar: box('sidebar'),
+    children: draftCenter,
+  });
+
+  const field = screen.getByRole('textbox', { name: 'draft' });
+  field.focus();
+
+  await userEvent.keyboard('{Escape}');
+  expect(onback).not.toHaveBeenCalled();
+
+  field.blur();
+  await userEvent.keyboard('{Escape}');
+  expect(onback).toHaveBeenCalledOnce();
 });

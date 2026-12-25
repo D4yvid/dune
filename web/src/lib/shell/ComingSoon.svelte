@@ -9,6 +9,7 @@ let { title, line = 'Coming soon.' }: { title: string; line?: string } = $props(
 
 <style>
   .soon {
+    min-height: 0;
     display: grid;
     flex: 1;
     place-content: center;

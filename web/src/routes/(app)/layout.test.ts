@@ -3,7 +3,7 @@ import { createRawSnippet } from 'svelte';
 import { beforeEach, expect, test, vi } from 'vitest';
 
 const goto = vi.fn();
-vi.mock('$app/navigation', () => ({ goto }));
+vi.mock('$app/navigation', () => ({ goto, afterNavigate: () => {} }));
 vi.mock('$app/state', () => ({
   page: { route: { id: '/(app)' }, params: {}, data: {}, url: new URL('http://localhost/') },
 }));

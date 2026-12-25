@@ -110,12 +110,13 @@ function onkeydown(event: KeyboardEvent) {
     font-size: var(--text-small);
   }
 
+  /* Inputs stay at 16px or more, so phones do not zoom on focus. */
   .agent select {
     border: 0;
     background: transparent;
     color: var(--fg);
     font: inherit;
-    font-size: var(--text-small);
+    font-size: var(--text);
   }
 
   .send {

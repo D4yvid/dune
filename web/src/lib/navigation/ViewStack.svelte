@@ -22,12 +22,18 @@ let {
   renderPanel,
   onPop,
   backGesture = 'auto',
+  split = false,
 }: {
   base: Snippet;
   panels: ViewPanel[];
   renderPanel?: Snippet<[ViewPanel]>;
   onPop: () => void;
   backGesture?: 'auto' | 'always' | 'never';
+  /**
+   * Wide screens: the base and the panels sit side by side, nothing is
+   * covered and nothing animates. Switching it keeps every level mounted.
+   */
+  split?: boolean;
 } = $props();
 
 const openers: Array<HTMLElement | null> = [];
@@ -48,11 +54,16 @@ $effect.pre(() => {
 });
 
 const gestureEnabled = $derived(
-  backGesture === 'always' || (backGesture === 'auto' && !hasNativeBack()),
+  !split && (backGesture === 'always' || (backGesture === 'auto' && !hasNativeBack())),
 );
 
+/** Escape in a text field belongs to the field, not to the stack. */
+const editable = (target: EventTarget | null) =>
+  target instanceof HTMLElement &&
+  (target.isContentEditable || ['INPUT', 'TEXTAREA', 'SELECT'].includes(target.tagName));
+
 function enterPanel(node: Element) {
-  if (backSlide.slidByBrowser()) return { duration: 0 };
+  if (split || backSlide.slidByBrowser()) return { duration: 0 };
 
   if (reducedMotion()) {
     return { duration: 120, css: (t: number) => `opacity: ${t}` };
@@ -62,7 +73,7 @@ function enterPanel(node: Element) {
 }
 
 function exitPanel(node: Element) {
-  const skip = swipedOut || backSlide.slidByBrowser();
+  const skip = split || swipedOut || backSlide.slidByBrowser();
   swipedOut = false;
 
   if (skip) return { duration: 0 };
@@ -139,7 +150,7 @@ $effect(() => {
   if (typeof window === 'undefined') return;
 
   const onKeyDown = (event: KeyboardEvent) => {
-    if (event.key !== 'Escape' || panels.length === 0) return;
+    if (event.key !== 'Escape' || split || panels.length === 0 || editable(event.target)) return;
 
     event.preventDefault();
     backSlide.ownBack();
@@ -155,9 +166,9 @@ $effect(() => {
 <div
   bind:this={stackEl}
   {@attach topDragAttachment()}
- class="view-stack"
+ class={["view-stack", { split }]}
 >
-  <ViewLevel covered={panels.length > 0}>
+  <ViewLevel covered={!split && panels.length > 0}>
     {@render base()}
   </ViewLevel>
 
@@ -168,7 +179,7 @@ $effect(() => {
       out:exitPanel
       class="view-panel"
     >
-      <ViewLevel covered={index + 1 < panels.length}>
+      <ViewLevel covered={!split && index + 1 < panels.length}>
         {#if panel.content}
           {@render panel.content()}
         {:else if renderPanel}
@@ -192,5 +203,24 @@ $effect(() => {
     position: absolute;
     inset: 0;
     border-left: 1px solid var(--bg3);
+  }
+
+  /* Side by side: the base takes --split-base-w, the top panel the rest. */
+  .view-stack.split {
+    display: grid;
+    grid-template-columns: var(--split-base-w, auto) minmax(0, 1fr);
+  }
+
+  .view-stack.split > :global([data-view-level]) {
+    position: relative;
+    inset: auto;
+  }
+
+  .view-stack.split > .view-panel {
+    position: relative;
+    inset: auto;
+    grid-row: 1;
+    grid-column: 2;
+    border-left: 0;
   }
 </style>

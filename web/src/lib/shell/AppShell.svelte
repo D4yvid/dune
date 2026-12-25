@@ -19,7 +19,9 @@ let {
   children: Snippet;
 } = $props();
 
-const panels = $derived(pushed ? [{ id: 'center', axis: 'x' as const }] : []);
+// One tree for both widths: wide screens show the center beside the sidebar
+// (split), phones stack it on top. Crossing the breakpoint keeps it mounted.
+const panels = $derived(pushed || !narrow ? [{ id: 'center', axis: 'x' as const }] : []);
 </script>
 
 {#snippet base()}
@@ -29,40 +31,20 @@ const panels = $derived(pushed ? [{ id: 'center', axis: 'x' as const }] : []);
   </div>
 {/snippet}
 
-{#snippet center()}
-  <main class="center">{@render children()}</main>
-{/snippet}
-
-{#if narrow}
-  <div class="phone">
-    <ViewStack {base} {panels} onPop={onback}>
-      {#snippet renderPanel()}
-        {@render center()}
-      {/snippet}
-    </ViewStack>
-  </div>
-{:else}
-  <div class="desk">
-    {@render base()}
-    {@render center()}
-  </div>
-{/if}
+<div class="shell">
+  <ViewStack {base} {panels} split={!narrow} onPop={onback}>
+    {#snippet renderPanel()}
+      <main class="center">{@render children()}</main>
+    {/snippet}
+  </ViewStack>
+</div>
 
 <style>
-  .desk,
-  .phone {
+  .shell {
+    --split-base-w: calc(var(--rail-w) + var(--side-w));
+
     height: 100dvh;
     overflow: hidden;
-  }
-
-  /* Wide: rail, sidebar and center side by side (the base box dissolves into the grid). */
-  .desk {
-    display: grid;
-    grid-template-columns: var(--rail-w) var(--side-w) minmax(0, 1fr);
-  }
-
-  .desk > .base {
-    display: contents;
   }
 
   .base {

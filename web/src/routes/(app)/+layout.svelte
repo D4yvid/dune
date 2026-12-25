@@ -1,9 +1,10 @@
 <script lang="ts">
 import { onMount, type Snippet } from 'svelte';
-import { goto } from '$app/navigation';
+import { afterNavigate, goto } from '$app/navigation';
 import { page } from '$app/state';
 import { auth, conversations, projects, setup } from '#lib/adapters/index.ts';
 import { railActive } from '#lib/shell/active.ts';
+import { backTarget } from '#lib/shell/back.ts';
 import AppShell from '#lib/shell/AppShell.svelte';
 import ConversationList from '#lib/shell/ConversationList.svelte';
 import SettingsNav from '#lib/shell/SettingsNav.svelte';
@@ -33,6 +34,19 @@ onMount(() => {
 });
 
 let revision = $state(0);
+/** Whether an in-app page is behind this one (false when the app opened here). */
+let hasHistory = false;
+
+afterNavigate(({ from }) => {
+  if (from) hasHistory = true;
+});
+
+function back() {
+  const target = backTarget(hasHistory, page.route.id);
+
+  if (target === 'history') history.back();
+  else void goto(target, { replaceState: true });
+}
 const chats = $derived.by(() => {
   void revision;
 
@@ -44,7 +58,7 @@ const active = $derived(railActive(page.route.id, page.params));
 </script>
 
 {#if ready}
-  <AppShell narrow={viewport.narrow} pushed={page.data.pushed === true} onback={() => history.back()}>
+  <AppShell narrow={viewport.narrow} pushed={page.data.pushed === true} onback={back}>
     {#snippet rail()}
       <Rail projects={projects.list()} {active} />
     {/snippet}

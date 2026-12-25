@@ -43,6 +43,7 @@ $effect.pre(() => {
 
 <style>
   .start {
+    min-height: 0;
     display: grid;
     flex: 1;
     align-content: center;

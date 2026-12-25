@@ -35,6 +35,8 @@ async function signOut() {
 
 <style>
   .page {
+    flex: 1;
+    min-height: 0;
     display: grid;
     align-content: start;
     gap: var(--space-5);

@@ -73,3 +73,26 @@ test('an unknown conversation shows not found with a way Home', async () => {
   expect(screen.getByText('Conversation not found')).toBeInTheDocument();
   expect(screen.getByRole('link', { name: 'Back to Home' })).toHaveAttribute('href', '/');
 });
+
+test('starting from New chat replaces it, so back goes to the sidebar', async () => {
+  goto.mockResolvedValue(undefined);
+  const { default: Page } = await import('./new-chat/+page.svelte');
+  render(Page);
+
+  await userEvent.type(screen.getByRole('textbox', { name: 'Message' }), 'From new chat{Enter}');
+
+  expect(goto).toHaveBeenCalledWith(expect.stringMatching(/^\/c\//), { replaceState: true });
+});
+
+test('switching conversations clears the draft', async () => {
+  const { conversations } = await import('#lib/adapters/index.ts');
+  const a = conversations.create('codex', 'Alpha');
+  const b = conversations.create('codex', 'Beta');
+  const { default: Page } = await import('./c/[id]/+page.svelte');
+  const view = render(Page, { data: { id: a.id } });
+
+  await userEvent.type(screen.getByRole('textbox', { name: 'Message' }), 'draft for A');
+  await view.rerender({ data: { id: b.id } });
+
+  expect(screen.getByRole('textbox', { name: 'Message' })).toHaveValue('');
+});

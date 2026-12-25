@@ -6,7 +6,8 @@ import StartScreen from '#lib/home/StartScreen.svelte';
 import { starter } from '#lib/home/start.ts';
 
 const agents = pickerAgents(setup.state().installed);
-const start = starter(conversations, (path) => goto(path));
+// Replace New chat, so back from the conversation returns to the sidebar.
+const start = starter(conversations, (path) => goto(path, { replaceState: true }));
 </script>
 
 <StartScreen {agents} onstart={start} />
