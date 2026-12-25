@@ -12,8 +12,7 @@ use std::time::Duration;
 use dune_launcher::projects;
 use dune_launcher::projects::{agent_command, agent_env};
 use dune_launcher::protocol::{ErrorCode, Reply};
-use dune_launcher::sandbox::{SandboxSpec, WorkDir};
-use dune_launcher::sandboxed::run_sandboxed;
+use dune_launcher::sandboxed::{repo_spec, run_sandboxed};
 use support::{REMOTES, context, remote, script};
 
 /// Sets the process umask and restores the previous one when dropped.
@@ -245,17 +244,7 @@ async fn a_timed_out_clone_removes_the_folder_it_made() {
 async fn a_non_zero_exit_is_an_output_not_a_failure() {
     let dir = tempfile::tempdir().unwrap();
     let ctx = context(&dir);
-    let spec = SandboxSpec {
-        agent_user: ctx.agent.name.clone(),
-        agent_home: ctx.agent_home.clone(),
-        dune_bin: ctx.dune_bin.clone(),
-        work: WorkDir::Repo {
-            source: ctx.projects_root.clone(),
-            name: "demo".to_owned(),
-            worktrees: None,
-        },
-        account: None,
-    };
+    let spec = repo_spec(&ctx, ctx.projects_root.clone(), "demo", None);
 
     let argv = ["sh", "-c", "echo x >&2; exit 3"].map(OsString::from);
     let output = run_sandboxed(&ctx, &spec, &argv, Duration::from_secs(30))

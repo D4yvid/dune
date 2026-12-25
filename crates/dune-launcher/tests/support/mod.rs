@@ -30,10 +30,18 @@ pub fn context(dir: &tempfile::TempDir) -> Context {
 
     let path = std::env::var("PATH").unwrap();
 
-    // The agent's Nix PATH does not exist here: run with the test's own. Only the tests let
-    // git use `file://`, for the local stand-ins of remote repos.
-    let body =
-        format!("#!/bin/sh\nshift 5\nPATH='{path}' GIT_ALLOW_PROTOCOL=file:https exec \"$@\"\n");
+    // The agent's Nix PATH does not exist here: run with the test's own. The harness widens the
+    // clone's protocol policy on purpose: `fake-bwrap.sh` drops the sandbox's
+    // `GIT_ALLOW_PROTOCOL=https:ssh`, and this allows `file` too, for the local stand-ins of
+    // remote repos, which the git config in the environment maps [`REMOTES`] to. Neither depends
+    // on the agent's home, which the real sandbox hides under a tmpfs.
+    let remotes = dir.path().join("remotes");
+    let body = format!(
+        "#!/bin/sh\nshift 5\nPATH='{path}' GIT_ALLOW_PROTOCOL=file:https \
+         GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0='url.file://{}/.insteadOf' \
+         GIT_CONFIG_VALUE_0='{REMOTES}' exec \"$@\"\n",
+        remotes.display()
+    );
 
     let setpriv = script(&dir.path().join("setpriv"), &body);
 
@@ -54,8 +62,8 @@ pub fn context(dir: &tempfile::TempDir) -> Context {
     }
 }
 
-/// Where the remote stand-ins live: [`remote`] maps it to `<dir>/remotes/` in the agent's git
-/// config (`<dir>/.gitconfig`, the agent's home being `<dir>`).
+/// Where the remote stand-ins live: the stand-in `setpriv` maps it to `<dir>/remotes/` through
+/// git's environment config.
 pub const REMOTES: &str = "https://example.invalid/";
 
 /// Runs the host's git, failing the test if it fails.
@@ -81,11 +89,4 @@ pub fn remote(dir: &Path) {
     host_git(&["-C", source, "add", "README"]);
     host_git(&["-C", source, "commit", "--quiet", "-m", "first"]);
     host_git(&["clone", "--quiet", "--bare", source, bare.to_str().unwrap()]);
-
-    let config = format!(
-        "[url \"file://{}/remotes/\"]\n\tinsteadOf = {REMOTES}\n",
-        dir.display()
-    );
-
-    std::fs::write(dir.join(".gitconfig"), config).unwrap();
 }

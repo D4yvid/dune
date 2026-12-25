@@ -59,6 +59,8 @@ pub struct SandboxSpec {
     pub dune_bin: PathBuf,
     pub work: WorkDir,
     pub account: Option<Account>,
+    /// More variables set inside the sandbox, after `HOME` and `PATH`.
+    pub setenv: Vec<(String, OsString)>,
 }
 
 impl SandboxSpec {
@@ -136,6 +138,10 @@ pub fn sandbox_argv(spec: &SandboxSpec) -> Vec<OsString> {
     argv.path(&spec.work_dir());
     argv.setenv("HOME", spec.agent_home.as_os_str());
     argv.setenv("PATH", agent_path(&spec.agent_user).as_ref());
+
+    for (key, value) in &spec.setenv {
+        argv.setenv(key, value);
+    }
 
     if let Some(Account {
         dir,

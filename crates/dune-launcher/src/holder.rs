@@ -106,6 +106,7 @@ fn holder_spec(ctx: &Context, request: &SpawnHolder) -> Result<HolderSpec, Polic
             dune_bin: ctx.dune_bin.clone(),
             work,
             account,
+            setenv: Vec::new(),
         },
         session: request.session.clone(),
         session_dir: session_dir(&ctx.agent_home, &request.session),

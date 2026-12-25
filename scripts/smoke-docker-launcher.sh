@@ -139,6 +139,12 @@ check_launcher_refusals() {
     echo "smoke failed: a failed clone left /work/smoke-clone" >&2
     exit 1
   fi
+
+  echo "==> a real https clone works inside the agent sandbox (CA bundle, network)"
+  reply=$(launcher_request '{"v":1,"op":"clone_project","name":"smoke-hello","url":"https://github.com/octocat/Hello-World.git"}')
+  expect_reply "$reply" '"path":"/work/smoke-hello"' "a clone of octocat/Hello-World"
+  in_dune -u dune-agent dune sh -c 'test -f /work/smoke-hello/README && git -C /work/smoke-hello rev-parse --verify HEAD' \
+    || { echo "smoke failed: /work/smoke-hello holds no cloned repo" >&2; exit 1; }
 }
 
 check_launcher_restarts_serve() {

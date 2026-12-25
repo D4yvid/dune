@@ -131,6 +131,7 @@ pub fn repo_spec(
             worktrees,
         },
         account: None,
+        setenv: Vec::new(),
     }
 }
 

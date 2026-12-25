@@ -9,22 +9,12 @@ use std::path::Path;
 use std::time::Duration;
 
 use dune_launcher::Context;
-use dune_launcher::sandbox::{SandboxSpec, WorkDir};
-use dune_launcher::sandboxed::{GIT_BASE_ARGS, Output, run_sandboxed};
+use dune_launcher::sandbox::SandboxSpec;
+use dune_launcher::sandboxed::{GIT_BASE_ARGS, Output, repo_spec, run_sandboxed};
 use support::{context, host_git, script};
 
-fn repo_spec(ctx: &Context) -> SandboxSpec {
-    SandboxSpec {
-        agent_user: ctx.agent.name.clone(),
-        agent_home: ctx.agent_home.clone(),
-        dune_bin: ctx.dune_bin.clone(),
-        work: WorkDir::Repo {
-            source: ctx.projects_root.join("demo"),
-            name: "demo".to_owned(),
-            worktrees: None,
-        },
-        account: None,
-    }
+fn demo_spec(ctx: &Context) -> SandboxSpec {
+    repo_spec(ctx, ctx.projects_root.join("demo"), "demo", None)
 }
 
 async fn git(ctx: &Context, args: &[&str]) -> Output {
@@ -32,7 +22,7 @@ async fn git(ctx: &Context, args: &[&str]) -> Output {
 
     argv.extend(GIT_BASE_ARGS.iter().chain(args).map(OsString::from));
 
-    run_sandboxed(ctx, &repo_spec(ctx), &argv, Duration::from_secs(30))
+    run_sandboxed(ctx, &demo_spec(ctx), &argv, Duration::from_secs(30))
         .await
         .unwrap()
 }
@@ -108,7 +98,7 @@ async fn a_command_past_its_limit_is_killed_with_its_group() {
     let marker = dir.path().join("late");
     let body = format!("sleep 600 & wait; touch '{}'", marker.display());
     let argv = ["sh", "-c", &body].map(OsString::from);
-    let ran = run_sandboxed(&ctx, &repo_spec(&ctx), &argv, Duration::from_millis(300)).await;
+    let ran = run_sandboxed(&ctx, &demo_spec(&ctx), &argv, Duration::from_millis(300)).await;
 
     let Err(failure) = ran else {
         panic!("{ran:?}");
@@ -132,7 +122,7 @@ async fn stdout_is_capped_and_stderr_keeps_its_last_bytes() {
     let body = "head -c 2097152 /dev/zero | tr '\\0' a; head -c 102400 /dev/zero | tr '\\0' b >&2; \
                 printf end >&2";
     let argv = ["sh", "-c", body].map(OsString::from);
-    let output = run_sandboxed(&ctx, &repo_spec(&ctx), &argv, Duration::from_secs(30))
+    let output = run_sandboxed(&ctx, &demo_spec(&ctx), &argv, Duration::from_secs(30))
         .await
         .unwrap();
 

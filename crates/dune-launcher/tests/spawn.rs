@@ -22,6 +22,7 @@ fn spec() -> HolderSpec {
                 source: PathBuf::from("/srv/work/demo"),
                 name: "demo".to_owned(),
             },
+            setenv: Vec::new(),
             account: Some(Account {
                 dir: PathBuf::from("/home/dune-agent/.config/dune/accounts/main"),
                 var: Some("CODEX_HOME"),

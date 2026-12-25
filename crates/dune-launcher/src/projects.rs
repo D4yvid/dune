@@ -2,7 +2,7 @@
 //! root), and imported after the path policy.
 
 use std::ffi::OsString;
-use std::path::{Path, PathBuf};
+use std::path::{Component, Path, PathBuf};
 use std::time::Duration;
 
 use crate::Context;
@@ -78,14 +78,47 @@ pub async fn create(ctx: &Context, name: &str) -> Reply {
     }
 }
 
+/// The protocols a clone may use, whatever the URL rewrites to: no `file`, `ext` or `git`.
+const CLONE_PROTOCOLS: &str = "https:ssh";
+
+/// CA bundle variables the clone takes from the launcher, and where their files may be: paths the
+/// sandbox binds read-only.
+const CA_VARS: [&str; 3] = ["NIX_SSL_CERT_FILE", "SSL_CERT_FILE", "GIT_SSL_CAINFO"];
+const CA_ROOTS: [&str; 3] = ["/etc/ssl", "/nix/store", "/nix/var/nix/profiles"];
+
 /// `git clone` of `url` into `<root>/<name>`, for up to ten minutes.
 pub async fn clone(ctx: &Context, name: &str, url: &str) -> Reply {
     clone_with_limit(ctx, name, url, CLONE_TIMEOUT).await
 }
 
-/// The sandbox of the clone into `<root>/<name>`: that folder only, no account.
-pub fn clone_spec(ctx: &Context, name: &str) -> SandboxSpec {
-    repo_spec(ctx, ctx.projects_root.join(name), name, None)
+/// The sandbox of the clone into `<root>/<name>`: that folder only, no account, https and ssh
+/// only, and the CA bundle variables of the launcher (`inherited`) that name a file it shows.
+pub fn clone_spec(
+    ctx: &Context,
+    name: &str,
+    inherited: impl Fn(&str) -> Option<OsString>,
+) -> SandboxSpec {
+    let mut spec = repo_spec(ctx, ctx.projects_root.join(name), name, None);
+
+    spec.setenv
+        .push(("GIT_ALLOW_PROTOCOL".to_owned(), CLONE_PROTOCOLS.into()));
+
+    for var in CA_VARS {
+        if let Some(value) = inherited(var).filter(|value| visible_ca(Path::new(value))) {
+            spec.setenv.push((var.to_owned(), value));
+        }
+    }
+
+    spec
+}
+
+/// An absolute path without `..` under one of [`CA_ROOTS`].
+fn visible_ca(path: &Path) -> bool {
+    let clean = path
+        .components()
+        .all(|part| matches!(part, Component::RootDir | Component::Normal(_)));
+
+    clean && path.is_absolute() && CA_ROOTS.iter().any(|root| path.starts_with(root))
 }
 
 /// `git <GIT_BASE_ARGS> clone --quiet -- <url> /work/<name>`, inside [`clone_spec`].
@@ -120,7 +153,7 @@ pub async fn clone_with_limit(ctx: &Context, name: &str, url: &str, limit: Durat
 
     let cloned = run_sandboxed(
         ctx,
-        &clone_spec(ctx, name),
+        &clone_spec(ctx, name, |var: &str| std::env::var_os(var)),
         &clone_argv(ctx, name, url),
         limit,
     )
@@ -147,7 +180,7 @@ async fn remove(ctx: &Context, target: &Path) {
     ];
 
     if let Err(failure) = run_as_agent(ctx, &remove, CREATE_TIMEOUT).await {
-        tracing::warn!(target = %target.display(), message = failure.message, "cannot remove a failed clone");
+        tracing::warn!(target = %target.display(), error = %failure.message, "cannot remove a failed clone");
     }
 }
 

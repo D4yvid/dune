@@ -2,7 +2,9 @@
 # A stand-in for bwrap in tests (the real one needs user namespaces; the golden argv tests and the
 # Docker smoke pin the real command line). It applies each `--bind SRC DST` and
 # `--ro-bind SRC DST` by rewriting a DST prefix in `--chdir` and in the command after `--`,
-# ignores every other option, and execs the command.
+# ignores every other option, and execs the command. Ignoring `--setenv` drops the clone's
+# `GIT_ALLOW_PROTOCOL`, which the tests widen on purpose (see `support/mod.rs`); ignoring `--tmpfs`
+# leaves the agent's home visible, which no test relies on.
 set -euo pipefail
 
 sources=()
