@@ -140,10 +140,22 @@ impl Actor {
     }
 
     /// Ends the running turn with the prompt response `result`, then sends the next queued
-    /// prompt. The single point where a turn ends.
+    /// prompt. The single point where a turn ends while the session goes on.
     pub(super) async fn end_turn(&mut self, app: &SharedState, result: &Value) {
-        let Some(turn) = self.turn.take() else {
+        if !self.settle_turn(result) {
             return;
+        }
+
+        self.save(app, false).await;
+        self.set_state(app, SessionState::Idle, None).await;
+        self.pump(app).await;
+    }
+
+    /// Ends the running turn in the transcript with `result` (its `TurnEnd`, its tools settled);
+    /// `false` without a running turn.
+    pub(super) fn settle_turn(&mut self, result: &Value) -> bool {
+        let Some(turn) = self.turn.take() else {
+            return false;
         };
 
         let secs = u32::try_from(turn.started.elapsed().as_secs()).unwrap_or(u32::MAX);
@@ -158,9 +170,7 @@ impl Actor {
             }
         }
 
-        self.save(app, false).await;
-        self.set_state(app, SessionState::Idle, None).await;
-        self.pump(app).await;
+        true
     }
 
     /// `session.stop`: `session/cancel` for the running turn, whose response then ends it. Open

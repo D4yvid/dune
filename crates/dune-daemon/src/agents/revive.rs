@@ -27,11 +27,17 @@ pub(super) fn candidate(row: &SessionRow) -> Option<&str> {
     live.then_some(row.holder_socket.as_deref()).flatten()
 }
 
+/// Whether the stored session is in a turn.
+fn in_turn(row: &SessionRow) -> bool {
+    matches!(row.state.as_str(), "working" | "waiting_owner")
+}
+
 async fn listens(socket: &str) -> bool {
     UnixStream::connect(socket).await.is_ok()
 }
 
-/// A stored session for a new task; `live` when its holder still listens, and `instruct` when
+/// A stored session for a new task; `live` when its holder still listens (or it is in a turn,
+/// which only an attach settles), and `instruct` when
 /// that holder's agent still owes the harness rule (an acp-command agent that got no prompt
 /// since its connection was opened).
 pub(super) async fn load(state: &SharedState, id: &str) -> Result<Seed, Failure> {
@@ -40,9 +46,13 @@ pub(super) async fn load(state: &SharedState, id: &str) -> Result<Seed, Failure>
         return Ok(seed);
     };
 
-    seed.live = listens(socket).await;
+    let listening = listens(socket).await;
 
-    if seed.live && seed.profile.engine == "acp-command" {
+    // A session stored in a turn gets a task that attaches even when its holder is gone: the
+    // failed attach ends the turn, which nothing else would.
+    seed.live = listening || in_turn(&seed.row);
+
+    if listening && seed.profile.engine == "acp-command" {
         let id = seed.row.id.clone();
         let since = state
             .read(move |reader| sessions::connected_at(reader, &id))
@@ -63,9 +73,9 @@ pub(super) fn prompted_since(items: &[SessionItem], since: u64) -> bool {
         .any(|item| matches!(item, SessionItem::User { pending: false, at, .. } if *at >= since))
 }
 
-/// At daemon start: a task re-attaches to every session whose holder still listens. A session
-/// whose holder is gone goes to `idle` (its next prompt spawns a new holder with the resume
-/// token), and its queued prompts bring the agent up now. A session an earlier run left
+/// At daemon start: a task re-attaches to every session whose holder still listens, or that is
+/// in a turn. A session whose holder is gone goes to `idle` (its next prompt spawns a new holder
+/// with the resume token), and its queued prompts bring the agent up now. A session an earlier run left
 /// `starting` has its holder stopped and goes to `error`.
 pub(crate) async fn reattach_all(state: SharedState) {
     if state.spawner.is_none() {
@@ -103,7 +113,7 @@ async fn revive(state: &SharedState, row: &SessionRow, since: u64) -> Result<(),
         return Ok(());
     };
 
-    if listens(socket).await {
+    if in_turn(row) || listens(socket).await {
         return state.sessions.revive(state, &row.id).await.map(drop);
     }
 

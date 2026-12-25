@@ -9,7 +9,7 @@ use dune_acp::client::{AcpClient, AcpError};
 use dune_proto::model::session::SessionState;
 use dune_proto::model::transcript::SessionItem;
 use dune_store::sessions::SessionRow;
-use serde_json::Value;
+use serde_json::{Value, json};
 use tokio::sync::mpsc::error::SendError;
 use tokio::sync::oneshot;
 use tokio::time::Instant;
@@ -19,6 +19,7 @@ use super::session::{Actor, Inner, Link, Turn, Up};
 use crate::server::SharedState;
 
 const GAP: &str = "some agent output was lost while dune was down";
+const INTERRUPTED: &str = "the agent stopped while dune was down; its turn was interrupted";
 
 /// The attach, unless the holder has not journaled this session's output (it is some other
 /// holder, which is stopped).
@@ -125,7 +126,8 @@ impl Actor {
 
     /// A lost connection that cannot be re-attached puts the session in `error`; at daemon
     /// start, a holder that cannot be attached is stopped (it may still run) and leaves the
-    /// session `idle`, and queued prompts bring a new one up.
+    /// session `idle`: a turn it was in ends `cancelled` with an `Error` item (its tools
+    /// settle failed), and queued prompts bring a new agent up.
     async fn not_reattached(&mut self, app: &SharedState, lost: bool, error: &str) {
         tracing::warn!(%error, session = %self.row.id, "cannot re-attach to the holder");
 
@@ -133,8 +135,20 @@ impl Actor {
             return self.lost(app).await;
         }
 
-        self.drop_link();
         self.kill_holder(app).await;
+        self.link = Link::Down;
+        self.events = None;
+
+        if self.turn.is_some() {
+            // The agent is gone: its turn will never end by itself.
+            let changes = self.transcript.push_error(INTERRUPTED.to_owned());
+
+            self.changed(&changes);
+            self.end_turn(app, &json!({"stopReason": "cancelled"}))
+                .await;
+        }
+
+        self.drop_link();
         self.set_state(app, SessionState::Idle, None).await;
 
         if !self.queue.is_empty() {

@@ -4,6 +4,7 @@
 use dune_acp::client::AcpEvent;
 use dune_proto::model::session::SessionState;
 use dune_store::sessions;
+use serde_json::json;
 use tokio::sync::mpsc::error::TryRecvError;
 
 use super::session::{Actor, Flow, Link};
@@ -160,10 +161,12 @@ impl Actor {
         Flow::Stay
     }
 
-    /// Gives up on the holder: the connection and its turn end, the holder is stopped (its
-    /// agent must not go on working unseen, nor block the next start), and the session goes to
-    /// `error`. The next prompt spawns a new holder.
+    /// Gives up on the holder: the connection and its turn (`cancelled`) end, the holder is
+    /// stopped (its agent must not go on working unseen, nor block the next start), and the
+    /// session goes to `error`. The next prompt spawns a new holder.
     pub(super) async fn lost(&mut self, app: &SharedState) {
+        // The turn will never end by itself: it ends `cancelled`, its tools settle failed.
+        self.settle_turn(&json!({"stopReason": "cancelled"}));
         self.drop_link();
         self.kill_holder(app).await;
         self.fail(app, LOST.to_owned(), LOST.to_owned()).await;

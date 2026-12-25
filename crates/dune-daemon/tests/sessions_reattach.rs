@@ -239,3 +239,27 @@ async fn a_holder_that_cannot_be_reattached_after_a_restart_is_stopped() {
 
     assert!(eventually(|| stub.kills.lock().unwrap().contains(&id)).await);
 }
+
+#[tokio::test]
+async fn a_turn_whose_holder_is_given_up_on_ends_cancelled() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut stub = Stub::new(dir.path(), false);
+
+    stub.drops = true;
+
+    let mut env = env_with(vec![fake_profile()], Some(Arc::new(stub))).await;
+    let id = start(&mut env.client, Some("hi")).await.id;
+
+    settles(&mut env, &id, SessionState::Error, 5).await;
+
+    let items = transcript(&mut env.client, &id).await;
+    let [.., end, error] = items.as_slice() else {
+        panic!("too few items: {items:?}");
+    };
+
+    assert!(
+        matches!(end, SessionItem::TurnEnd { stop_reason, .. } if stop_reason == "cancelled"),
+        "{items:?}"
+    );
+    assert!(matches!(error, SessionItem::Error { .. }), "{items:?}");
+}

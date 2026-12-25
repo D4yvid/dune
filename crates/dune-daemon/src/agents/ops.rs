@@ -61,8 +61,9 @@ pub(crate) struct Seed {
     pub engine: EngineKind,
     pub project: Option<ProjectRow>,
     pub items: Vec<SessionItem>,
-    /// The session's holder still listens: the task re-attaches to it instead of waiting for a
-    /// prompt to spawn a new one.
+    /// The session's holder still listens (or the session is in a turn, which only an attach,
+    /// or its failure, settles): the task re-attaches to it instead of waiting for a prompt to
+    /// spawn a new one.
     pub live: bool,
     /// The live holder's agent still owes the harness rule.
     pub instruct: bool,
