@@ -1,7 +1,7 @@
 <script lang="ts">
 import Badge from '../components/Badge.svelte';
 import SidebarItem from '../components/SidebarItem.svelte';
-import type { DocFolder } from './doc-tree.ts';
+import { type DocFolder, folderLabel } from './doc-tree.ts';
 
 let {
   folder,
@@ -24,7 +24,7 @@ let {
 
 {#snippet level(node: DocFolder)}
   {#each node.folders as child (child.path)}
-    <SidebarItem icon="folder" expanded={isOpen(child.path)} onclick={() => toggle(child.path)}>{child.name}</SidebarItem>
+    <SidebarItem icon="folder" expanded={isOpen(child.path)} onclick={() => toggle(child.path)}>{folderLabel(child.name)}</SidebarItem>
     {#if isOpen(child.path)}
       <div class="nest">{@render level(child)}</div>
     {/if}

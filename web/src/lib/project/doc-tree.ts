@@ -37,3 +37,20 @@ export function docTree(docs: DocEntry[]): DocFolder {
 
   return root;
 }
+
+/** What the well-known folders are called; any other folder shows its own name. */
+const FOLDER_LABELS: Record<string, string> = {
+  plans: 'Plans',
+  specs: 'Development specs',
+  design: 'Design',
+  decisions: 'Decisions',
+  adr: 'Decisions',
+  research: 'Research',
+  runbooks: 'Runbooks',
+  reviews: 'Reviews',
+  reports: 'Reports',
+  notes: 'Notes',
+  guides: 'Guides',
+};
+
+export const folderLabel = (name: string): string => FOLDER_LABELS[name] ?? name;

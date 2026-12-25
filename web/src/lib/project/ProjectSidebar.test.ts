@@ -25,7 +25,7 @@ test('lists inbox, notifications, channels with threads and closed count, views,
   // Drawn like a sub item: the pixel branch icon, not a font glyph.
   expect(closed?.querySelector('svg')).not.toBeNull();
   expect(link('device live')).toHaveAttribute('href', '/p/club-device/v/device-live');
-  await userEvent.click(screen.getByRole('button', { name: 'plans' }));
+  await userEvent.click(screen.getByRole('button', { name: 'Plans' }));
   expect(link(/plan v2: WA login/)).toHaveAttribute('href', '/p/club-device/d/plan-v2');
   expect(within(link(/plan v2: WA login/)).getByText('approve')).toBeInTheDocument();
   expect(link('Symbols')).toHaveAttribute('href', '/p/club-device/t/symbols');
@@ -58,13 +58,13 @@ test('DOCS opens the docs page; docs sit in folders, closed unless the open doc 
   render(ProjectSidebar, { projectId: 'club-device', activePath: '/p/club-device/d/plan-v2' });
 
   expect(link('DOCS')).toHaveAttribute('href', '/p/club-device/d');
-  expect(screen.getByRole('button', { name: 'plans' })).toHaveAttribute('aria-expanded', 'true');
+  expect(screen.getByRole('button', { name: 'Plans' })).toHaveAttribute('aria-expanded', 'true');
   expect(link(/plan v2: WA login/)).toBeInTheDocument();
-  const specs = screen.getByRole('button', { name: 'specs' });
+  const specs = screen.getByRole('button', { name: 'Development specs' });
 
   expect(specs).toHaveAttribute('aria-expanded', 'false');
   expect(screen.queryByRole('link', { name: /spec: WA login/ })).toBeNull();
-  expect(link('logbook')).toBeInTheDocument();
+  expect(link('Log book')).toBeInTheDocument();
   await userEvent.click(specs);
   expect(link(/spec: WA login/)).toHaveAttribute('href', '/p/club-device/d/spec-wa-login');
 });

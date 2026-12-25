@@ -136,7 +136,7 @@ test('club-device has its views, docs, skills and symbols', () => {
   expect(ws.docs('club-device').map((d) => d.title)).toEqual([
     'plan v2: WA login',
     'spec: WA login',
-    'logbook',
+    'Log book',
     'state machines',
   ]);
 

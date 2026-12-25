@@ -4,6 +4,7 @@ import type { DocEntry } from '../adapters/workspace.ts';
 import Icon from '../components/Icon.svelte';
 import PaneHeader from '../components/PaneHeader.svelte';
 import { searchDocs } from './doc-search.ts';
+import { folderLabel } from './doc-tree.ts';
 import { liveWorkspace } from './live.svelte.ts';
 
 let { projectId }: { projectId: string } = $props();
@@ -36,7 +37,7 @@ const groups = $derived.by(() => {
       <span class="title">{doc.title}</span>
       {#if snippet}<span class="snippet">{snippet}</span>{/if}
     </span>
-    {#if doc.folder}<span class="folder">{doc.folder}</span>{/if}
+    {#if doc.folder}<span class="folder">{doc.folder.split('/').map(folderLabel).join(' / ')}</span>{/if}
   </a>
 {/snippet}
 
@@ -52,7 +53,7 @@ const groups = $derived.by(() => {
     {/each}
   {:else}
     {#each groups as group (group.path)}
-      <h2 class="group">{group.path || 'loose'}</h2>
+      <h2 class="group">{group.path ? group.path.split('/').map(folderLabel).join(' / ') : 'Other docs'}</h2>
       {#each group.docs as doc (doc.id)}{@render entry(doc, null)}{/each}
     {/each}
   {/if}

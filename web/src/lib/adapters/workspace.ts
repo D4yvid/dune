@@ -11,7 +11,7 @@ import type { LocalStore } from './local-store.ts';
 import { clubAgents, clubMessages, clubTeams, clubThreads } from './workspace-seed.ts';
 import { chatMessages, chatThreads } from './workspace-seed-chat.ts';
 import { clubFiles, clubWorktrees } from './workspace-seed-code.ts';
-import { docHistory } from './workspace-seed-history.ts';
+import { docHistory, withSnapshots } from './workspace-seed-history.ts';
 import {
   clubDocs,
   clubSkills,
@@ -69,6 +69,8 @@ export type DocCommit = {
   at: number;
   added: number;
   removed: number;
+  /** The doc as this commit left it. */
+  markdown: string;
 };
 /** A file or, with children, a folder of the project's checkout. */
 export type FileNode = { name: string; path: string; children?: FileNode[] };
@@ -209,7 +211,11 @@ export function localWorkspace(
     machines: () => seedMachines,
     limits: () => seedLimits(now()),
     files: (projectId) => (projectId === 'club-device' ? clubFiles : []),
-    docHistory: (docId) => [...(docHistory[docId] ?? [])].sort((a, b) => b.at - a.at),
+    docHistory(docId) {
+      const doc = clubDocs.find((d) => d.id === docId);
+
+      return withSnapshots(docHistory[docId] ?? [], doc?.markdown ?? '');
+    },
     worktrees: (projectId) => clubWorktrees.filter((w) => w.projectId === projectId),
     viewOptions(viewId) {
       const changed = changes().viewOptions[viewId] ?? {};

@@ -6,7 +6,12 @@ import SectionHeader from '../components/SectionHeader.svelte';
 import { agentById } from '../home/agents.ts';
 import { teamTone } from './team-tone.ts';
 
-let { projectId, docId }: { projectId: string; docId: string } = $props();
+let {
+  projectId,
+  docId,
+  rev,
+}: { projectId: string; docId: string /** The revision open in the doc, if any. */; rev?: string } =
+  $props();
 
 const data = $derived.by(() => {
   const doc = workspace.docs(projectId).find((d) => d.id === docId);
@@ -87,7 +92,7 @@ const when = (at: number) =>
     {#each data.history as commit, i (commit.sha)}
       <li class="commit">
         <span class={['node', { head: i === 0 }]} data-hue={commit.who.hue} aria-hidden="true"></span>
-        <div class="body">
+        <a class="body" href="/p/{projectId}/d/{docId}?rev={commit.sha}" aria-current={rev === commit.sha ? 'page' : undefined}>
           <p class="line">
             <span class="who" data-hue={commit.who.hue}>{commit.agent}</span>
             <code class="sha">{commit.sha}</code>
@@ -97,7 +102,7 @@ const when = (at: number) =>
           <p class="meta">
             <time datetime={new Date(commit.at).toISOString()}>{when(commit.at)}</time> · {commit.engine}
           </p>
-        </div>
+        </a>
       </li>
     {:else}
       <li class="none">No commits yet.</li>
@@ -188,8 +193,21 @@ const when = (at: number) =>
 
   .body {
     display: grid;
+    flex: 1;
     gap: var(--space-1);
     min-width: 0;
+    margin: calc(-1 * var(--space-2)) 0;
+    padding: var(--space-2) var(--space-3);
+    color: inherit;
+    text-decoration: none;
+  }
+
+  .body:hover {
+    background: var(--bg1);
+  }
+
+  .body[aria-current='page'] {
+    background: var(--bg-purple);
   }
 
   .line {

@@ -97,7 +97,7 @@ const projectId = $derived.by(() => {
   {:else if projectId && rightPanel === 'worktrees'}
     <WorktreesPanel {projectId} />
   {:else if projectId && rightPanel === 'doc-info' && page.params.doc}
-    <DocInfoPanel {projectId} docId={page.params.doc} />
+    <DocInfoPanel {projectId} docId={page.params.doc} rev={page.url.searchParams.get('rev') ?? undefined} />
   {:else if rightPanel === 'view-options' && page.params.view}
     <ViewOptionsPanel viewId={page.params.view} />
   {/if}

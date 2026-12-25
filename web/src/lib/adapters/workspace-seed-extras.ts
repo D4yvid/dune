@@ -40,9 +40,9 @@ export const clubDocs: DocEntry[] = [
   {
     id: 'logbook',
     projectId: 'club-device',
-    title: 'logbook',
+    title: 'Log book',
     icon: 'notebook',
-    markdown: '# Logbook\n\n- **16:30** Tony renamed the login classes (31 refs).\n',
+    markdown: '# Log book\n\n- **16:30** Tony renamed the login classes (31 refs).\n',
     approval: null,
     folder: null,
   },
