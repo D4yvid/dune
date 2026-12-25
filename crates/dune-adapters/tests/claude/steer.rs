@@ -108,3 +108,17 @@ fn cancel_sends_interrupt_and_ends_with_cancelled() {
             .all(|update| update["sessionUpdate"] != "error")
     );
 }
+
+#[test]
+fn a_cancelled_claude_turn_has_no_turn_error() {
+    let (mut bench, prompt) = running(&[("prompt-1", "open_turn"), ("interrupt", "interrupt")]);
+
+    bench
+        .agent
+        .notify("session/cancel", json!({"sessionId": bench.session}));
+
+    let (_, response) = bench.agent.until_response(prompt);
+
+    assert_eq!(response["result"]["stopReason"], "cancelled");
+    assert!(response["result"]["_meta"]["dune"]["turnError"].is_null());
+}

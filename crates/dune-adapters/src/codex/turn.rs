@@ -89,6 +89,16 @@ impl Turn {
         Some((done, self.cancelled))
     }
 
+    /// A rejection that came before Codex named the turn: the prompt's `Done`, when one waits
+    /// for a turn that has not started.
+    pub(super) fn take_unstarted(&mut self) -> Option<Done> {
+        if self.id.is_some() {
+            return None;
+        }
+
+        self.done.take()
+    }
+
     /// The turn ended without a completion (`turn/start` failed, or Codex exited).
     pub(super) fn take_failed(&mut self) -> Option<Done> {
         self.id = None;
@@ -142,6 +152,21 @@ mod tests {
         assert!(turn.complete(Some("t-1")).is_some());
         assert_eq!(turn.steerable(), None);
         assert!(turn.take_failed().is_none());
+    }
+
+    #[test]
+    fn only_a_turn_codex_has_not_named_is_rejected() {
+        let mut turn = running();
+
+        turn.started("t-1");
+
+        assert!(turn.take_unstarted().is_none());
+        assert!(turn.complete(Some("t-1")).is_some());
+
+        let mut turn = running();
+
+        assert!(turn.take_unstarted().is_some());
+        assert!(turn.take_unstarted().is_none());
     }
 
     #[test]

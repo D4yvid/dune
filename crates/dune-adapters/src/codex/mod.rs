@@ -14,6 +14,7 @@ mod backend;
 mod command;
 mod items;
 mod models;
+mod quota;
 mod rpc;
 mod translate;
 mod turn;

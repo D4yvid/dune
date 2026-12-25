@@ -195,3 +195,27 @@ fn a_missing_claude_binary_reports_not_found() {
 fn a_missing_session_folder_is_refused() {
     support::engine::a_missing_folder_is_refused(AdapterKind::Claude);
 }
+
+#[test]
+fn a_failed_claude_result_carries_the_turn_error() {
+    let mut bench = Bench::open(&[("prompt-1", "plan-limit")], &json!({}));
+    let (_, reply) = bench.turn("hi");
+    let error = &reply["result"]["_meta"]["dune"]["turnError"];
+
+    assert_eq!(reply["result"]["stopReason"], "end_turn");
+    assert_eq!(error["source"], "claude");
+    assert_eq!(error["status"], 429);
+    assert_eq!(error["noStopReason"], false);
+    assert!(error["message"].as_str().unwrap().contains("resets"));
+}
+
+#[test]
+fn an_overloaded_result_carries_its_message_and_no_status() {
+    let mut bench = Bench::open(&[("prompt-1", "error")], &json!({}));
+    let (_, reply) = bench.turn("hi");
+    let error = &reply["result"]["_meta"]["dune"]["turnError"];
+
+    assert_eq!(error["message"], "API Error: 529 overloaded_error");
+    assert_eq!(error["status"], json!(null));
+    assert_eq!(error["noStopReason"], false);
+}

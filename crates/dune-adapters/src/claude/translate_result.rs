@@ -36,6 +36,20 @@ fn response(stop: &str, message: &Value) -> Value {
     })
 }
 
+/// `_meta.dune.turnError` for a failed `result`: its text, the HTTP status when the CLI gave
+/// one, and whether the stream ended with no stop reason and no text.
+fn turn_error(message: &Value) -> Value {
+    let text = message["result"].as_str();
+    let blank = text.is_none_or(|text| text.trim().is_empty());
+
+    json!({
+        "source": "claude",
+        "message": text.unwrap_or_default(),
+        "status": message["api_error_status"],
+        "noStopReason": message["stop_reason"].is_null() && blank,
+    })
+}
+
 /// Ends the turn `message` closes, under the `turn` lock: the prompt's `Done` and response when
 /// it answers the prompt, and whether it is an error to show.
 fn close_turn(me: &Claude, message: &Value) -> (Option<(Done, Value)>, bool) {
@@ -45,7 +59,13 @@ fn close_turn(me: &Claude, message: &Value) -> (Option<(Done, Value)>, bool) {
 
     // A result before the prompt's echo ends a turn Claude started on its own, and answers
     // nobody. One while a steer is pending is held until the steer's own turn ends.
-    let answers = turn.record(response(stop, message));
+    let mut result = response(stop, message);
+
+    if failed {
+        result["_meta"] = json!({"dune": {"turnError": turn_error(message)}});
+    }
+
+    let answers = turn.record(result);
     let pending_steers = turn.steers.len();
 
     tracing::info!(subtype = %message["subtype"], stop, answers, pending_steers, "claude turn ended");
@@ -119,6 +139,22 @@ mod tests {
                 &json!({"usage": {"input_tokens": 2, "output_tokens": 3}})
             )["usage"],
             json!({"inputTokens": 2, "outputTokens": 3, "totalTokens": 5})
+        );
+    }
+
+    #[test]
+    fn an_error_result_becomes_a_turn_error() {
+        let blank = json!({"is_error": true, "result": " ", "stop_reason": null});
+        let overloaded = json!({"result": "API Error: 529", "api_error_status": 529});
+
+        assert_eq!(
+            turn_error(&overloaded),
+            json!({"source": "claude", "message": "API Error: 529", "status": 529, "noStopReason": false})
+        );
+        assert_eq!(turn_error(&blank)["noStopReason"], true);
+        assert_eq!(
+            turn_error(&json!({"result": "", "stop_reason": "end_turn"}))["noStopReason"],
+            false
         );
     }
 }

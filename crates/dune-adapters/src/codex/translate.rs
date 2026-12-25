@@ -10,6 +10,7 @@ use serde_json::{Value, json};
 
 use super::Codex;
 use super::items::plan;
+use super::quota::{codex_quota_error, quota_metadata};
 use crate::lines::{Incoming, oversized_notice, read_lines};
 use crate::{AcpOut, locked};
 
@@ -24,6 +25,23 @@ pub(super) struct Translate {
     usage: (u64, u64),
     /// The errors this turn already showed: its failure does not repeat one.
     shown_errors: HashSet<String>,
+    /// A usage-limit error Codex announced: held until the turn completes, then reported on it.
+    quota_error: Option<String>,
+}
+
+/// `_meta.dune` for a finished turn: the quota error, else the failure of a failed turn.
+fn dune_meta(turn: &Value, failed: bool, quota: Option<String>) -> Option<Value> {
+    if let Some(message) = quota {
+        return Some(json!({"quotaError": quota_metadata(message, turn["completedAt"].as_i64())}));
+    }
+
+    failed.then(|| {
+        json!({"turnError": {
+            "source": "codex",
+            "message": turn["error"]["message"].as_str().unwrap_or("turn failed"),
+            "code": turn["error"]["codexErrorInfo"],
+        }})
+    })
 }
 
 impl Translate {
@@ -35,6 +53,7 @@ impl Translate {
             streamed: HashSet::new(),
             usage: (0, 0),
             shown_errors: HashSet::new(),
+            quota_error: None,
         }
     }
 
@@ -50,7 +69,10 @@ impl Translate {
         let params = &message["params"];
 
         match (message["method"].as_str(), message.get("id")) {
-            (None, Some(_)) => me.rpc.resolve(message),
+            (None, Some(_)) => {
+                self.reject_quota(me, message);
+                me.rpc.resolve(message);
+            }
             (Some(method), Some(id)) => self.server_request(me, method, id, params),
             (Some(method), None) => self.notification(me, method, params),
             (None, None) => tracing::debug!("a codex message without a method or an id"),
@@ -89,6 +111,24 @@ impl Translate {
         }
     }
 
+    /// `turn/start` refused with a usage limit: no turn began, so the prompt is answered with
+    /// the quota error (the daemon replays it after the reset), not with an RPC error.
+    fn reject_quota(&self, me: &Codex, message: &Value) {
+        let Some(quota) = message.get("error").and_then(codex_quota_error) else {
+            return;
+        };
+
+        let done = locked(&me.turn).take_unstarted();
+
+        if let Some(done) = done {
+            tracing::warn!("codex rejected the turn: usage limit");
+            done(Ok(json!({
+                "stopReason": "end_turn",
+                "_meta": {"dune": {"quotaError": quota_metadata(quota, None)}},
+            })));
+        }
+    }
+
     fn token_usage(&mut self, usage: &Value) {
         let last = &usage["last"];
         let input = last["inputTokens"].as_u64().unwrap_or(0);
@@ -109,20 +149,36 @@ impl Translate {
         }
     }
 
+    /// The usage-limit error of a failed turn, from the turn or the notification that came
+    /// first; any other failure is shown once, unless a notification already showed it.
+    fn failure(&mut self, turn: &Value, failed: bool) -> Option<String> {
+        let held = self.quota_error.take();
+
+        if !failed {
+            return None;
+        }
+
+        let quota = codex_quota_error(&turn["error"]).or(held);
+        let message = turn["error"]["message"].as_str().unwrap_or("turn failed");
+
+        if quota.is_none() && !self.shown_errors.contains(message) {
+            self.chunk(
+                "agent_message_chunk",
+                &json!(format!("\n\n**Error:** {message}")),
+            );
+        }
+
+        quota
+    }
+
     /// `turn/completed`: the prompt response, `cancelled` when it was stopped.
     fn completed(&mut self, me: &Codex, turn: &Value) {
         let status = turn["status"].as_str().unwrap_or("completed");
         let finished = locked(&me.turn).complete(turn["id"].as_str());
         let cancelled = finished.as_ref().is_some_and(|(_, cancelled)| *cancelled);
 
-        let message = turn["error"]["message"].as_str().unwrap_or("turn failed");
-
-        if status == "failed" && !cancelled && !self.shown_errors.contains(message) {
-            self.chunk(
-                "agent_message_chunk",
-                &json!(format!("\n\n**Error:** {message}")),
-            );
-        }
+        let failed = status == "failed" && !cancelled;
+        let quota = self.failure(turn, failed);
 
         self.streamed.clear();
         self.shown_errors.clear();
@@ -140,28 +196,36 @@ impl Translate {
         };
 
         let (input, output) = self.usage;
-
-        tracing::info!(status, stop, "codex turn completed");
-        done(Ok(json!({
+        let mut result = json!({
             "stopReason": stop,
             "usage": {"inputTokens": input, "outputTokens": output, "totalTokens": input + output},
-        })));
+        });
+
+        if let Some(meta) = dune_meta(turn, failed, quota) {
+            result["_meta"] = json!({"dune": meta});
+        }
+
+        tracing::info!(status, stop, "codex turn completed");
+        done(Ok(result));
     }
 
     /// An `error` notification: shown once, unless Codex retries on its own.
     fn error(&mut self, params: &Value) {
-        let message = params["error"]["message"]
-            .as_str()
-            .or_else(|| params["message"].as_str())
-            .unwrap_or("error");
+        let error = params.get("error").unwrap_or(params);
+        let message = error["message"].as_str().unwrap_or("error");
+
+        tracing::warn!(%message, retried = params["willRetry"] == true, "codex error notification");
 
         if params["willRetry"] == true {
-            tracing::debug!(%message, "codex error, retried by codex");
+            return;
+        }
+
+        if let Some(quota) = codex_quota_error(error) {
+            self.quota_error = Some(quota);
 
             return;
         }
 
-        tracing::warn!(%message, "codex error notification");
         self.shown_errors.insert(message.to_owned());
         self.chunk(
             "agent_message_chunk",

@@ -19,7 +19,9 @@ crates/dune-adapters/src/{mcp_label,which}.rs (crates/moe-adapters/src/{claude,l
 crates/moe-acp/src/platform/unix.rs).
 
 Ported from moe: the Codex adapter in crates/dune-adapters/src/codex/*.rs
-(crates/moe-adapters/src/codex.rs and crates/moe-core/src/text.rs).
+(crates/moe-adapters/src/codex.rs and crates/moe-core/src/text.rs); codex/quota.rs ports
+codex_quota_error and quota_metadata, and claude/translate_result.rs ports turn_error
+(crates/moe-adapters/src/claude.rs).
 
 Ported from moe: the quota rules in crates/dune-core/src/quota/{mod,reset}.rs
 (crates/moe-core/src/sleep.rs).
