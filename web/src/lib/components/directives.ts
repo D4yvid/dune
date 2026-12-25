@@ -125,3 +125,10 @@ export function formatDirective(name: string, args: Record<string, DirectiveValu
 
   return `{!@${name}(${list.join(', ')})!}`;
 }
+
+/** Text for a one-line plain view: each directive as its first argument (`TokenStore.save`). */
+export function plainDirectives(text: string): string {
+  return parseDirectives(text)
+    .map((s) => ('text' in s ? s.text : String(Object.values(s.directive.args)[0] ?? s.raw)))
+    .join('');
+}

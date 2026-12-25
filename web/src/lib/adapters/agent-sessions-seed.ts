@@ -41,7 +41,7 @@ const SCRIPTS: Record<string, Draft[]> = {
     },
     {
       kind: 'text',
-      text: '`link(code)` posts the code, saves the token through `TokenStore.save`, and returns a `LinkState`.',
+      text: '{!@code-reference(symbol: "LoginManager.link", file_name: "LoginManager.kt", kind: "method")!} posts the code, saves the token through {!@code-reference(symbol: "TokenStore.save", file_name: "TokenStore.kt", kind: "method")!}, and returns a {!@code-reference(symbol: "LinkState", file_name: "LinkState.kt", kind: "enum")!}.',
     },
     {
       kind: 'tool',
@@ -52,7 +52,7 @@ const SCRIPTS: Record<string, Draft[]> = {
     },
     {
       kind: 'thinking',
-      text: '`IDLE` and `LINKING` never come back from `link`; check whether `cancel` resets to `IDLE`.',
+      text: '{!@code-reference(symbol: "LinkState.IDLE", file_name: "LinkState.kt", kind: "enum_case")!} and {!@code-reference(symbol: "LinkState.LINKING", file_name: "LinkState.kt", kind: "enum_case")!} never come back from {!@code-reference(symbol: "LoginManager.link", file_name: "LoginManager.kt", kind: "method")!}; check whether {!@code-reference(symbol: "LoginManager.cancel", file_name: "LoginManager.kt", kind: "method")!} resets to {!@code-reference(symbol: "LinkState.IDLE", file_name: "LinkState.kt", kind: "enum_case")!}.',
     },
     { kind: 'tool', name: 'read', summary: `${D}/login/LinkState.kt`, status: 'running' },
   ],

@@ -28,6 +28,9 @@ const face = (m: Mentionable) => {
   svg.setAttribute('viewBox', '0 0 24 24');
   svg.setAttribute('fill', 'currentColor');
   svg.setAttribute('aria-hidden', 'true');
+
+  if (m.tone) svg.style.color = m.tone;
+
   svg.innerHTML = iconPaths[m.icon];
 
   return svg;

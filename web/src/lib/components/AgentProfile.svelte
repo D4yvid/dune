@@ -15,6 +15,7 @@ import Avatar from './Avatar.svelte';
 import Button from './Button.svelte';
 import Icon from './Icon.svelte';
 import ToolLine from './ToolLine.svelte';
+import { plainDirectives } from './directives.ts';
 
 let {
   agent,
@@ -65,7 +66,7 @@ const status = $derived(STATUS[agent.status]);
         {#if step.kind === 'tool'}
           <ToolLine name={step.name} summary={step.summary} status={step.status} size="default" oneLine />
         {:else}
-          <p class="note"><Icon name={step.icon} /><span>{step.text}</span></p>
+          <p class="note"><Icon name={step.icon} /><span>{plainDirectives(step.text)}</span></p>
         {/if}
       {/each}
     </div>

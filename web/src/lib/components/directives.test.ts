@@ -1,6 +1,11 @@
 import { expect, test } from 'vitest';
 import fixtures from '../../../../crates/dune-core/tests/fixtures/directives.json';
-import { type DirectiveValue, formatDirective, parseDirectives } from './directives.ts';
+import {
+  type DirectiveValue,
+  formatDirective,
+  parseDirectives,
+  plainDirectives,
+} from './directives.ts';
 
 // The fixtures are shared with the Rust parser in dune-core, so the two never disagree (DESIGN §11.9).
 
@@ -21,4 +26,12 @@ test.each(fixtures.format)('formats $name', ({ name, args: raw, output }) => {
 
   expect(formatDirective(name, args)).toBe(output);
   expect(parseDirectives(output)).toEqual([{ directive: { name, args }, raw: output }]);
+});
+
+test('a plain one-line view shows each directive as its first argument', () => {
+  expect(
+    plainDirectives(
+      'saves through {!@code-reference(symbol: "TokenStore.save", kind: "method")!}.',
+    ),
+  ).toBe('saves through TokenStore.save.');
 });

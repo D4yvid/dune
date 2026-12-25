@@ -2,6 +2,7 @@ import { workItems, workspace } from '../adapters/index.ts';
 import type { FileNode } from '../adapters/workspace.ts';
 import type { Mentionable } from '../components/mentionables.ts';
 import { fileIcon } from './source/file-icons.ts';
+import { KIND_COLOR, KIND_ICON } from './symbol-tree.ts';
 import { terminalsOf } from './terminal/sessions.svelte.ts';
 
 const filesIn = (nodes: FileNode[]): FileNode[] =>
@@ -73,7 +74,8 @@ export function projectMentionables(projectId: string): Mentionable[] {
         id: s.name,
         label: s.name,
         detail: s.kind,
-        icon: 'circuit-board',
+        icon: KIND_ICON[s.kind],
+        tone: KIND_COLOR[s.kind],
         href: source(s.file, s.line),
         hints: { file_name: s.file.slice(s.file.lastIndexOf('/') + 1), kind: s.kind },
       }),

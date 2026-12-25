@@ -28,6 +28,8 @@ export type Mentionable = {
   /** A dim second line in the picker (the item's title, a file's folder). */
   detail?: string;
   icon: IconName;
+  /** A palette token for the icon alone (a symbol's kind colour). */
+  tone?: string;
   href?: string;
   picture?: string | null;
   /** Hints its directive carries after the id (a symbol's `file_name` and `kind`). */
