@@ -188,7 +188,7 @@ mod tests {
             .execute_batch(
                 "PRAGMA foreign_keys = ON;
                  INSERT INTO engine_profiles VALUES ('pr', 'n', 'claude', 'a', NULL, NULL, 1);
-                 INSERT INTO sessions VALUES ('s', NULL, 'pr', 't', 'idle', NULL, NULL, NULL, NULL, 0, 1, 1, 0);",
+                 INSERT INTO sessions (id, project_id, profile_id, title, state, error, acp_session_id, resume_token, holder_socket, last_applied_seq, created_at, updated_at, connected_at) VALUES ('s', NULL, 'pr', 't', 'idle', NULL, NULL, NULL, NULL, 0, 1, 1, 0);",
             )
             .unwrap();
 

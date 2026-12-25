@@ -19,6 +19,12 @@ fn row(id: &str) -> SessionRow {
         last_applied_seq: 0,
         created_at: 1,
         updated_at: 1,
+        mode: "project-root".into(),
+        workdir: None,
+        branch: None,
+        base_branch: None,
+        mcp_token_hash: None,
+        cut: false,
     }
 }
 

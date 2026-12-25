@@ -97,6 +97,12 @@ pub(super) async fn create(
         last_applied_seq: 0,
         created_at: now,
         updated_at: now,
+        mode: "project-root".into(),
+        workdir: None,
+        branch: None,
+        base_branch: None,
+        mcp_token_hash: None,
+        cut: false,
     };
 
     let stored = row.clone();

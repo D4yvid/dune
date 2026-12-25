@@ -250,3 +250,47 @@ fn v1_database_migrates_to_agents_and_keeps_rows() {
 
     assert_eq!(backed_up, 1);
 }
+
+#[test]
+fn a_v3_database_migrates_to_v4_and_keeps_its_sessions() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("dune.db");
+    let conn = Connection::open(&path).unwrap();
+
+    for sql in [
+        include_str!("../migrations/0001_init.sql"),
+        include_str!("../migrations/0002_agents.sql"),
+        include_str!("../migrations/0003_session_connected_at.sql"),
+    ] {
+        conn.execute_batch(sql).unwrap();
+    }
+    conn.execute(
+        "INSERT INTO engine_profiles (id, name, engine, account, created_at) VALUES ('pr', 'n', 'claude', 'a', 1)",
+        [],
+    )
+    .unwrap();
+    conn.execute(
+        "INSERT INTO sessions (id, profile_id, title, state, created_at, updated_at) \
+         VALUES ('s1', 'pr', 't', 'idle', 1, 1)",
+        [],
+    )
+    .unwrap();
+    conn.pragma_update(None, "user_version", 3).unwrap();
+    drop(conn);
+
+    drop(Store::open(&path).unwrap());
+
+    assert_eq!(user_version(&path), SCHEMA_VERSION);
+    assert!(dir.path().join("dune.db.bak-v3").exists());
+
+    let conn = Connection::open(&path).unwrap();
+    let (mode, cut, workdir): (String, i64, Option<String>) = conn
+        .query_row(
+            "SELECT mode, cut, workdir FROM sessions WHERE id = 's1'",
+            [],
+            |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
+        )
+        .unwrap();
+
+    assert_eq!((mode.as_str(), cut, workdir), ("project-root", 0, None));
+}

@@ -144,6 +144,14 @@ fn parse_state(name: &str) -> SessionState {
     }
 }
 
+fn parse_mode(name: &str) -> WorkMode {
+    match name {
+        "project-root" => WorkMode::ProjectRoot,
+        "worktree" => WorkMode::Worktree,
+        _ => WorkMode::Unknown,
+    }
+}
+
 /// A stored session as the wire shows it.
 pub(crate) fn wire(row: &SessionRow, engine: EngineKind) -> Session {
     Session {
@@ -156,10 +164,49 @@ pub(crate) fn wire(row: &SessionRow, engine: EngineKind) -> Session {
         error: row.error.clone(),
         created_at: row.created_at,
         updated_at: row.updated_at,
-        mode: WorkMode::ProjectRoot,
-        workdir: None,
-        branch: None,
-        base: None,
+        mode: parse_mode(&row.mode),
+        workdir: row.workdir.clone(),
+        branch: row.branch.clone(),
+        base: row.base_branch.clone(),
         sleep_until: None,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_worktree_row_shows_its_mode_folder_and_branches() {
+        let mut row = SessionRow {
+            id: "s_1".into(),
+            project_id: None,
+            profile_id: "e_1".into(),
+            title: "t".into(),
+            state: "idle".into(),
+            error: None,
+            acp_session_id: None,
+            resume_token: None,
+            holder_socket: None,
+            last_applied_seq: 0,
+            created_at: 1,
+            updated_at: 1,
+            mode: "worktree".into(),
+            workdir: Some("/work/wt".into()),
+            branch: Some("dune/s_1".into()),
+            base_branch: Some("main".into()),
+            mcp_token_hash: None,
+            cut: false,
+        };
+        let session = wire(&row, EngineKind::ClaudeCode);
+
+        assert_eq!(session.mode, WorkMode::Worktree);
+        assert_eq!(session.workdir.as_deref(), Some("/work/wt"));
+        assert_eq!(session.branch.as_deref(), Some("dune/s_1"));
+        assert_eq!(session.base.as_deref(), Some("main"));
+
+        row.mode = "later".into();
+
+        assert_eq!(wire(&row, EngineKind::ClaudeCode).mode, WorkMode::Unknown);
     }
 }

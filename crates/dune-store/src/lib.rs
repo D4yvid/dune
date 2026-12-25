@@ -5,10 +5,14 @@ pub mod devices;
 mod error;
 mod migrate;
 pub mod owner;
+pub mod processes;
 pub mod profiles;
 pub mod projects;
 mod reader;
 pub mod sessions;
+mod sessions_more;
+pub mod sleeps;
+pub mod usage;
 mod util;
 mod writer;
 

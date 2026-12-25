@@ -3,6 +3,10 @@ use crate::reader::Reader;
 use crate::util::{from_db, to_db};
 use rusqlite::{Row, Transaction, params};
 
+pub use crate::sessions_more::{
+    delete_session, find_by_token, set_cut, set_mcp_token, set_profile, set_workdir,
+};
+
 /// A session row. `state` is the wire name of the session state.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SessionRow {
@@ -18,12 +22,21 @@ pub struct SessionRow {
     pub last_applied_seq: u64,
     pub created_at: u64,
     pub updated_at: u64,
+    /// `project-root` or `worktree`.
+    pub mode: String,
+    pub workdir: Option<String>,
+    pub branch: Option<String>,
+    pub base_branch: Option<String>,
+    /// SHA-256 hex of the session's MCP token; the token itself is never stored.
+    pub mcp_token_hash: Option<String>,
+    pub cut: bool,
 }
 
-const COLUMNS: &str = "id, project_id, profile_id, title, state, error, acp_session_id, \
-                       resume_token, holder_socket, last_applied_seq, created_at, updated_at";
+pub(crate) const COLUMNS: &str = "id, project_id, profile_id, title, state, error, acp_session_id, \
+                       resume_token, holder_socket, last_applied_seq, created_at, updated_at, \
+                       mode, workdir, branch, base_branch, mcp_token_hash, cut";
 
-fn row_to_session(row: &Row) -> Result<SessionRow, StoreError> {
+pub(crate) fn row_to_session(row: &Row) -> Result<SessionRow, StoreError> {
     Ok(SessionRow {
         id: row.get(0)?,
         project_id: row.get(1)?,
@@ -37,6 +50,12 @@ fn row_to_session(row: &Row) -> Result<SessionRow, StoreError> {
         last_applied_seq: from_db(row.get(9)?)?,
         created_at: from_db(row.get(10)?)?,
         updated_at: from_db(row.get(11)?)?,
+        mode: row.get(12)?,
+        workdir: row.get(13)?,
+        branch: row.get(14)?,
+        base_branch: row.get(15)?,
+        mcp_token_hash: row.get(16)?,
+        cut: row.get(17)?,
     })
 }
 
@@ -45,8 +64,8 @@ fn row_to_session(row: &Row) -> Result<SessionRow, StoreError> {
 pub fn insert_session(tx: &Transaction, session: &SessionRow) -> Result<(), StoreError> {
     tx.execute(
         "INSERT INTO sessions (id, project_id, profile_id, title, state, error, \
-         acp_session_id, resume_token, holder_socket, last_applied_seq, created_at, updated_at) \
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12)",
+         acp_session_id, resume_token, holder_socket, last_applied_seq, created_at, updated_at, mode, workdir, branch, base_branch, mcp_token_hash, cut) \
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18)",
         params![
             session.id,
             session.project_id,
@@ -59,7 +78,13 @@ pub fn insert_session(tx: &Transaction, session: &SessionRow) -> Result<(), Stor
             session.holder_socket,
             to_db(session.last_applied_seq)?,
             to_db(session.created_at)?,
-            to_db(session.updated_at)?
+            to_db(session.updated_at)?,
+            session.mode,
+            session.workdir,
+            session.branch,
+            session.base_branch,
+            session.mcp_token_hash,
+            session.cut
         ],
     )
     .map_err(conflict_on_unique)?;
@@ -95,7 +120,7 @@ pub fn get_session(reader: &Reader, id: &str) -> Result<Option<SessionRow>, Stor
     rows.next()?.map(row_to_session).transpose()
 }
 
-fn expect_one(changed: usize) -> Result<(), StoreError> {
+pub(crate) fn expect_one(changed: usize) -> Result<(), StoreError> {
     if changed == 0 {
         return Err(StoreError::NotFound);
     }

@@ -38,8 +38,14 @@ async fn store_with_session() -> (tempfile::TempDir, Store) {
                     resume_token: None,
                     holder_socket: None,
                     last_applied_seq: 0,
-                    created_at: 1,
-                    updated_at: 1,
+                    created_at: 2,
+                    updated_at: 3,
+                    mode: "project-root".into(),
+                    workdir: None,
+                    branch: None,
+                    base_branch: None,
+                    mcp_token_hash: None,
+                    cut: false,
                 },
             )
         })
