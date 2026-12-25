@@ -184,14 +184,21 @@ fn exit_code(claude: &Weak<Claude>) -> i32 {
 
     tracing::warn!("claude closed its stdout but lingers: killing it");
 
-    let mut child = locked(&me.child);
+    stop(&mut locked(&me.child))
+}
 
-    // Reaping a killed child returns at once.
-    if child.kill().is_ok() {
-        let _reaped = child.wait();
+/// Kills `child` and reaps it (at once, once killed); its exit status, 1 for a signal.
+fn stop(child: &mut Child) -> i32 {
+    // A child that exited just before the kill still has its own status to reap.
+    if let Err(error) = child.kill() {
+        tracing::debug!(%error, "claude was already gone");
     }
 
-    1
+    child
+        .wait()
+        .ok()
+        .and_then(|status| status.code())
+        .unwrap_or(1)
 }
 
 impl Backend for Claude {
@@ -239,5 +246,23 @@ impl Drop for Claude {
         if let Err(error) = locked(&self.child).kill() {
             tracing::debug!(%error, "claude was already gone");
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn stopping_a_claude_that_just_exited_reports_its_own_status() {
+        let mut child = Command::new("/bin/sh")
+            .args(["-c", "exit 7"])
+            .spawn()
+            .unwrap();
+
+        // It exits between the last poll and the kill: unreaped, its status still waits.
+        std::thread::sleep(Duration::from_millis(300));
+
+        assert_eq!(stop(&mut child), 7);
     }
 }

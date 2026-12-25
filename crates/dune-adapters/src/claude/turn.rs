@@ -86,12 +86,15 @@ impl Turn {
         Echo::Other
     }
 
-    /// Records the response for a `result`; `false` when the result ends a turn with no prompt
-    /// of dune's (Claude's own, or one the prompt waits behind), which answers nobody.
+    /// Records the response for a `result`; `false` when it answers nobody. A result before the
+    /// prompt's echo ends Claude's own turn when one runs (`awake`); otherwise it answers the
+    /// prompt, which the CLI may never echo (a slash command it handles itself).
     pub(super) fn record(&mut self, response: Value) -> bool {
-        if self.done.is_none() || !self.taken {
-            self.awake = false;
+        let own_turn = !self.taken && self.awake;
 
+        self.awake = false;
+
+        if self.done.is_none() || own_turn {
             return false;
         }
 
@@ -280,5 +283,17 @@ mod tests {
         let (_, result) = turn.take_finish().unwrap();
 
         assert_eq!(result, json!({"stopReason": "cancelled"}));
+    }
+
+    #[test]
+    fn a_result_with_no_echo_and_no_own_turn_answers_the_prompt() {
+        let mut turn = Turn::default();
+
+        assert!(turn.begin(Box::new(|_| {}), "p").is_ok());
+        assert!(
+            turn.record(json!({"stopReason": "end_turn"})),
+            "a slash command is never echoed"
+        );
+        assert!(turn.take_finish().is_some());
     }
 }
