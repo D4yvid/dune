@@ -8,6 +8,7 @@ import SidebarItem from '../components/SidebarItem.svelte';
 import DocFolderList from './DocFolderList.svelte';
 import { docTree, folderOf } from './doc-tree.ts';
 import { liveWorkspace, pendingIn } from './live.svelte.ts';
+import { terminalsOf } from './terminal/sessions.svelte.ts';
 import { CODEBASE, PROJECT } from './tools.ts';
 
 let { projectId, activePath }: { projectId: string; activePath: string } = $props();
@@ -45,6 +46,7 @@ const data = $derived.by(() => {
   };
 });
 const base = $derived(`/p/${projectId}`);
+const openTerminals = $derived(terminalsOf(projectId).tabs.length);
 /** Folders the owner opened or closed; the rest follow the open doc. */
 let toggled = $state<Record<string, boolean>>({});
 const activeFolders = $derived(
@@ -119,6 +121,7 @@ const toggle = (path: string) => {
   {#each CODEBASE as tool (tool.id)}
     <SidebarItem icon={tool.icon} href="{base}/t/{tool.id}" active={activePath === `${base}/t/${tool.id}`}>
       {tool.label}
+      {#snippet badge()}{#if tool.id === 'terminal' && openTerminals > 0}<Badge>{openTerminals}</Badge>{/if}{/snippet}
     </SidebarItem>
   {/each}
 

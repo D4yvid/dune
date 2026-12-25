@@ -1,36 +1,32 @@
 <script lang="ts">
 import { Tabs } from 'bits-ui';
 import Icon from '../components/Icon.svelte';
+import { onMount } from 'svelte';
+import {
+  closeTerminal,
+  openTerminal,
+  selectTerminal,
+  terminalsOf,
+} from './terminal/sessions.svelte.ts';
 import TerminalTool from './TerminalTool.svelte';
 
 /** Terminal tabs in the pane's top bar; each tab keeps its own shell while hidden. */
 let { projectId }: { projectId: string } = $props();
 
-type Tab = { id: string; title: string };
+const terms = $derived(terminalsOf(projectId));
+const active = $derived(terms.active);
 
-let count = 1;
-let tabs = $state<Tab[]>([{ id: 't1', title: 'shell 1' }]);
-let active = $state('t1');
-
-function add() {
-  count++;
-  const tab = { id: `t${count}`, title: `shell ${count}` };
-  tabs = [...tabs, tab];
-  active = tab.id;
-}
-
-function close(id: string) {
-  const index = tabs.findIndex((t) => t.id === id);
-  tabs = tabs.filter((t) => t.id !== id);
-
-  if (active === id) active = (tabs[index] ?? tabs[index - 1])?.id ?? '';
-}
+onMount(() => {
+  if (terminalsOf(projectId).tabs.length === 0) openTerminal(projectId);
+});
+const add = () => openTerminal(projectId);
+const close = (id: string) => closeTerminal(projectId, id);
 </script>
 
-<Tabs.Root bind:value={active} class="terminal-tabs">
+<Tabs.Root value={active} onValueChange={(v) => selectTerminal(projectId, v)} class="terminal-tabs">
   <div class="bar">
     <Tabs.List class="tab-list" aria-label="Terminals">
-      {#each tabs as tab (tab.id)}
+      {#each terms.tabs as tab (tab.id)}
         <span class="tab" data-active={active === tab.id}>
           <Tabs.Trigger value={tab.id} class="tab-trigger">
             <Icon name="terminal" />
@@ -46,10 +42,10 @@ function close(id: string) {
     <span class="where">/work/{projectId}</span>
   </div>
 
-  {#each tabs as tab (tab.id)}
+  {#each terms.tabs as tab (tab.id)}
     <!-- Every shell stays mounted (its scrollback lives in xterm); only the active one shows. -->
     <div class="tab-panel" role="tabpanel" aria-label={tab.title} hidden={active !== tab.id}>
-      <TerminalTool {projectId} />
+      <TerminalTool {projectId} tabId={tab.id} />
     </div>
   {:else}
     <div class="none">
