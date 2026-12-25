@@ -28,9 +28,9 @@ test('lists inbox, notifications, channels with threads and closed count, views,
   await userEvent.click(screen.getByRole('button', { name: 'plans' }));
   expect(link(/plan v2: WA login/)).toHaveAttribute('href', '/p/club-device/d/plan-v2');
   expect(within(link(/plan v2: WA login/)).getByText('approve')).toBeInTheDocument();
-  expect(link('codegraph')).toHaveAttribute('href', '/p/club-device/t/codegraph');
-  expect(link('skills · 7')).toHaveAttribute('href', '/p/club-device/t/skills');
-  expect(link('machines')).toHaveAttribute('href', '/p/club-device/t/machines');
+  expect(link('Symbols')).toHaveAttribute('href', '/p/club-device/t/symbols');
+  expect(link('Skills · 7')).toHaveAttribute('href', '/p/club-device/t/skills');
+  expect(link('Machines')).toHaveAttribute('href', '/p/club-device/t/machines');
 });
 
 test('marks the active entry', () => {

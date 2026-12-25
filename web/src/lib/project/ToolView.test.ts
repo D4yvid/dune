@@ -6,7 +6,7 @@ import ToolView from './ToolView.svelte';
 const open = (toolId: string) => render(ToolView, { projectId: 'club-device', toolId });
 
 test('codegraph filters by name and file', async () => {
-  open('codegraph');
+  open('symbols');
 
   expect(screen.getAllByRole('row').length).toBeGreaterThan(10);
   await userEvent.type(screen.getByRole('searchbox', { name: 'Search symbols' }), 'TokenStore');
@@ -20,7 +20,7 @@ test('codegraph filters by name and file', async () => {
 test('skills list name, scope and description', () => {
   open('skills');
 
-  expect(screen.getByRole('heading', { level: 1, name: 'skills · 7' })).toBeInTheDocument();
+  expect(screen.getByRole('heading', { level: 1, name: 'Skills · 7' })).toBeInTheDocument();
   expect(screen.getByText('android-keystore')).toBeInTheDocument();
   expect(screen.getAllByText('project')).toHaveLength(3);
   expect(screen.getByText('Write the failing test first')).toBeInTheDocument();

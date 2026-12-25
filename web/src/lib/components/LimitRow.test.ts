@@ -1,8 +1,9 @@
 import { render, screen } from '@testing-library/svelte';
+import userEvent from '@testing-library/user-event';
 import { expect, test } from 'vitest';
 import LimitRow from './LimitRow.svelte';
 
-test('shows the agent with its 5-hour and weekly use and when each resets', () => {
+test('closed it shows the 5-hour use; open, every limit and when each resets', async () => {
   render(LimitRow, {
     name: 'Claude Code',
     logo: '/brands/agents/claude-code.svg',
@@ -10,7 +11,9 @@ test('shows the agent with its 5-hour and weekly use and when each resets', () =
     week: { pct: 18, resets: 'in 3d' },
   });
 
-  expect(screen.getByText('Claude Code')).toBeInTheDocument();
+  expect(screen.getByText('42%')).toBeInTheDocument();
+  expect(screen.queryByRole('meter')).toBeNull();
+  await userEvent.click(screen.getByRole('button', { name: /Claude Code/ }));
   expect(screen.getByRole('meter', { name: 'Claude Code 5h' })).toHaveAttribute(
     'aria-valuenow',
     '42',

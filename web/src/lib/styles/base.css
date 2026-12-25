@@ -171,6 +171,14 @@ textarea.grow::placeholder {
   color: var(--grey-dim);
 }
 
+/* A highlighted card in a side panel: limits, machines. */
+.side-card {
+  margin: var(--space-2) var(--space-6);
+  padding: var(--space-4) var(--space-5);
+  border: 1px solid var(--bg3);
+  background: var(--bg0);
+}
+
 /* The square icon buttons of a message composer: attach and send. */
 .composer-button {
   display: grid;

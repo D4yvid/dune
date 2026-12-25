@@ -8,11 +8,13 @@ import StatusSquare from './StatusSquare.svelte';
 let { machine, users }: { machine: Machine; users: Agent[] } = $props();
 </script>
 
-<div class="row">
+<div class="row side-card">
   <StatusSquare status={users.length > 0 ? 'working' : 'idle'} size={10} />
   <div class="text">
     <span class="name">{machine.name}</span>
-    {#if machine.usage}
+    {#if users.length === 0}
+      <span class="idle">idle</span>
+    {:else if machine.usage}
       <span class="stats">
         <StatBar value={machine.usage.cpu_pct} tone="cpu" compact size="small" />
         <StatBar value={machine.usage.mem_pct} tone="mem" compact size="small" />
@@ -30,7 +32,11 @@ let { machine, users }: { machine: Machine; users: Agent[] } = $props();
     display: flex;
     align-items: center;
     gap: var(--space-4);
-    padding: var(--space-2) var(--space-6);
+  }
+
+  .idle {
+    color: var(--grey-dim);
+    font-size: var(--text-small);
   }
 
   .text {

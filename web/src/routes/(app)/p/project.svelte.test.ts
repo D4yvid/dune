@@ -96,11 +96,11 @@ test('a view is a pushed level showing the view', async () => {
 test('a tool is a pushed level showing the tool', async () => {
   const { load } = await import('./[project]/t/[tool]/+page.ts');
   const { default: Page } = await import('./[project]/t/[tool]/+page.svelte');
-  const data = load({ params: { project: 'club-device', tool: 'codegraph' } });
+  const data = load({ params: { project: 'club-device', tool: 'symbols' } });
   render(Page, { data });
 
   expect(data.pushed).toBe(true);
-  expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent('codegraph');
+  expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent('Symbols');
 });
 
 test.each(['inbox', 'people'])('/p/<unknown>/%s shows Project not found', async (route) => {

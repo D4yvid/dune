@@ -83,7 +83,7 @@ const projectId = $derived.by(() => {
 </script>
 
 {#snippet people()}
-  {#if projectId}<PeoplePanel {projectId} />{/if}
+  {#if projectId}<PeoplePanel {projectId} threadId={page.params.thread} />{/if}
 {/snippet}
 
 {#if ready}

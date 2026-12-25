@@ -8,31 +8,42 @@ import SectionHeader from '../components/SectionHeader.svelte';
 import TeamGroup from '../components/TeamGroup.svelte';
 import { type IconName, iconPaths } from '../icons/paths.ts';
 import type { Agent } from '../proto/Agent.ts';
+import type { Machine } from '../proto/Machine.ts';
 import { pickerAgents } from '../home/agents.ts';
 import { liveWorkspace } from './live.svelte.ts';
 import { resetIn } from './reset-in.ts';
 import { teamTone } from './team-tone.ts';
 
-let { projectId }: { projectId: string } = $props();
+let {
+  projectId,
+  threadId,
+}: {
+  projectId: string /** The open chat: Team lists only who can post there. */;
+  threadId?: string;
+} = $props();
 
 const live = liveWorkspace();
 
 const data = $derived.by(() => {
   void live.revision;
   const agents = workspace.agents(projectId);
-  const teams = workspace.teams(projectId).map((team) => ({
-    team,
-    members: agents
-      .filter((a) => a.team_id === team.id)
-      .sort((a, b) => Number(b.name === team.lead) - Number(a.name === team.lead)),
-  }));
+  const thread = threadId ? workspace.threads(projectId).find((t) => t.id === threadId) : undefined;
+  const allowed = (a: Agent) => !thread || thread.participants.includes(a.name);
+  const teams = workspace
+    .teams(projectId)
+    .map((team) => ({
+      team,
+      members: agents
+        .filter((a) => a.team_id === team.id && allowed(a))
+        .sort((a, b) => Number(b.name === team.lead) - Number(a.name === team.lead)),
+    }))
+    .filter(({ members }) => members.length > 0);
 
   const names = new Set(agents.map((a) => a.name));
-  const machines = workspace.machines();
-  const used = machines.filter((m) => m.used_by.some((n) => names.has(n)));
-  const idle = machines.filter((m) => !used.includes(m));
+  const busy = (m: Machine) => m.used_by.some((n) => names.has(n));
+  const machines = [...workspace.machines()].sort((a, b) => Number(busy(b)) - Number(busy(a)));
 
-  return { agents, teams, used, idle };
+  return { agents, teams, machines };
 });
 
 /** Limits of the installed engines (all of them before any is installed). */
@@ -79,12 +90,9 @@ const usersOf = (usedBy: string[]): Agent[] => data.agents.filter((a) => usedBy.
 
   <section aria-label="Machines">
     <SectionHeader>MACHINES</SectionHeader>
-    {#each data.used as machine (machine.id)}
+    {#each data.machines as machine (machine.id)}
       <MachineRow {machine} users={usersOf(machine.used_by)} />
     {/each}
-    {#if data.idle.length > 0}
-      <p class="idle">+ {data.idle.length} idle · {data.idle.map((m) => m.name).join(', ')}</p>
-    {/if}
   </section>
 </div>
 
@@ -93,9 +101,4 @@ const usersOf = (usedBy: string[]): Agent[] => data.agents.filter((a) => usedBy.
     padding-bottom: var(--space-6);
   }
 
-  .idle {
-    padding: var(--space-2) var(--space-6);
-    color: var(--grey-dim);
-    font-size: var(--text-small);
-  }
 </style>

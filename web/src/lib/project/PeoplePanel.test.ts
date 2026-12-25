@@ -19,14 +19,21 @@ test('teams with the lead first, collapsible', async () => {
   expect(screen.queryByText('Mark')).toBeNull();
 });
 
-test('machines in use, then the idle line', () => {
+test('every machine, busy first; idle ones say so', () => {
   render(PeoplePanel, { projectId: 'club-device' });
 
   const machines = within(screen.getByRole('region', { name: 'Machines' }));
 
   expect(machines.getByText('build-box')).toBeInTheDocument();
-  expect(machines.getByText('devbox')).toBeInTheDocument();
-  expect(machines.getByText('+ 2 idle · mac, prod')).toBeInTheDocument();
+  expect(machines.getByText('mac')).toBeInTheDocument();
+  expect(machines.getAllByText('idle')).toHaveLength(2);
+});
+
+test('in a chat, Team lists only who can post there', () => {
+  render(PeoplePanel, { projectId: 'club-device', threadId: 'club-chat' });
+
+  expect(screen.getByRole('button', { name: /Leads/ })).toBeInTheDocument();
+  expect(screen.queryByRole('button', { name: /Devs/ })).toBeNull();
 });
 
 test('each member opens a hover card', () => {
@@ -42,6 +49,10 @@ test('limits of each agent sit above the machines', () => {
     s.getAttribute('aria-label'),
   );
 
-  expect(limits.getByRole('meter', { name: 'Claude Code 5h' })).toBeInTheDocument();
+  expect(limits.getByRole('button', { name: /Claude Code/ })).toHaveAttribute(
+    'aria-expanded',
+    'false',
+  );
+
   expect(regions.indexOf('Limits')).toBe(regions.indexOf('Machines') - 1);
 });

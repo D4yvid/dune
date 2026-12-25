@@ -7,6 +7,7 @@ import SidebarItem from '../components/SidebarItem.svelte';
 import DocFolderList from './DocFolderList.svelte';
 import { docTree, folderOf } from './doc-tree.ts';
 import { liveWorkspace, pendingIn } from './live.svelte.ts';
+import { CODEBASE, PROJECT } from './tools.ts';
 
 let { projectId, activePath }: { projectId: string; activePath: string } = $props();
 
@@ -101,16 +102,19 @@ const toggle = (path: string) => {
     <DocFolderList folder={docTree(data.docs)} {base} {activePath} pending={data.pendingDocs} {isOpen} {toggle} />
   {/if}
 
+  <SectionHeader>CODEBASE</SectionHeader>
+  {#each CODEBASE as tool (tool.id)}
+    <SidebarItem icon={tool.icon} href="{base}/t/{tool.id}" active={activePath === `${base}/t/${tool.id}`}>
+      {tool.label}
+    </SidebarItem>
+  {/each}
+
   <SectionHeader>PROJECT</SectionHeader>
-  <SidebarItem icon="circuit-board" href="{base}/t/codegraph" active={activePath === `${base}/t/codegraph`}>
-    codegraph
-  </SidebarItem>
-  <SidebarItem icon="wand" href="{base}/t/skills" active={activePath === `${base}/t/skills`}>
-    skills · {data.skills}
-  </SidebarItem>
-  <SidebarItem icon="server" href="{base}/t/machines" active={activePath === `${base}/t/machines`}>
-    machines
-  </SidebarItem>
+  {#each PROJECT as tool (tool.id)}
+    <SidebarItem icon={tool.icon} href="{base}/t/{tool.id}" active={activePath === `${base}/t/${tool.id}`}>
+      {tool.id === 'skills' ? `${tool.label} · ${data.skills}` : tool.label}
+    </SidebarItem>
+  {/each}
 </nav>
 
 <style>
