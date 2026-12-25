@@ -1,0 +1,53 @@
+/* v9 design tokens (docs/design/reference/main-screen-v9.html). Gruvbox Material Dark. */
+:root {
+  /* Surfaces */
+  --bg-rail: #141414;
+  --bg-dim: #1b1b1b;
+  --bg0: #282828;
+  --bg1: #32302f;
+  --bg3: #45403d;
+  --bg-purple: #443840;
+  --border-mention: #5a4a54;
+
+  /* Text */
+  --fg: #ddc7a1;
+  --fg-bright: #fbf1c7;
+
+  /* Accents */
+  --red: #ea6962;
+  --orange: #e78a4e;
+  --yellow: #d8a657;
+  --green: #a9b665;
+  --aqua: #89b482;
+  --blue: #7daea3;
+  --purple: #d3869b;
+  --grey: #928374;
+  --grey-dim: #7c6f64;
+
+  /* Type */
+  --font-mono: "Scientifica", "Scientifica Nerd Font", monospace;
+  /* The only three font sizes in the app. */
+  --text: 16.5px;
+  --text-small: 14px;
+  --text-tiny: 11px;
+  /* Only the name on the login screen: 3× the font's 11px design size. */
+  --text-display: 33px;
+  --leading: 1.45;
+
+  /* Spacing */
+  --space-1: 2px;
+  --space-2: 4px;
+  --space-3: 6px;
+  --space-4: 8px;
+  --space-5: 10px;
+  --space-6: 12px;
+  --space-7: 14px;
+
+  /* Shape and layout */
+  --accent-w: 2px;
+  --rail-w: 64px;
+  --side-w: 260px;
+  --right-w: 290px;
+  --bar-h: 34px;
+  --head-h: 38px;
+}

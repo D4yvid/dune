@@ -1,0 +1,1 @@
+{"v":1,"seq":11,"ts":1735000000006,"type":"machine.updated","data":{"id":"m1","name":"devbox","kind":"node","online":true,"version":"0.1.0","usage":{"cpu_pct":12.5,"mem_pct":40.0,"disk_pct":71.25},"used_by":["atlas"]}}

@@ -1,0 +1,161 @@
+/*
+ * Native PWA root discipline (from whup), with dune tokens.
+ * Viewport lock-down is scoped to html[data-pwa-root] so non-app pages keep normal scrolling.
+ */
+
+@layer base {
+  :root {
+    --pwa-safe-top: env(safe-area-inset-top, 0px);
+    --pwa-safe-bottom: env(safe-area-inset-bottom, 0px);
+    --pwa-safe-left: env(safe-area-inset-left, 0px);
+    --pwa-safe-right: env(safe-area-inset-right, 0px);
+    --pwa-hit: 2.75rem;
+  }
+
+  html {
+    overflow-x: clip;
+    background-color: var(--bg-dim);
+    color: var(--fg);
+    caret-color: var(--purple);
+  }
+
+  :focus:not(:focus-visible) {
+    outline: none;
+  }
+
+  :is(
+    button,
+    a[href],
+    summary,
+    select,
+    label:has(input),
+    [role="button"],
+    [role="link"],
+    [role="tab"],
+    [role="menuitem"],
+    [role="option"],
+    [role="switch"],
+    [role="checkbox"],
+    [role="radio"],
+    input:is([type="checkbox"], [type="radio"], [type="file"], [type="range"])
+  ) {
+    cursor: pointer;
+  }
+
+  :is(button, select, input, [role]):is(:disabled, [aria-disabled="true"], [data-disabled]),
+  label:has(input:disabled) {
+    cursor: default;
+  }
+
+  .tabular {
+    font-variant-numeric: tabular-nums;
+  }
+
+  html[data-pwa-root],
+  html[data-pwa-root] body {
+    margin: 0;
+    height: 100%;
+    width: 100%;
+    background-color: var(--bg-dim);
+    overflow: hidden;
+    overflow-x: clip;
+    overscroll-behavior: none;
+    touch-action: manipulation;
+    -webkit-tap-highlight-color: transparent;
+    -webkit-touch-callout: none;
+    -webkit-text-size-adjust: 100%;
+    text-size-adjust: 100%;
+    user-select: none;
+    -webkit-user-select: none;
+  }
+
+  html[data-pwa-root] :is(.overflow-y-auto, .overflow-auto) {
+    overscroll-behavior-y: contain;
+  }
+
+  html[data-pwa-root] * {
+    user-select: none;
+    -webkit-user-select: none;
+    -webkit-touch-callout: none;
+  }
+
+  html[data-pwa-root]
+    :where(
+      input:focus,
+      textarea:focus,
+      [contenteditable="true"],
+      [contenteditable="true"] *,
+      [data-selectable="true"],
+      [data-selectable="true"] *,
+      .selectable,
+      .selectable *
+    ) {
+    user-select: text;
+    -webkit-user-select: text;
+    -webkit-touch-callout: default;
+  }
+
+  :where(input, textarea, select) {
+    font-size: var(--text);
+  }
+
+  html[data-pwa-root] [data-pwa-top-strip] {
+    display: none;
+  }
+
+  [data-ssr-titlebar] {
+    display: none;
+  }
+
+  @media (display-mode: window-controls-overlay) {
+    [data-ssr-titlebar] {
+      display: flex;
+      position: relative;
+      align-items: center;
+      width: 100svw;
+      max-width: 100%;
+      flex-shrink: 0;
+      height: max(calc(env(titlebar-area-y, 0px) + env(titlebar-area-height, 2.5rem)), 2.5rem);
+      padding-left: calc(env(titlebar-area-x, 0px) + 0.75rem);
+      padding-right: calc(
+        100svw -
+        env(titlebar-area-x, 0px) -
+        env(titlebar-area-width, 100svw) +
+        0.75rem
+      );
+      background-color: var(--bg-dim);
+      -webkit-app-region: drag;
+    }
+  }
+
+  @media (display-mode: standalone) {
+    html[data-pwa-root] [data-pwa-top-strip] {
+      display: block;
+      position: fixed;
+      top: 0;
+      left: 0;
+      right: 0;
+      height: max(var(--pwa-safe-top, 0px), 6px);
+      background-color: var(--bg-dim);
+      z-index: 30;
+      pointer-events: none;
+    }
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    *,
+    *::before,
+    *::after {
+      scroll-behavior: auto;
+    }
+  }
+}
+
+html[data-ios-back="true"] *,
+html[data-ios-back="true"] *::before,
+html[data-ios-back="true"] *::after {
+  transition-duration: 0s;
+  transition-delay: 0s;
+  animation-duration: 0s;
+  animation-delay: 0s;
+}

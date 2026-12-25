@@ -1,0 +1,1 @@
+{"v":1,"seq":10,"ts":1735000000005,"type":"work_item.updated","data":{"id":"w1","project_id":"p1","title":"Fix login","kind":"bug","state":"in_progress","priority":2,"severity":"high","creator":"owner","assignee":"hector","team_id":"t1","depends_on":["w0"],"thread_id":"th2"}}

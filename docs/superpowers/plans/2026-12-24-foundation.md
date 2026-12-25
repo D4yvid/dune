@@ -8,7 +8,7 @@
 
 **Tech Stack:** Rust (edition 2024, stable), tokio, axum (with `ws`), serde / serde_json, ts-rs, rusqlite (`bundled`), argon2, clap, directories, tracing, thiserror, proptest, tokio-tungstenite (tests), cargo-nextest, cargo-machete, jscpd (via bun), bun + TypeScript (type-check of generated bindings).
 
-**Spec:** `docs/superpowers/specs/2026-12-24-dune-design.md` (Part I §5, §12.1, §20, §21; Part II §2, §4, §5, §6, §7.5, §8).
+**Spec:** `docs/superpowers/specs/2026-12-24-core-design.md` (§2, §4, §5, §6, §7.5, §8) and the system design `docs/DESIGN.md` (§5, §12.1, §20, §21, §25.1).
 
 ## Global Constraints
 
@@ -115,7 +115,7 @@ git add -A && git commit -m "chore: set up workspace and quality gate"
   - `pub struct ResultData { pub id: String, pub reply: Reply }`; `pub enum Reply` `#[serde(tag = "kind")]`: `DeviceList { devices: Vec<Device> }`, `Ok` (`"ok"`), `Pong`, `#[serde(other)] Unknown`.
   - `pub struct ErrorData { pub id: Option<String>, pub code: ErrorCode, pub message: String }`; `pub enum ErrorCode` `#[serde(rename_all = "snake_case")]`: `BadRequest, UnknownCommand, Unauthorized, NotAvailable, UnsupportedProtocol, RateLimited, Internal`, `#[serde(other)] Unknown`.
   - `pub enum ClientFrame { Hello(Hello), Command(CommandFrame) }` `#[serde(tag = "type")]`.
-  - `pub fn decode_client(text: &str) -> Result<ClientFrame, WireError>`; `pub fn encode_envelope(env: &Envelope) -> String`.
+  - `pub fn decode_client(text: &str) -> Result<ClientFrame, WireError>`; `pub fn encode_envelope(env: &Envelope) -> String`. (Later replaced by `pub fn try_encode_envelope(env: &Envelope) -> Result<String, WireError>`; `encode_envelope` was removed so encode errors cannot be swallowed.)
   - `pub struct StreamFrame { pub stream: u32, pub seq: u32, pub payload: Vec<u8> }`; `pub fn encode_stream(f: &StreamFrame) -> Vec<u8>`; `pub fn decode_stream(bytes: &[u8]) -> Result<StreamFrame, WireError>` (first byte must be `0x02`; header 9 bytes).
   - `pub enum WireError { InvalidJson(String), UnknownFrameType(String), BadStreamHeader }` (thiserror).
   - `pub struct Device { pub id: String, pub name: String, pub created_at: u64, pub last_seen: Option<u64> }` (in `model/device.rs`, created here).

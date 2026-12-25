@@ -1,0 +1,1 @@
+{"v":1,"seq":5,"ts":1735000000000,"type":"result","data":{"id":"c1","reply":{"kind":"device.list","devices":[{"id":"d1","name":"Phone","created_at":1734000000000,"last_seen":null}]}}}

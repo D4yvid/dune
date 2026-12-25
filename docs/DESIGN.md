@@ -1,14 +1,9 @@
-# dune: design
+# dune: system design
 
-Status: draft, pending owner approval
-Date: 2026-12-24
+Status: approved by the owner (2026-12-24). This is a living document: it changes when a decision changes, through a pull request.
 License: AGPL-3.0-only (code reused from moe, which is AGPL-3.0-only)
 
-This document has two parts. **Part I** is the umbrella design: the intent, every decision made so far, and how the pieces fit together. **Part II** is the detailed design of the first milestone, the core, which is what gets planned and built first. The other milestones get their own detailed design when their turn comes.
-
----
-
-# Part I: umbrella design
+This is the system design: the intent, every decision made so far, and how the pieces fit together. Each milestone gets its own detailed spec under `docs/superpowers/specs/`; the first one is the core spec, `docs/superpowers/specs/2026-12-24-core-design.md`.
 
 ## 1. Intent
 
@@ -30,7 +25,7 @@ The reference implementation for many mechanisms is **moe** (https://github.com/
 6. Strict quality: full TDD, property-based testing, fuzzing, mutation testing, pentesting of every feature.
 7. Understand any document the owner drops in, whatever the underlying agent supports.
 8. Agent-made views (with live JS widgets, device and simulator streams), published documents, an agents-only design tool.
-9. A frontend that is real-time everywhere, fully customizable (even layout, by agents), PWA-first and optimized for every device.
+9. A frontend that is real-time everywhere, PWA-first and optimized for every device, with the fixed v9 design.
 10. Work on several machines (devbox, build boxes, production, a Mac) under explicit per-project permissions.
 
 ## 3. Non-goals
@@ -46,7 +41,6 @@ The reference implementation for many mechanisms is **moe** (https://github.com/
 - The owner has to babysit sessions turn by turn.
 - The owner approves things without seeing their context (approvals outside the conversation).
 - An agent edits the logbook, rewrites history, or reaches a machine its project did not allow.
-- A broken frontend customization locks the owner out of the UI.
 - Docs silently drift from the code.
 - Anything technical in Portuguese.
 
@@ -346,7 +340,7 @@ The owner's reference for code quality is his repository `D4yvid/imobiliaria-sw`
 
 **dune's own repo (Rust + SvelteKit)** applies this baseline: `web/` copies the reference repo's Biome/ESLint/knip/jscpd configuration; the Rust crates use a strict `rustfmt.toml`, Clippy with `cognitive_complexity` ≤ 15 and denials for `unwrap`/`expect` outside tests and unchecked `as` casts (the Rust equivalent of type escape hatches), `unsafe` forbidden unless an ADR allows it (checked mechanically: a `SAFETY:` comment with an `adr` directive, §11.9), a file-length check (≤ 300 lines), jscpd for duplication, `cargo machete` for unused dependencies, and crate dependency rules (e.g. `dune-core` and `dune-proto` have no I/O dependencies).
 
-The reference repo's committed files contain no agent-blocking hooks; the owner mentioned hooks that stop agents from doing certain things, which are probably in an uncommitted local config. dune's equivalent is the guard (Part II §7.3) plus the rule checks above.
+The reference repo's committed files contain no agent-blocking hooks; the owner mentioned hooks that stop agents from doing certain things, which are probably in an uncommitted local config. dune's equivalent is the guard (core spec §7.3) plus the rule checks above.
 
 ## 13. Machines
 
@@ -354,11 +348,11 @@ The reference repo's committed files contain no agent-blocking hooks; the owner 
 - **Two kinds of machines** (decided by the owner):
   - **Node machines** run real tasks. They have the `dune node` binary, which the daemon installs and upgrades over ssh, checking its hash (moe's `devbox add` flow). `dune node` hosts the remote PTYs (so a run survives a dropped ssh connection), runs `run_task` (code sent as a parentless commit over git+ssh, moe ADR 0124), keeps its own process registry, and answers the machine API live: version, OS, arch, toolchains, uptime, CPU, memory, disk, load, GPU if any. Examples: the build-box, the Mac (needs an aarch64 macOS build of `dune node`).
   - **SSH targets** have nothing installed. dune runs plain ssh commands on them (`remote_exec`, deploy commands) in a PTY through `ssh -tt`; their info and stats come from one-shot ssh commands (`/proc` on Linux, `vm_stat`/`sysctl` on macOS), coarser, sampled only while watched, and they have no dune version. Example: production.
-- **Machine API** (same interface for both kinds; fields an SSH target cannot provide are absent): `machine.info` (kind, version, OS, arch, toolchains, uptime, reachability), `machine.usage` (live CPU, memory, disk, load, GPU; subscribe/unsubscribe like §3.1 of Part II), `machine.processes` (node machines only).
+- **Machine API** (same interface for both kinds; fields an SSH target cannot provide are absent): `machine.info` (kind, version, OS, arch, toolchains, uptime, reachability), `machine.usage` (live CPU, memory, disk, load, GPU; subscribe/unsubscribe like §3.1 of the core spec), `machine.processes` (node machines only).
 - **Per-project allow list**: each project lists the machines its agents may use (e.g. `club-device` may use `build-box`; every project has the devbox by default).
 - **Access levels per machine per project**: `tasks` (only declared tasks), `shell` (free shell), `ask` (owner approves each use). Production starts at `ask`.
 - **Agents run on the devbox**; other machines are execution targets.
-- **The devbox is a machine too**: a built-in node machine (default name `devbox`, renamable, cannot be removed) that represents the server dune runs on. The daemon acts as its node in-process (no ssh, no separate install). Work on the devbox goes through the same tools as any machine: `run_task` and `remote_exec` run there in a PTY with a searchable journal (§13.1), appear in the machine API and the environment history, and follow the same per-project access levels. Commands run as the agent Unix user (Part II §7), in the session's worktree. Every project gets the devbox in its allow list by default (`tasks` and `shell`), so a project with no other machines does all its work there.
+- **The devbox is a machine too**: a built-in node machine (default name `devbox`, renamable, cannot be removed) that represents the server dune runs on. The daemon acts as its node in-process (no ssh, no separate install). Work on the devbox goes through the same tools as any machine: `run_task` and `remote_exec` run there in a PTY with a searchable journal (§13.1), appear in the machine API and the environment history, and follow the same per-project access levels. Commands run as the agent Unix user (core spec §7), in the session's worktree. Every project gets the devbox in its allow list by default (`tasks` and `shell`), so a project with no other machines does all its work there.
 - **Heavy commands go through `run_task`** (moe ADR 0116): declared tasks, a queue per kind, a detached runner, logs and first errors returned to the agent; the agent ends its turn and hears back. Code is sent as a parentless commit over git+ssh (moe ADR 0124). The project's chosen machine also runs its gates (moe ADR 0134).
 - **Deploys and migrations always need owner confirmation.**
 - The iOS simulator only runs on macOS: the owner's Mac is a registered machine and streams back (§18).
@@ -468,7 +462,7 @@ The frontend is built separately from the backend; the owner iterates on compone
 - **Team list**: grouped by team (collapsible team headers with the lead first); each agent shows picture with status square, name, and below it the current activity and, if any, the machine in use (server icon + name).
 - **Machines list**: only machines in use; name, colored stats under it (CPU blue, memory purple, disk green, each with its icon and %), pictures of the agents using it on the right; one dim line for idle machines.
 - **Hover card** on any agent picture: picture, name, role, engine/model, current activity, machine, memory size.
-- **Customizable by agents**, including layout. Safeguards: a minimal, immutable **safe mode** (e.g. `/safe`: channel, Pearl chat, "roll back to previous version") no agent can change; every customization versioned and approved like code; one-click rollback; **per-device layouts** (phone, desktop, tablet).
+- **Fixed layout** (decided 2026-12-24, replacing "customizable by agents"): the frontend is v9 as designed, built by hand component by component; agents do not change the layout, so there is no safe mode and no per-device layouts chosen by agents. The layout still adapts to the device (desktop panes, mobile stacked views with back gestures). Agent-made views (§18.1) stay inside their own panes.
 - **Performance**: optimized for every device, down to browser-profiling-driven micro-optimizations; must degrade gracefully on low frame rates and low color depth.
 - The Kindle gets a separate X11 app later (out of scope).
 
@@ -524,16 +518,44 @@ The backlog of the project: every unit of work is a work item, so a big feature 
 
 - dune can create new projects, which start with the §11.1 structure, a default team, rules and tasks.
 - Existing repos can be imported.
+- **`/init`: project environment setup.** Every new or imported project runs `/init` once (the owner can run it again any time from the project channel). It starts a built-in agent type, the *init agent*, a short-lived single agent with no team. It reads what the project uses (manifests and lockfiles such as `Cargo.toml`, `package.json`, `go.mod`, `pyproject.toml`; toolchain files such as `rust-toolchain.toml`, `.tool-versions`, `.nvmrc`; `flake.nix`/`shell.nix`; Dockerfiles; CI workflows; the README's build steps), works out the languages, toolchains and tools the project needs, and writes the project's Nix package set (`.dune/packages.nix`) with only what the global set (core packages, onboarding choices) does not already provide. It then proves the environment inside the agent sandbox by running the project's build and test commands, and records those commands as the project's verify task. It posts a summary in the project channel: what it found, what it added, what it could not resolve. The package set change goes through the normal workflow like any other change (a branch and the owner's merge).
+
+## 25.0 Agent sandbox
+
+Agents run as a separate Unix user inside a filesystem sandbox (mount and PID namespaces, bubblewrap). An agent sees its own project under `/work`, the read-only Nix store with the core packages (§25.3), languages and tools, and its engine's credentials; nothing else of the machine exists for it. Each project manages its own packages through Nix at project level: the agent edits the project's package set and the Nix daemon outside the sandbox installs it, so nothing is installed globally. The command guard stays as a second layer (heavy commands, confirmations). Details: core spec §7.
 
 ## 25.1 Installation
 
-- **For other people, the default way to install dune is a container**: an official Docker image built with Nix (so Nix and scoped tools work inside it out of the box), run with `docker compose up` (a `compose.yaml` in the repo) or a single `docker run`. Volumes keep the data directory (database, journals, attachments), the projects, the engine account logins, and dune's ssh key across upgrades. Inside the image the daemon runs as the dune user and agents as the separate agent user (Part II §7), so isolation works the same as on bare metal. The container itself is the built-in `devbox` machine.
+- **For other people, the default way to install dune is a container**: an official Docker image built with Nix (so Nix and scoped tools work inside it out of the box), run with `docker compose up` (a `compose.yaml` in the repo) or a single `docker run`. Volumes keep the data directory (database, journals, attachments), the projects, the engine account logins, and dune's ssh key across upgrades. Inside the image the daemon runs as the dune user and agents as the separate agent user (core spec §7), so isolation works the same as on bare metal. The container itself is the built-in `devbox` machine.
+- **Projects folder**: the host folder with the owner's projects is bind-mounted at `/work` (compose default `${DUNE_WORK_DIR:-$HOME/work}`); `DUNE_PROJECTS_ROOT=/work`. It is the only host folder dune and its agents can see: everything else in the container is the image plus dune's own volumes. `DUNE_UID`/`DUNE_GID` (default 1000) map the agent user to the host user, so files agents create in `/work` belong to the owner on the host.
+- **Configuration through environment variables**: every `dune serve` option has a `DUNE_*` variable (`DUNE_LISTEN`, `DUNE_DATA_DIR`, `DUNE_FIXTURES`, `DUNE_ALLOWED_ORIGINS`, `DUNE_INSECURE_HTTP`, …); a command-line flag wins over its variable. `DUNE_SERVER_PASSWORD` or, preferred, `DUNE_SERVER_PASSWORD_FILE` (a Docker secret) sets the owner password at start when it differs from the stored one; the value is never logged. `dune owner set-password --stdin` is the alternative.
+- **Rate limits**: per client IP, a request bucket on every HTTP route but health, failure windows for logins and WebSocket token checks, a command bucket per WebSocket connection, and a global cap on concurrent Argon2 checks; all `429 rate_limited`, all configurable through `DUNE_*` variables. WebSocket sessions are capped globally and per device, must send `hello` within a deadline and are pinged so half-open connections are dropped. The client IP is the TCP peer, or the `X-Forwarded-For` address when the peer is in `DUNE_TRUSTED_PROXIES` (a reverse proxy or Tailscale Serve on the host). Details and defaults: `docs/install/docker.md`.
 - **Native install** stays supported (the owner's own setup): the `dune` binary on Linux, with or without Nix.
 - The image is built in CI for x86-64 and aarch64. It is part of the first plan, so the owner runs dune on his devbox with Docker from the start and every later plan is tested there.
 
+## 25.3 Core packages
+
+A small set of **core packages** is always present wherever dune runs agents. They are installed by default through Nix on the machine that runs the dune server and on every node machine: dune installs them into the agent user's Nix profile when it sets up the machine (`dune node` install, native server setup) and checks them at every start, reinstalling what is missing. The Docker image ships with them. On a machine without Nix, dune puts static builds in its tool dir instead. Agents and the harness can rely on them without asking. The first set: **ripgrep**, git, curl, jq, coreutils/findutils, and tree-sitter grammars for the codegraph's tier 2. The set is versioned with dune; adding one is a design change.
+
+The harness builds its own tools on them and gives agents those tools (through the dune MCP server) instead of raw shell use where it can: `search` (ripgrep with structured results: file, line, match, context; respects `.gitignore` and the project's ignore rules), `find_files`, `read_range`, and the task tools of §13.1. Agents can still call `rg` in a shell; the tools are preferred because their output is bounded, structured and cheap in context.
+
+## 25.2 Onboarding
+
+A dune instance that is not set up yet opens an onboarding flow in the frontend instead of the main screen. Steps, each skippable and reachable again later from settings:
+
+1. **Claim the instance.** If no owner password exists (none set by `DUNE_SERVER_PASSWORD[_FILE]` or `owner set-password`), the daemon prints a one-time setup code to its log at start. The first screen asks for that code, then for the owner password. Without the code nobody can claim an instance that is reachable before its owner (the Jupyter/Grafana pattern). The code is single-use and expires when the owner is set.
+2. **Engines.** Pick the agent harnesses to use (Claude Code, Codex, Antigravity, Kimi, …). dune installs them in the agent user's Nix profile (§ engine installation from the UI) and shows progress live.
+3. **Languages and tools.** Pick the languages the owner works in (Rust, TypeScript, Go, Python, …: each brings its toolchain and language server) and the tools agents may use (GitHub CLI, GitLab CLI, cloud CLIs, …) from a catalog. dune installs them the same way, into the agent user's Nix profile, on top of the core packages (§25.3).
+4. **Engine logins.** Log in to each engine with the owner's subscription. dune runs the engine's own login command for the agent user in a PTY (the task-terminal machinery, §13.1). A **login adapter** per engine reads that session: it detects the login URL and any device code, shows them as a card with a "open link" button and, when the engine needs it, a field to paste back the code; the owner never has to touch a terminal. The raw terminal (xterm.js) is always one click away as the fallback, and it is the default for an engine without an adapter. Credentials stay in the engine's own config dir under the agent user's home (an engine account = a config dir, core spec §7).
+5. **Done.** A short summary, then the main screen with a first project prompt.
+
+Everything chosen here can be changed later from settings: add or remove engines, languages and tools at any time, globally or per project.
+
+API: `onboarding.state`, `onboarding.claim`, `engine.available|install|remove`, `tool.available|install|remove`, `engine.login.start|input|cancel` with live events for install progress and login state (`url_ready`, `code_needed`, `logged_in`, `failed`). Builds on plan 2 (engines, PTY) and plan 3 (task terminals); it gets its own plan after them.
+
 ## 26. Milestones
 
-1. **Core**: daemon, holders, ACP client and adapters, store, API, auth, projects, sessions, machines and `run_task`, environment history, the dune MCP skeleton. (Part II.)
+1. **Core**: daemon, holders, ACP client and adapters, store, API, auth, projects, sessions, machines and `run_task`, environment history, the dune MCP skeleton. (the core spec.)
 2. **Team and channel**: teams, roles, Pearl, channel/threads, work items with their threads, leases and dependencies, delivery levels, seen receipts, loop guard, approvals, inbox, workflow mode C, steering.
 3. **Project memory**: docs layout, logbook guard at integration, state machines, dependency sheets, staleness, rules layers, recall/search, pinned facts, agent memory, skills.
 4. **Quality gates**: TDD/property/fuzz/mutation gates, impact-based selection, codegraph (all tiers, RE support), pentest team and findings.
@@ -547,118 +569,10 @@ Frontend track runs in parallel from milestone 1, against the API.
 
 - **Distributed reverse engineering**: integrate RE tools (radare2 first; others such as Ghidra headless later) directly into dune, and split one analysis across several node machines at once. Example: analyze a large binary with radare2 on 8 machines, each taking a share of the functions/sections, with results merged into the project's codegraph and rename map (§16). Builds on node machines (§13), task terminals (§13.1) and the codegraph. Needs its own design when it is scheduled.
 
-- **Agent containers**: each agent gets its own small sandbox machine (an Alpine-based container or micro-VM with Nix for reproducible toolchains) where it works without risking the host: a broken build, a runaway process or an untrusted binary stays inside. Fits the existing model: the container is a node machine (§13) per agent or per session, the agent Unix user (Part II §7) becomes the container boundary, and the project's Nix setup defines the tools. Also gives the isolated environment needed to run untrusted attachments (§17). Scoped Nix tools (§13) already work without containers; containers add process and filesystem isolation on top. Needs its own design when it is scheduled.
+- **Network policy per project**: today the agent sandbox keeps full network access (agents must reach their model APIs). Later each project gets its own network settings: allowed domains, and a proxy or VPN route per project (for example a project whose GitLab is only reachable through the company VPN), applied to that project's agents and tasks.
+
+- **Agent containers**: each agent gets its own small sandbox machine (an Alpine-based container or micro-VM with Nix for reproducible toolchains) where it works without risking the host: a broken build, a runaway process or an untrusted binary stays inside. Fits the existing model: the container is a node machine (§13) per agent or per session, the agent Unix user (core spec §7) becomes the container boundary, and the project's Nix setup defines the tools. Also gives the isolated environment needed to run untrusted attachments (§17). Scoped Nix tools (§13) already work without containers; containers add process and filesystem isolation on top. Needs its own design when it is scheduled.
 
 ## 27. Left to the builder
 
 Internal module boundaries beyond those named here, SQL schema details, crate names, choice of HTTP/WebSocket libraries, test frameworks per language, the exact semantic-search embedding approach, the exact mutation/fuzzing tools per language, and the wording of agent prompts.
-
----
-
-# Part II: milestone 1, the core
-
-## 1. Scope
-
-In: the daemon and its roles, holders, ACP client, Claude and Codex adapters, native ACP agents, SQLite store, the WebSocket API with generated TS types, authentication and device pairing, projects (create/import), agent sessions (start, prompt, steer, stop, resume, transcript), machine registry and per-project permissions, `run_task` with queues and remote execution, the environment history, the dune MCP server with the first tools, and a minimal debug client to exercise the API before the frontend exists.
-
-Out (later milestones): teams/roles/channel/approvals workflow, logbook guard, codegraph, ingest, views, design tool.
-
-## 2. Repository layout (dune itself)
-
-```
-Cargo.toml                 workspace
-crates/
-  dune-proto/              API types (serde), envelope, versioning, TS generation
-  dune-core/               pure domain model and logic (no I/O)
-  dune-store/              SQLite store: one writer thread, read-only readers, migrations gated by user_version (moe ADR 0040, 0044)
-  dune-acp/                ACP client + holder protocol (from moe-acp)
-  dune-adapters/           `dune acp claude|codex` (from moe-adapters)
-  dune-machines/           registry, permissions, ssh, run_task runner and queues (moe ADR 0114/0116/0124)
-  dune-mcp/                MCP server exposed to agents; role-gated tools
-  dune-daemon/             the binary: roles (serve, hold, acp, task-run, mcp), event hub, API server, supervisor
-web/                       SvelteKit frontend (separate track)
-docs/                      dune's own ADRs, specs, plans, logbook (same layout as §11.1 of Part I)
-```
-
-Copied moe code keeps attribution in file headers and a NOTICE entry, is translated to English where needed, and is renamed to dune.
-
-## 3. Processes
-
-- `dune serve`: the daemon. Owns the store, the event hub, the API listener, the MCP socket, the supervisor. Restartable at any time without stopping agents.
-- `dune hold <session>`: detached (own process group), owns one agent process, journals ACP traffic with sequence numbers, replays from a sequence on attach over a Unix socket; idle TTL; resumes the ACP session on next use (moe ADR 0003, 0032, 0033).
-- `dune acp claude|codex`: adapters, run by a holder as the agent command.
-- `dune task-run`: detached runner for `run_task` (local or remote over ssh), queues via flock slots.
-- `dune mcp`: stdio MCP server spawned per agent session, connecting back to the daemon over the Unix socket with a per-session token.
-
-### 3.1 Process registry
-
-- Every process the daemon starts is written to a `processes` table when it starts: pid, process start time (pid + start time identify it across pid reuse), role (`serve`, `hold`, `agent`, `acp-adapter`, `mcp`, `task-run`, `index`, `ingest`, `relay`), Unix user, parent, and links to session, agent, project and task run when they apply. Exit time and exit status are written when it ends. The table is append-only history plus a live view.
-- **Process trees**: agent processes spawn their own children (shells, builds, test runners). The daemon discovers them by walking the process tree under each registered root (the agent user from Part II §7 makes this unambiguous: everything run as `dune-agent` belongs to some holder), and attributes their usage to the root's session/agent/project.
-- **On daemon restart** it re-adopts live holders and their trees from the table (checking pid + start time), so the registry survives restarts like the agents do.
-- **Sampling**: CPU %, resident memory, disk read/write rates, open file count and uptime, per process and aggregated, using `sysinfo` or `/proc`. Sampled only while a client is subscribed (moe ADR 0027), at a configurable interval (default 2 s); otherwise only start/exit are recorded. A low-rate summary (e.g. per-minute averages per agent) is kept for history.
-- Remote task runs report their remote process (host, remote pid, state) through the task runner; remote resource usage stays in the machine stats (§7.4), not in dune's own usage.
-
-## 4. Data model (first cut)
-
-- `projects` (id, name, path on server, created_at, settings JSON)
-- `machines` (id, name, ssh target, kind: `node` | `ssh`, node version, created_at) — writable only through the owner-authenticated API, never through the MCP.
-- `project_machines` (project, machine, access: tasks | shell | ask, is_default)
-- `engine_profiles` (id, engine: claude | codex | acp-command, command, account/env reference, model)
-- `sessions` (id, project nullable for quick agents, engine_profile, acp_session_id, holder socket, last_applied_seq, state, created_at)
-- `transcript_chunks` (session, seq range, zstd frames; moe ADR 0035, 0045, 0060)
-- `events` ring for API resume (in memory) plus durable domain records in tables
-- `env_history` (id, ts, project, machine, actor, kind: command | deploy | build | failure | attempt, summary, detail ref, why) — append-only (no UPDATE/DELETE path in code; enforced by a trigger)
-- `tasks_runs` (id, project, machine, task, args, state, queue, log path, summary, timestamps)
-- `devices` (id, name, token hash, created_at, last_seen) and `owner` (password hash)
-- `processes` (pid, start_time, role, unix_user, parent, session, agent, project, task_run, started_at, exited_at, exit_status) and `process_usage_minutely` (process or agent, minute, cpu avg, rss avg/max, io bytes)
-- Every row that a future multi-instance design might need carries no tenant column: dune is single-user by decision.
-
-## 5. API surface (first cut)
-
-Commands (typed replies): `hello`; `auth.login`, `device.pair`, `device.revoke`; `project.create`, `project.import`, `project.list`; `machine.add|update|remove|list`, `project.machines.set`; `engine.profile.add|list`; `session.start`, `session.prompt`, `session.steer`, `session.stop`, `session.list`, `session.transcript(range)`; `permission.answer`; `task.run`, `task.cancel`, `task.list`; `env_history.query`.
-
-Events: session lifecycle, ACP updates folded into transcript items (message chunks, tool calls with status, plans, permission requests), task progress/done, machine stats (CPU, memory, disk; sampled only while a client watches), env_history appended.
-
-Resource usage (API only): `usage.subscribe {scope: total | project | agent | session | process, interval}` / `usage.unsubscribe` stream `usage.sample` events (CPU, memory, disk I/O per process plus the aggregate for the scope); `process.list {live | history}` returns the registry with trees; `usage.history {scope, range}` returns the per-minute summaries.
-
-Streams (binary frames): task terminals (raw PTY bytes, live and replay from an offset), file upload chunks.
-
-## 6. Authentication
-
-Single owner. Password login creates a session; each device is paired and gets a revocable token. The daemon listens on a configurable address; the recommended deployment is behind TLS (reverse proxy or a private network such as Tailscale). CSRF/origin checks for the browser client (moe ADR 0101). Remote access equals remote code execution on the server (moe ADR 0049), so auth is mandatory even on a private network.
-
-## 7. Clarifications from the builder check
-
-**Decided by the owner: agent isolation is a separate Unix user plus adapter refusal (A + B).**
-
-- Agents (holders and the agent processes they run) run as a dedicated Unix user (e.g. `dune-agent`) with no ssh keys, no access to the owner's ssh agent, and no read access to dune's data directory, database or ssh key. The daemon runs as the owner's user and is the only holder of dune's ssh key; the only way from an agent to another machine is through dune's tools (`run_task`, `remote_exec`), which check the project's permissions and write the environment history.
-- Engine logins (Claude, Codex, others) live in that user's home (one config directory per account, §7.6). Project directories are shared with that user through a group with the right permissions.
-- On top of that, adapters refuse `ssh`/`scp`/`rsync` and heavy commands with a clear message pointing to `run_task` (§7.3), so agents get guidance instead of a confusing permission error.
-- With this barrier, running Claude Code and Codex in bypass mode is acceptable (§7.2).
-
-Calls made by the design author (marked *[call]*), open to the owner's correction:
-
-1. **Environment history scope** *[call]*: everything that passes through dune (API commands, session lifecycle, `run_task` runs local and remote, machine operations, confirmations) plus agent tool calls of ACP kind `execute`/`edit`/`delete`/`move` taken from the ACP stream (ACP tool calls are standardized, so this is engine-agnostic once adapters emit ACP). Each entry carries project, machine, session and agent.
-2. **Agent permission prompts** *[call]*: adapters run Claude Code and Codex in bypass mode (as moe does) behind dune's guard (§7.3); permission requests from native ACP agents are auto-allowed unless they match the guard, in which case they go to the owner as a permission item in the session transcript. In M2 these become approval cards in the thread.
-3. **Guard and tamper-proofing** *[call]*:
-   - `.dune/tasks.toml` (agent-editable) only declares commands. The **classification** of tasks as `deploy`/`migrate` and the confirmation policy live **server-side**, set by the owner per project. Any run on a machine at `ask` access requires confirmation regardless of what the repo says.
-   - Adapters refuse heavy commands and direct `ssh`/`scp`/`rsync` with a fixed message pointing to `run_task` (moe ADR 0116 style: Claude PreToolUse hook, Codex approval decline, PATH shims for other agents).
-   - In M1 confirmations appear as permission items in the session transcript and in the API as events.
-   - `shell` access means the MCP tool `remote_exec {machine, command}` is available for that machine (logged to the environment history); `tasks` access offers only `run_task`.
-   - **Deploys run remotely through `run_task`** (kind `deploy`), always with owner confirmation. This intentionally differs from moe ADR 0124, which forbids remote deploys.
-4. **Remote machines**: two kinds, node machines (with `dune node`) and SSH targets (plain ssh), as decided by the owner (Part I §13). M1 includes `dune node` for Linux (x86-64 and aarch64) and macOS (aarch64), its install/upgrade flow, and the machine API. The node protocol is versioned like the holder protocol (§7.9). dune uses its **own ssh key**; the owner adds its public key to each machine. The owner's ssh agent is never used.
-5. **Frontend track needs** *[call]*: `dune-proto` defines from M1 the types the v9 screens need (team members, channel messages and threads, mentions, inbox items, work items and their threads, agent-per-machine attribution), even though their behavior arrives in M2. `dune serve --fixtures` runs a fixture mode that serves scripted data and live events matching the v9 scenario, so the frontend can be built against the real protocol before M2. `task_runs` gains `session` and `agent` columns.
-6. **Engine accounts** *[call]*: the owner logs in once per account on the server (in a terminal); an engine profile points at that account's config directory (`CLAUDE_CONFIG_DIR`, `CODEX_HOME`, or the agent's equivalent). dune runs no login flows in M1. Quota/usage-limit detection pauses the session and resumes after the reset (moe ADR 0034) and is in M1 for Claude and Codex.
-7. **Native ACP target** *[call]*: Antigravity is the native-agent target for the done criteria. For agents without steering, "steer" passes when the message is queued and delivered at the end of the turn and the UI shows it as queued. For agents without `session/load`, resume starts a new session with a summary of recent history in its first prompt (moe ADR 0122).
-8. **Working directories** *[call]*: `session.start` takes a mode, `project-root` or `worktree` (dune creates a git worktree and branch per session); `sessions` gains `workdir` and `branch`. `project.import` accepts a server path or a git clone URL. Quick agents run in a scratch directory per session under dune's data directory.
-9. **Upgrades** *[call]*: "restartable at any time" includes upgrading the daemon binary. The holder protocol and the journal format are versioned from day one, and a daemon attaches to holders speaking the previous protocol version.
-
-## 8. Done criteria for milestone 1
-
-- Start a Claude, a Codex and a native ACP agent session in a project from the debug client; prompt, steer mid-turn, stop, resume after a daemon restart without losing the turn.
-- Restart the daemon while an agent is mid-turn: the turn completes, the client resyncs.
-- Register a machine, allow it for one project, run a declared task there from an agent through `run_task`; refused for a project that did not allow it; deploy-kind tasks require owner confirmation.
-- Every command and remote run appears in the environment history; there is no code path that updates or deletes it.
-- The process registry lists the daemon, every holder, agent and child process with correct attribution; it survives a daemon restart; `usage.subscribe` streams per-agent and total CPU/memory while subscribed and stops sampling when no client is subscribed.
-- TS types generated from `dune-proto` compile in `web/`.
-- Tests: unit and property tests for `dune-core` and `dune-proto` (wire compatibility fixtures, moe ADR 0063 item 6 style), integration tests for holder replay/resume, store migrations, machine permission checks; fuzz targets for the wire decoder.

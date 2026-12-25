@@ -1,0 +1,64 @@
+services:
+  dune:
+    build:
+      context: .
+      dockerfile: docker/Dockerfile
+    image: ${DUNE_IMAGE:-ghcr.io/d4yvid/dune:latest}
+    init: true
+    ports:
+      # Loopback only by default: a reverse proxy or Tailscale Serve on this
+      # host reaches it, nothing else does. Set DUNE_BIND=0.0.0.0 to reach it
+      # from the LAN without a proxy (docs/install/docker.md).
+      - "${DUNE_BIND:-127.0.0.1}:7420:7420"
+    networks:
+      - dune
+    restart: unless-stopped
+    environment:
+      # The host user that owns the files in /work (agents run as this id).
+      DUNE_UID: ${DUNE_UID:-1000}
+      DUNE_GID: ${DUNE_GID:-1000}
+      # Owner password. Recommended: a Docker secret via the _FILE variable;
+      # a plain value shows up in `docker inspect`. Alternative:
+      # `docker compose exec -u dune dune dune owner set-password --stdin`.
+      # DUNE_SERVER_PASSWORD_FILE: /run/secrets/dune_password
+      # DUNE_SERVER_PASSWORD: change-me
+      # Other settings (flags win over these):
+      # DUNE_INSECURE_HTTP: "true"
+      # DUNE_ALLOWED_ORIGINS: https://dune.example.ts.net
+      # DUNE_FIXTURES: "true"
+      # Rate limits (docs/install/docker.md). Behind a reverse proxy or
+      # Tailscale Serve on this host, trust only the gateway of the `dune`
+      # network (connections through the published port come from it) and
+      # keep the port on 127.0.0.1 (see `ports` above):
+      # DUNE_TRUSTED_PROXIES: 172.30.42.1
+      # DUNE_HTTP_RATE_BURST: "30"
+      # DUNE_HTTP_RATE_PER_SEC: "2"
+    # secrets:
+    #   - dune_password
+    volumes:
+      # The only host folder dune and its agents can see.
+      - type: bind
+        source: ${DUNE_WORK_DIR:-${HOME}/work}
+        target: /work
+        bind:
+          create_host_path: false
+      - dune-data:/var/lib/dune
+      - dune-agent-home:/home/dune-agent
+
+# secrets:
+#   dune_password:
+#     file: ./dune-password.txt
+
+# A fixed subnet, so the gateway address to trust is known. If it collides
+# with another network on the host, set DUNE_SUBNET and DUNE_GATEWAY (and
+# trust the new gateway).
+networks:
+  dune:
+    ipam:
+      config:
+        - subnet: ${DUNE_SUBNET:-172.30.42.0/24}
+          gateway: ${DUNE_GATEWAY:-172.30.42.1}
+
+volumes:
+  dune-data:
+  dune-agent-home:

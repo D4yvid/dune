@@ -1,0 +1,47 @@
+/*
+ * Rendered markdown (docs, logbook, messages). Headings keep the three font
+ * sizes and show their markdown level as a `#` prefix.
+ */
+.markdown :where(h1, h2, h3) {
+  margin: var(--space-6) 0 var(--space-3);
+  font-size: var(--text);
+  font-weight: 700;
+  color: var(--fg-bright);
+}
+
+.markdown h1::before {
+  content: "# ";
+  color: var(--purple);
+}
+
+.markdown h2::before {
+  content: "## ";
+  color: var(--purple);
+}
+
+.markdown h3::before {
+  content: "### ";
+  color: var(--purple);
+}
+
+.markdown :where(p, ul, ol, pre, blockquote) {
+  margin: 0 0 var(--space-4);
+}
+
+.markdown code {
+  background: var(--bg1);
+  padding: 0 var(--space-2);
+}
+
+.markdown pre {
+  background: var(--bg-dim);
+  border-left: var(--accent-w) solid var(--bg3);
+  padding: var(--space-3) var(--space-4);
+  overflow-x: auto;
+}
+
+.markdown blockquote {
+  border-left: var(--accent-w) solid var(--grey-dim);
+  padding-left: var(--space-4);
+  color: var(--grey);
+}

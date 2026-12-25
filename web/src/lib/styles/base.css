@@ -1,0 +1,115 @@
+@font-face {
+  font-family: "Scientifica";
+  src: url("/fonts/scientifica-regular.woff2") format("woff2");
+  font-weight: 400;
+  font-style: normal;
+  font-display: block;
+}
+
+@font-face {
+  font-family: "Scientifica";
+  src: url("/fonts/scientifica-bold.woff2") format("woff2");
+  font-weight: 700;
+  font-style: normal;
+  font-display: swap;
+}
+
+@font-face {
+  font-family: "Scientifica";
+  src: url("/fonts/scientifica-italic.woff2") format("woff2");
+  font-weight: 400;
+  font-style: italic;
+  font-display: swap;
+}
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+  border-radius: 0 !important;
+}
+
+html,
+body {
+  margin: 0;
+  background: var(--bg-dim);
+  color: var(--fg);
+  font: var(--text) / var(--leading) var(--font-mono);
+  color-scheme: dark;
+  -webkit-font-smoothing: none;
+  -moz-osx-font-smoothing: unset;
+  font-synthesis: none;
+  font-kerning: none;
+}
+
+:where(h1, h2, h3, h4, h5, h6, p, ul, ol, figure) {
+  margin: 0;
+}
+
+/* Only rendered markdown styles headings (markdown.css); elsewhere they are plain text. */
+:where(h1, h2, h3, h4, h5, h6) {
+  font-size: inherit;
+  font-weight: inherit;
+}
+
+:where(button, input, textarea, select) {
+  font: inherit;
+  color: inherit;
+}
+
+:where(a) {
+  color: inherit;
+}
+
+/*
+ * Focus ring: a square 2px outline, only while navigating with Tab
+ * (pwa/focus-ring.ts sets html[data-focus-ring]); clicks and taps never show
+ * it. Set --ring-color on an element to recolor it (an invalid field uses red).
+ */
+:focus-visible {
+  outline: none;
+}
+
+html[data-focus-ring] :focus-visible {
+  outline: 2px solid var(--ring-color, var(--purple));
+  outline-offset: -2px;
+}
+
+/* The same square ring as a state (the active project in the rail). */
+.pixel-ring {
+  outline: 2px solid var(--ring-color, var(--purple));
+  outline-offset: -2px;
+}
+
+* {
+  scrollbar-color: var(--bg3) var(--bg-dim);
+  scrollbar-width: thin;
+}
+
+/*
+ * Text size. Components set `data-text` on their root and read `--size`;
+ * plain markup can use the `.text-*` classes.
+ */
+[data-text="default"] {
+  --size: var(--text);
+}
+
+[data-text="small"] {
+  --size: var(--text-small);
+}
+
+[data-text="tiny"] {
+  --size: var(--text-tiny);
+}
+
+.text-default {
+  font-size: var(--text);
+}
+
+.text-small {
+  font-size: var(--text-small);
+}
+
+.text-tiny {
+  font-size: var(--text-tiny);
+}

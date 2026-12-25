@@ -1,0 +1,46 @@
+/*
+ * Invisible 44x44px hit-area expansion on coarse pointers without altering
+ * visual layout. Add `.no-hit` to controls nested inside an interactive row.
+ */
+
+@layer base {
+  @media (pointer: coarse) {
+    :where(
+      button,
+      a[href],
+      summary,
+      [role="button"],
+      [role="link"],
+      [role="menuitem"],
+      [role="option"],
+      [role="tab"],
+      [role="switch"],
+      [role="checkbox"],
+      [role="radio"]
+    ):not(.no-hit) {
+      position: relative;
+    }
+
+    :where(
+      button,
+      a[href],
+      summary,
+      [role="button"],
+      [role="link"],
+      [role="menuitem"],
+      [role="option"],
+      [role="tab"],
+      [role="switch"],
+      [role="checkbox"],
+      [role="radio"]
+    ):not(.no-hit)::after {
+      content: "";
+      position: absolute;
+      left: 50%;
+      top: 50%;
+      width: max(100%, var(--pwa-hit, 2.75rem));
+      height: max(100%, var(--pwa-hit, 2.75rem));
+      translate: -50% -50%;
+    }
+  }
+}

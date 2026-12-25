@@ -1,0 +1,1 @@
+{"v":1,"seq":12,"ts":1735000000007,"type":"result","data":{"id":"c3","reply":{"kind":"inbox.list","items":[{"id":"i1","project_id":"p1","kind":"plan","title":"Approve plan","summary":"Plan v2 is ready","thread_id":"th1","message_id":"msg1","created_at":1735000000004}]}}}

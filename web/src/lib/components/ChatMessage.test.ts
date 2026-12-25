@@ -1,0 +1,29 @@
+import { render, screen } from '@testing-library/svelte';
+import { expect, test } from 'vitest';
+import ChatMessage from './ChatMessage.svelte';
+import { text } from './test-snippets';
+
+test('shows name, time and body', () => {
+  render(ChatMessage, {
+    name: 'Pearl',
+    avatar: null,
+    time: '16:21',
+    children: text('Plan ready.'),
+  });
+
+  expect(screen.getByText('Pearl')).toBeInTheDocument();
+  expect(screen.getByText('16:21')).toBeInTheDocument();
+  expect(screen.getByText('Plan ready.')).toBeInTheDocument();
+});
+
+test('the time carries its machine-readable datetime', () => {
+  render(ChatMessage, {
+    name: 'Pearl',
+    avatar: null,
+    time: '16:21',
+    datetime: '2026-12-24T16:21:00.000Z',
+    children: text('x'),
+  });
+
+  expect(screen.getByText('16:21')).toHaveAttribute('datetime', '2026-12-24T16:21:00.000Z');
+});
