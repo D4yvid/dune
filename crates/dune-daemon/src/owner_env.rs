@@ -51,18 +51,23 @@ fn resolve(plain: Option<String>, file: Option<PathBuf>) -> anyhow::Result<Optio
 }
 
 /// Stores `password` as the owner password unless the stored hash already
-/// verifies against it. Never logs the value.
+/// verifies against it. Never logs the value. The read runs on the store's
+/// writer thread and Argon2 on the blocking pool, off the async workers.
 pub async fn apply(store: &Store, password: &str) -> anyhow::Result<()> {
-    let reader = store.reader()?;
-    let current = owner::password_hash(&reader)?;
+    let current = store.write(|tx| owner::password_hash(tx)).await?;
+    let password = password.to_owned();
+    let hash = tokio::task::spawn_blocking(move || -> anyhow::Result<Option<String>> {
+        if current.is_some_and(|hash| auth::verify_password(&password, &hash)) {
+            return Ok(None);
+        }
 
-    drop(reader);
+        Ok(Some(auth::hash_password(&password)?))
+    })
+    .await??;
 
-    if current.is_some_and(|hash| auth::verify_password(password, &hash)) {
+    let Some(hash) = hash else {
         return Ok(());
-    }
-
-    let hash = auth::hash_password(password)?;
+    };
 
     store
         .write(move |tx| owner::set_password_hash(tx, &hash, now_ms()))

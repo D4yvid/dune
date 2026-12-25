@@ -87,3 +87,39 @@ async fn serve_creates_a_private_data_dir() {
     assert_eq!(mode(&data_dir), 0o700);
     assert_eq!(mode(&data_dir.join("dune.db")) & 0o077, 0);
 }
+
+#[test]
+fn serve_refuses_a_duration_over_one_day_at_start() {
+    let dir = tempfile::tempdir().unwrap();
+
+    for flag in [
+        "--ws-ping-interval-ms=18446744073709551615",
+        "--ws-hello-timeout-ms=86400001",
+        "--fixtures-tick-ms=86400001",
+    ] {
+        let mut child = Command::new(env!("CARGO_BIN_EXE_dune"))
+            .args(["serve", "--listen", "127.0.0.1:0", flag, "--data-dir"])
+            .arg(dir.path())
+            .stdout(Stdio::null())
+            .stderr(Stdio::piped())
+            .spawn()
+            .unwrap();
+
+        let deadline = std::time::Instant::now() + Duration::from_secs(10);
+
+        // An accepted value starts the server: stop it instead of hanging.
+        while child.try_wait().unwrap().is_none() {
+            if std::time::Instant::now() > deadline {
+                child.kill().unwrap();
+            }
+
+            std::thread::sleep(Duration::from_millis(20));
+        }
+
+        let output = child.wait_with_output().unwrap();
+        let stderr = String::from_utf8_lossy(&output.stderr);
+
+        assert!(!output.status.success(), "{flag} was accepted");
+        assert!(stderr.contains("invalid value"), "{flag}: {stderr}");
+    }
+}

@@ -18,7 +18,7 @@ pub enum WireError {
     #[error("unknown frame type: {0}")]
     UnknownFrameType(String),
     /// The frame has no string `type` field.
-    #[error("frame has no type")]
+    #[error("frame has no string type field")]
     MissingType,
     #[error("bad stream header")]
     BadStreamHeader,
@@ -51,6 +51,7 @@ pub enum ClientFrame {
 pub fn decode_client(text: &str) -> Result<ClientFrame, WireError> {
     let value: serde_json::Value =
         serde_json::from_str(text).map_err(|e| WireError::InvalidJson(e.to_string()))?;
+
     let kind = value
         .get("type")
         .and_then(serde_json::Value::as_str)

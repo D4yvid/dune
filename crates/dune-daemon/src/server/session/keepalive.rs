@@ -17,17 +17,40 @@ pub(crate) struct Keepalive {
     pub missed_pongs: u32,
 }
 
+/// Upper bound for every keepalive duration. The CLI caps them at one day
+/// already; this also covers values set in code.
+const LONGEST: Duration = Duration::from_secs(86_400);
+
 impl Keepalive {
     /// The `hello` deadline and the ping timer of a session starting now;
     /// the first ping goes out one interval from now.
     pub(super) fn start(&self) -> (Instant, Interval) {
         let now = Instant::now();
-        let mut pings = tokio::time::interval_at(now + self.ping_interval, self.ping_interval);
+        let interval = bounded(self.ping_interval);
+        let mut pings = tokio::time::interval_at(later(now, interval), interval);
 
         pings.set_missed_tick_behavior(MissedTickBehavior::Delay);
 
-        (now + self.hello_timeout, pings)
+        (later(now, bounded(self.hello_timeout)), pings)
     }
+
+    /// How long one socket write may take: a ping interval, so a peer that
+    /// stopped reading is dropped about as fast as one that went silent.
+    pub(super) fn write_limit(&self) -> Duration {
+        bounded(self.ping_interval)
+    }
+}
+
+/// `duration` within 1 ms and [`LONGEST`] (an interval must not be zero).
+fn bounded(duration: Duration) -> Duration {
+    duration.clamp(Duration::from_millis(1), LONGEST)
+}
+
+/// `now + duration`, or `now` plus a day if the clock cannot represent it.
+fn later(now: Instant, duration: Duration) -> Instant {
+    now.checked_add(duration)
+        .or_else(|| now.checked_add(LONGEST))
+        .unwrap_or(now)
 }
 
 /// Resolves at `deadline` while the handshake is pending, never after it.
@@ -54,9 +77,6 @@ impl Session {
 
         self.unanswered += 1;
 
-        match self.socket.send(Message::Ping(Bytes::new())).await {
-            Ok(()) => Step::Continue,
-            Err(_) => Step::End,
-        }
+        self.write(Message::Ping(Bytes::new())).await
     }
 }

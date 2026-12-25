@@ -64,9 +64,25 @@ proxy on the host. Add the public origin with `DUNE_ALLOWED_ORIGINS`. Both reach
 the loopback port, so the default needs no change.
 
 Without a proxy, publish the port on every address of the host to reach it from
-your LAN: set `DUNE_BIND=0.0.0.0` (for example in a `.env` file next to
-`compose.yaml`) and run `docker compose up -d` again. Anyone on that network
-can then reach the login, over plain HTTP: prefer a proxy or Tailscale.
+your LAN. In a `.env` file next to `compose.yaml`, set all three, then run
+`docker compose up -d` again:
+
+```sh
+DUNE_BIND=0.0.0.0
+DUNE_INSECURE_HTTP=true
+DUNE_ALLOWED_ORIGINS=http://192.168.1.20:7420
+```
+
+- `DUNE_BIND=0.0.0.0` publishes the port on every address of the host.
+- `DUNE_INSECURE_HTTP=true` is needed because the page is plain HTTP:
+  browsers drop a cookie marked `Secure` that arrives over HTTP, so without
+  it the login succeeds but the device cookie is never stored.
+- `DUNE_ALLOWED_ORIGINS` must list the exact address you open in the
+  browser (`http://<host-ip>:7420`, here `192.168.1.20`): the WebSocket
+  refuses every browser origin that is not listed, with `403`.
+
+Anyone on that network can then reach the login, and the password and the
+device token cross it unencrypted: prefer a proxy or Tailscale.
 
 A WebSocket from a browser origin that is not listed in `DUNE_ALLOWED_ORIGINS`
 is refused with `403 {"code":"forbidden"}`.
@@ -97,8 +113,9 @@ addresses; when its table is full and no entry is idle, new addresses get
   The limit is per connection: a device may open several connections, and
   each upgrade counts against the HTTP bucket above;
 - WebSocket ping and pong frames take from the same command bucket: a ping
-  over it gets no answer and a ping flood is closed with code 1008 like a
-  command flood;
+  over it still gets its pong (the WebSocket library sends it) but no
+  `error` event, and it counts toward the close, so a ping flood is closed
+  with code 1008 like a command flood;
 - password checks: at most 4 Argon2 checks run at once across all clients; a
   login that gets no slot within 2 seconds is refused with `429` and
   `Retry-After: 1`. A login while no owner password is set still runs one
@@ -108,7 +125,7 @@ addresses; when its table is full and no entry is idle, new addresses get
 
 - At most 256 sessions are open at once across all devices
   (`DUNE_MAX_SESSIONS`); an upgrade over that is refused with
-  `503 {"code":"unavailable"}` and `Retry-After: 1`.
+  `503 {"code":"busy"}` and `Retry-After: 1`.
 - At most 16 sessions are open at once per device
   (`DUNE_MAX_DEVICE_SESSIONS`); one more is accepted and closed at once with
   code 1013 (try again later), so a browser can tell why.

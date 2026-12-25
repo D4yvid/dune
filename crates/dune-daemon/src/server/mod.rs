@@ -107,11 +107,7 @@ pub async fn start(
     config: ServerConfig,
     shutdown: impl Future<Output = ()> + Send + 'static,
 ) -> anyhow::Result<Bound<impl Future<Output = anyhow::Result<()>>>> {
-    let state = open_state(&config)?;
-
-    if let Some(password) = &config.owner_password {
-        owner_env::apply(&state.store, password).await?;
-    }
+    let state = open_state(&config).await?;
 
     let listener = TcpListener::bind(config.listen)
         .await
@@ -161,21 +157,27 @@ impl Drop for AbortOnDrop {
     }
 }
 
-fn open_state(config: &ServerConfig) -> anyhow::Result<SharedState> {
-    create_data_dir(&config.data_dir)
-        .with_context(|| format!("cannot create data directory {}", config.data_dir.display()))?;
-    let store = Store::open(&database_path(&config.data_dir))?;
-    let reader = store.reader()?;
-    let has_owner = owner::password_hash(&reader)?.is_some();
+async fn open_state(config: &ServerConfig) -> anyhow::Result<SharedState> {
+    let data_dir = config.data_dir.clone();
+    // Creating the directory and opening the store (migrations, backup) block.
+    let store = tokio::task::spawn_blocking(move || -> anyhow::Result<Store> {
+        create_data_dir(&data_dir)
+            .with_context(|| format!("cannot create data directory {}", data_dir.display()))?;
 
-    drop(reader);
+        Ok(Store::open(&database_path(&data_dir))?)
+    })
+    .await??;
+
+    // Applied before the owner check, so an owner set here counts.
+    if let Some(password) = &config.owner_password {
+        owner_env::apply(&store, password).await?;
+    }
+
+    let has_owner = store.write(|tx| owner::password_hash(tx)).await?.is_some();
 
     if !has_owner {
         // Logins without an owner verify against this hash (constant time).
         tokio::task::spawn_blocking(auth::prepare_no_owner_hash);
-    }
-
-    if !has_owner && config.owner_password.is_none() {
         tracing::warn!(
             "no owner password is set; logins fail until `dune owner set-password` runs"
         );

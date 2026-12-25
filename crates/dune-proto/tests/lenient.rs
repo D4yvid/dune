@@ -202,6 +202,14 @@ fn a_frame_without_a_type_is_a_missing_type_error() {
 }
 
 #[test]
+fn a_non_string_type_is_a_missing_type_error_that_says_so() {
+    let err = decode_client(r#"{"type":1}"#).unwrap_err();
+
+    assert_eq!(err, WireError::MissingType);
+    assert_eq!(err.to_string(), "frame has no string type field");
+}
+
+#[test]
 fn a_known_event_type_with_a_bad_payload_is_an_error_not_unknown() {
     let bad = r#"{"v":1,"seq":1,"ts":1,"type":"resync","data":{"head_seq":"x"}}"#;
 

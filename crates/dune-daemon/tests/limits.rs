@@ -63,6 +63,7 @@ async fn count_until_limited(
         if response.status() == 429 {
             return (response, attempt);
         }
+
         assert_eq!(response.status(), 400);
     }
 

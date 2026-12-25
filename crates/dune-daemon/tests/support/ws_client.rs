@@ -25,6 +25,33 @@ impl WsClient {
         self.stream.send(Message::text(text)).await
     }
 
+    /// Sends `hello` and reads the answer: `true` for a welcome, `false`
+    /// when the server closed or failed the connection instead.
+    pub async fn try_hello(&mut self) -> bool {
+        let hello = ClientFrame::Hello(Hello {
+            protocol: dune_proto::PROTOCOL_MAX,
+            client: "test".into(),
+            resume_from: None,
+            resume_run: None,
+        });
+
+        if self
+            .try_send_text(serde_json::to_string(&hello).unwrap())
+            .await
+            .is_err()
+        {
+            return false;
+        }
+
+        loop {
+            match self.next_raw(TIMEOUT).await {
+                Some(Ok(Message::Ping(_) | Message::Pong(_))) => {}
+                Some(Ok(Message::Text(_))) => return true,
+                _ => return false,
+            }
+        }
+    }
+
     pub async fn send_ping(&mut self) {
         self.stream
             .send(Message::Ping(Vec::new().into()))

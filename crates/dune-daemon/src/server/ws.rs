@@ -56,7 +56,7 @@ pub(crate) async fn upgrade(
     let Some(slot) = state.slots.try_take() else {
         tracing::warn!(%ip, "websocket refused: every session slot is taken");
 
-        return unavailable();
+        return busy();
     };
 
     // `None` when the device is at its cap: the session closes with 1013.
@@ -69,9 +69,9 @@ pub(crate) async fn upgrade(
         .on_upgrade(move |socket| session::run(socket, state, slot, registration, token_hash))
 }
 
-/// `503 {"code":"unavailable"}` with `Retry-After`.
-fn unavailable() -> Response {
-    let mut response = error_response(StatusCode::SERVICE_UNAVAILABLE, ErrorCode::Unavailable);
+/// `503 {"code":"busy"}` with `Retry-After`.
+fn busy() -> Response {
+    let mut response = error_response(StatusCode::SERVICE_UNAVAILABLE, ErrorCode::Busy);
 
     response
         .headers_mut()

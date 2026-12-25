@@ -156,44 +156,72 @@ fn resume_just_past_the_head_resyncs() {
 async fn backlog_plus_live_covers_every_seq_exactly_once_under_concurrent_publishing() {
     const PUBLISHERS: u64 = 4;
     const BEFORE: u64 = 100;
-    const AFTER: u64 = 150;
-    // One extra event published by the subscriber itself, so live is never empty.
-    const TOTAL: u64 = PUBLISHERS * (BEFORE + AFTER) + 1;
+    // The second part: half races with the subscribe, half comes after it.
+    const RACING: u64 = 75;
+    const AFTER: u64 = 75;
+    // One extra event published by the subscriber itself.
+    const TOTAL: u64 = PUBLISHERS * (BEFORE + RACING + AFTER) + 1;
+    const OWN: &str = "9999";
 
     let hub = Hub::new(2048, RUN.into());
-    let barrier = Arc::new(Barrier::new(usize::try_from(PUBLISHERS).unwrap() + 1));
+    let parties = usize::try_from(PUBLISHERS).unwrap() + 1;
+    let (first_part_done, subscribed) = (
+        Arc::new(Barrier::new(parties)),
+        Arc::new(Barrier::new(parties)),
+    );
+
     let publishers: Vec<_> = (0..PUBLISHERS)
         .map(|p| {
-            let (hub, barrier) = (hub.clone(), barrier.clone());
+            let (hub, first_part_done, subscribed) =
+                (hub.clone(), first_part_done.clone(), subscribed.clone());
 
             tokio::spawn(async move {
-                for n in 0..BEFORE {
-                    hub.publish(event(p * 1000 + n)).unwrap();
+                let mut n = p * 1000;
+
+                for _ in 0..BEFORE {
+                    hub.publish(event(n)).unwrap();
+                    n += 1;
                 }
 
-                // Everyone has published its first part; subscribe happens now,
-                // while the second parts race with it.
-                barrier.wait().await;
+                first_part_done.wait().await;
 
-                for n in 0..AFTER {
-                    hub.publish(event(p * 1000 + BEFORE + n)).unwrap();
+                // These race with the subscribe below.
+                for _ in 0..RACING {
+                    hub.publish(event(n)).unwrap();
+                    n += 1;
+                    tokio::task::yield_now().await;
+                }
+
+                // These are published only after the subscribe, so live
+                // carries publisher events for sure.
+                subscribed.wait().await;
+
+                for _ in 0..AFTER {
+                    hub.publish(event(n)).unwrap();
+                    n += 1;
                     tokio::task::yield_now().await;
                 }
             })
         })
         .collect();
 
-    barrier.wait().await;
+    first_part_done.wait().await;
+
+    // Subscribe while the publishers are in the middle of their racing part.
+    while hub.head_seq() < PUBLISHERS * BEFORE + PUBLISHERS {
+        tokio::task::yield_now().await;
+    }
 
     let mut sub = hub.subscribe(Some(0));
     let mut seen = seqs(sub.backlog);
 
-    hub.publish(event(9999)).unwrap();
+    subscribed.wait().await;
+    hub.publish(event(OWN.parse().unwrap())).unwrap();
 
     assert!(seen.len() >= usize::try_from(PUBLISHERS * BEFORE).unwrap());
 
     let mut last = seen.last().copied().unwrap_or(0);
-    let mut live = 0;
+    let mut from_publishers = 0;
 
     let collect = async {
         while last < TOTAL {
@@ -203,7 +231,11 @@ async fn backlog_plus_live_covers_every_seq_exactly_once_under_concurrent_publis
             if envelope.seq > last {
                 last = envelope.seq;
                 seen.push(envelope.seq);
-                live += 1;
+
+                if !matches!(&envelope.event, Event::MessageSeen { message_id, .. } if message_id == OWN)
+                {
+                    from_publishers += 1;
+                }
             }
         }
     };
@@ -216,6 +248,9 @@ async fn backlog_plus_live_covers_every_seq_exactly_once_under_concurrent_publis
         publisher.await.unwrap();
     }
 
-    assert!(live > 0);
+    assert!(
+        from_publishers >= PUBLISHERS * AFTER,
+        "only {from_publishers} live events came from the publishers"
+    );
     assert_eq!(seen, (1..=TOTAL).collect::<Vec<_>>());
 }

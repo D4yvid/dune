@@ -199,6 +199,26 @@ impl TestServer {
         Ok(WsClient::new(stream))
     }
 
+    /// A greeted session, retrying while the server refuses the upgrade or
+    /// closes the session at once (a full cap), until `within` has passed.
+    pub async fn ws_when_free(&self, token: &str, within: Duration) -> WsClient {
+        let deadline = tokio::time::Instant::now() + within;
+
+        loop {
+            if let Ok(mut client) = self.try_ws(with_bearer(self.ws_request(), token)).await
+                && client.try_hello().await
+            {
+                return client;
+            }
+
+            assert!(
+                tokio::time::Instant::now() < deadline,
+                "no session slot came free within {within:?}"
+            );
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+    }
+
     pub async fn ws(&self, token: &str) -> WsClient {
         self.try_ws(with_bearer(self.ws_request(), token))
             .await

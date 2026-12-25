@@ -46,7 +46,8 @@ pub struct LimitArgs {
         long,
         env = "DUNE_PASSWORD_WAIT_MS",
         default_value_t = 2000,
-        hide = true
+        hide = true,
+        value_parser = clap::value_parser!(u64).range(0..=MAX_MS)
     )]
     pub password_wait_ms: u64,
     /// WebSocket sessions open at once, across all devices.
@@ -70,8 +71,13 @@ fn at_least_one() -> clap::builder::RangedI64ValueParser<u32> {
     clap::value_parser!(u32).range(1..)
 }
 
-fn at_least_one_ms() -> clap::builder::RangedU64ValueParser<u64> {
-    clap::value_parser!(u64).range(1..)
+/// The longest duration setting: one day, in milliseconds. Larger values
+/// would only risk overflowing the clock when added to the current instant.
+pub(crate) const MAX_MS: u64 = 86_400_000;
+
+/// A duration in milliseconds, from 1 to [`MAX_MS`].
+pub(crate) fn at_least_one_ms() -> clap::builder::RangedU64ValueParser<u64> {
+    clap::value_parser!(u64).range(1..=MAX_MS)
 }
 
 impl LimitArgs {
@@ -169,6 +175,17 @@ mod tests {
         assert!(limits(&["--password-checks=0"]).is_err());
         assert!(limits(&["--max-sessions=0"]).is_err());
         assert!(limits(&["--ws-ping-interval-ms=0"]).is_err());
+        // Durations are capped at one day, so `Instant + duration` cannot
+        // overflow.
+        for flag in [
+            "--ws-ping-interval-ms=86400001",
+            "--ws-hello-timeout-ms=86400001",
+            "--password-wait-ms=86400001",
+        ] {
+            assert!(limits(&[flag]).is_err(), "{flag}");
+        }
+
+        assert!(limits(&["--ws-hello-timeout-ms=86400000"]).is_ok());
         assert!(limits(&["--trusted-proxy=proxy.local"]).is_err());
         assert!(limits(&["--ipv6-prefix=31"]).is_err());
         assert!(limits(&["--ipv6-prefix=129"]).is_err());

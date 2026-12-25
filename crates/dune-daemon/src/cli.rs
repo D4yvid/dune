@@ -64,7 +64,8 @@ pub struct ServeArgs {
         long,
         env = "DUNE_FIXTURES_TICK_MS",
         default_value_t = 2000,
-        hide = true
+        hide = true,
+        value_parser = limits::at_least_one_ms()
     )]
     pub fixtures_tick_ms: u64,
     #[command(flatten)]
@@ -180,6 +181,7 @@ async fn shutdown_signal() {
             std::future::pending::<()>().await;
         }
     };
+
     let terminate = async {
         match tokio::signal::unix::signal(tokio::signal::unix::SignalKind::terminate()) {
             Ok(mut signal) => {

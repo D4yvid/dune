@@ -115,7 +115,7 @@ git add -A && git commit -m "chore: set up workspace and quality gate"
   - `pub struct ResultData { pub id: String, pub reply: Reply }`; `pub enum Reply` `#[serde(tag = "kind")]`: `DeviceList { devices: Vec<Device> }`, `Ok` (`"ok"`), `Pong`, `#[serde(other)] Unknown`.
   - `pub struct ErrorData { pub id: Option<String>, pub code: ErrorCode, pub message: String }`; `pub enum ErrorCode` `#[serde(rename_all = "snake_case")]`: `BadRequest, UnknownCommand, Unauthorized, NotAvailable, UnsupportedProtocol, RateLimited, Internal`, `#[serde(other)] Unknown`.
   - `pub enum ClientFrame { Hello(Hello), Command(CommandFrame) }` `#[serde(tag = "type")]`.
-  - `pub fn decode_client(text: &str) -> Result<ClientFrame, WireError>`; `pub fn encode_envelope(env: &Envelope) -> String`.
+  - `pub fn decode_client(text: &str) -> Result<ClientFrame, WireError>`; `pub fn encode_envelope(env: &Envelope) -> String`. (Later replaced by `pub fn try_encode_envelope(env: &Envelope) -> Result<String, WireError>`; `encode_envelope` was removed so encode errors cannot be swallowed.)
   - `pub struct StreamFrame { pub stream: u32, pub seq: u32, pub payload: Vec<u8> }`; `pub fn encode_stream(f: &StreamFrame) -> Vec<u8>`; `pub fn decode_stream(bytes: &[u8]) -> Result<StreamFrame, WireError>` (first byte must be `0x02`; header 9 bytes).
   - `pub enum WireError { InvalidJson(String), UnknownFrameType(String), BadStreamHeader }` (thiserror).
   - `pub struct Device { pub id: String, pub name: String, pub created_at: u64, pub last_seen: Option<u64> }` (in `model/device.rs`, created here).

@@ -100,8 +100,9 @@ impl Session {
     }
 
     /// Spends a command token for a ping or pong. One over the limit gets no
-    /// answer (an error per frame would feed the flood), but still counts
-    /// toward the close.
+    /// error event (an error per frame would feed the flood), but still
+    /// counts toward the close. The library answers every ping with a pong
+    /// on its own, over the limit or not.
     fn throttle_control(&mut self) -> Step {
         match self.commands.check(Instant::now()) {
             Verdict::Allow | Verdict::Reject => Step::Continue,

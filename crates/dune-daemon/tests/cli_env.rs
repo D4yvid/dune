@@ -183,6 +183,7 @@ async fn flags_win_over_the_environment() {
         if tokio::net::TcpStream::connect(&listen).await.is_ok() {
             return;
         }
+
         tokio::time::sleep(Duration::from_millis(50)).await;
     }
 

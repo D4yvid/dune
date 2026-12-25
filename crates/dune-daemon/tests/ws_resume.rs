@@ -7,7 +7,7 @@ mod support;
 use std::time::Duration;
 
 use dune_daemon::limits::Limits;
-use dune_proto::{Event, Reply};
+use dune_proto::{Command, Event, Reply};
 use support::{Setup, start, start_with};
 use tokio_tungstenite::tungstenite::Message;
 
@@ -18,7 +18,7 @@ fn seen(n: u64) -> Event {
     }
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "current_thread")]
 async fn hello_with_a_resume_point_replays_the_events_after_it() {
     let server = start(false).await;
     let token = server.login("laptop").await;
@@ -40,7 +40,7 @@ async fn hello_with_a_resume_point_replays_the_events_after_it() {
     assert_eq!(client.next_envelope().await.seq, 4);
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "current_thread")]
 async fn a_resume_point_ahead_of_a_fresh_server_gets_a_seq_zero_resync() {
     let server = start(false).await;
     let token = server.login("laptop").await;
@@ -57,7 +57,7 @@ async fn a_resume_point_ahead_of_a_fresh_server_gets_a_seq_zero_resync() {
     }
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "current_thread")]
 async fn a_lagging_session_gets_a_resync_then_live_events() {
     let server = start_with(Setup {
         limits: Limits {
@@ -73,8 +73,8 @@ async fn a_lagging_session_gets_a_resync_then_live_events() {
 
     client.hello(None).await;
 
-    // The test and the server share one thread: the session cannot read
-    // while these are published, so its receiver falls behind the ring.
+    // The test and the server share one thread (current_thread): the session
+    // cannot read while these are published, so its receiver falls behind the ring.
     for n in 1..=10 {
         server.hub.publish(seen(n)).unwrap();
     }
@@ -92,7 +92,7 @@ async fn a_lagging_session_gets_a_resync_then_live_events() {
     assert_eq!(live.event, seen(11));
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "current_thread")]
 async fn shutdown_closes_open_sessions_with_1001_before_exiting() {
     let mut server = start(false).await;
     let token = server.login("laptop").await;
@@ -100,10 +100,7 @@ async fn shutdown_closes_open_sessions_with_1001_before_exiting() {
     let mut silent = server.ws(&token).await;
 
     greeted.hello(None).await;
-    assert_eq!(
-        greeted.request("p", dune_proto::Command::Ping).await,
-        Reply::Pong
-    );
+    assert_eq!(greeted.request("p", Command::Ping).await, Reply::Pong);
 
     let (closes, ()) = tokio::join!(
         async {
@@ -118,7 +115,7 @@ async fn shutdown_closes_open_sessions_with_1001_before_exiting() {
     assert_eq!(closes, [1001, 1001]);
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "current_thread")]
 async fn shutdown_does_not_wait_for_a_client_that_never_answers_the_close() {
     let mut server = start(false).await;
     let token = server.login("laptop").await;
@@ -131,7 +128,8 @@ async fn shutdown_does_not_wait_for_a_client_that_never_answers_the_close() {
     // The client reads nothing, so it never replies to the close frame.
     server.shut_down().await;
 
-    assert!(started.elapsed() < Duration::from_secs(4));
+    // One close grace (1 s) for the unanswered close, plus a margin.
+    assert!(started.elapsed() < Duration::from_millis(1800));
     assert!(matches!(
         client.next_raw(Duration::from_secs(1)).await,
         Some(Ok(Message::Close(_)))

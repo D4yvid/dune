@@ -68,6 +68,7 @@ async fn list_devices(state: &SharedState) -> Result<Reply, Failure> {
         .read(|reader| devices::list_devices(reader))
         .await
         .map_err(|err| Failure::internal(&err))?;
+
     let devices = rows
         .into_iter()
         .map(|row| Device {

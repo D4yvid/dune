@@ -4,7 +4,8 @@
 use dune_proto::{Envelope, ErrorCode, Event, Hello, PROTOCOL_MAX, PROTOCOL_MIN, Welcome};
 use tokio::sync::broadcast::error::RecvError;
 
-use super::{CLOSE_POLICY, Session, Step, direct, encoded, error_event};
+use super::socket::encoded;
+use super::{CLOSE_POLICY, Session, Step, direct, error_event};
 use crate::hub::Backlog;
 
 impl Session {

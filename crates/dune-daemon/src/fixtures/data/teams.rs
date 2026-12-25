@@ -101,6 +101,7 @@ pub(super) fn teams_and_agents() -> (Vec<Team>, Vec<Agent>) {
             memory_lessons: 12,
         })
         .collect();
+
     let teams = vec![
         team("team-leadership", "Leadership", "crown", "Pearl", &agents),
         team(

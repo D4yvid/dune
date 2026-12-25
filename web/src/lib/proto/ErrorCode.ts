@@ -3,4 +3,4 @@
 /**
  * Machine-readable failure category.
  */
-export type ErrorCode = "bad_request" | "unknown_command" | "unauthorized" | "forbidden" | "not_available" | "unsupported_protocol" | "rate_limited" | "unavailable" | "internal";
+export type ErrorCode = "bad_request" | "unknown_command" | "unauthorized" | "forbidden" | "not_available" | "unsupported_protocol" | "rate_limited" | "busy" | "internal";

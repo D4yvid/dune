@@ -5,12 +5,13 @@
 mod frames;
 mod greet;
 mod keepalive;
+mod socket;
 
 use std::time::{Duration, Instant};
 
-use axum::extract::ws::{CloseFrame, Message, WebSocket};
-use dune_proto::{ENVELOPE_VERSION, Envelope, ErrorCode, ErrorData, Event, try_encode_envelope};
-use dune_store::devices;
+use axum::extract::ws::{Message, WebSocket};
+use dune_proto::{ENVELOPE_VERSION, Envelope, ErrorCode, ErrorData, Event};
+use dune_store::devices::{self, DeviceRow};
 use tokio::sync::OwnedSemaphorePermit;
 use tokio::sync::broadcast::{self, error::RecvError};
 use tokio::sync::watch;
@@ -21,6 +22,7 @@ use super::connections::Registration;
 use crate::hub::now_ms;
 use crate::limits::CommandLimiter;
 pub(crate) use keepalive::Keepalive;
+use socket::close;
 
 /// Going away: the server is shutting down.
 const CLOSE_GOING_AWAY: u16 = 1001;
@@ -111,35 +113,12 @@ pub(crate) async fn run(
 
     // Registered first, checked second: a revoke racing with this upgrade
     // either shows up here or signals the registration.
-    let step = if session.device_is_valid(token_hash).await {
-        session.serve().await
-    } else {
-        Step::Close(CLOSE_POLICY, "device revoked")
+    let step = match session.check_device(token_hash).await {
+        Step::Continue => session.serve().await,
+        refused => refused,
     };
 
     session.finish(step).await;
-}
-
-/// Sends a close frame, then reads until the client's close reply so the
-/// frame is not lost to a reset caused by unread data.
-async fn close(socket: &mut WebSocket, code: u16, reason: &'static str) {
-    let frame = CloseFrame {
-        code,
-        reason: reason.into(),
-    };
-
-    if socket.send(Message::Close(Some(frame))).await.is_err() {
-        return;
-    }
-
-    let _ = tokio::time::timeout(CLOSE_GRACE, async {
-        while let Some(Ok(message)) = socket.recv().await {
-            if matches!(message, Message::Close(_)) {
-                break;
-            }
-        }
-    })
-    .await;
 }
 
 /// An envelope for the requesting connection only; it carries no sequence.
@@ -160,14 +139,18 @@ fn error_event(id: Option<String>, code: ErrorCode, message: &str) -> Event {
     })
 }
 
-/// The encoded text, or the step that closes the session (1011) when the
-/// server cannot encode what it meant to send.
-fn encoded<E: std::fmt::Display>(result: Result<String, E>) -> Result<String, Step> {
-    result.map_err(|err| {
-        tracing::error!(error = %err, "cannot encode a websocket frame");
+/// The step after re-checking the token: go on, close as revoked (1008), or
+/// close as an internal error (1011) when the store could not answer.
+fn device_step(found: anyhow::Result<Option<DeviceRow>>, device_id: &str) -> Step {
+    match found {
+        Ok(Some(device)) if device.id == device_id => Step::Continue,
+        Ok(_) => Step::Close(CLOSE_POLICY, "device revoked"),
+        Err(err) => {
+            tracing::error!(error = %err, "cannot re-check the websocket token");
 
-        Step::Close(CLOSE_INTERNAL, "internal error")
-    })
+            Step::Close(CLOSE_INTERNAL, "internal error")
+        }
+    }
 }
 
 async fn recv_live(
@@ -180,13 +163,15 @@ async fn recv_live(
 }
 
 impl Session {
-    async fn device_is_valid(&mut self, token_hash: String) -> bool {
+    /// Re-checks the token after registering: `Continue` while it still
+    /// names this device.
+    async fn check_device(&mut self, token_hash: String) -> Step {
         let found = self
             .state
             .read(move |reader| devices::device_by_token_hash(reader, &token_hash))
             .await;
 
-        matches!(found, Ok(Some(device)) if device.id == self.registration.device_id())
+        device_step(found, self.registration.device_id())
     }
 
     async fn serve(&mut self) -> Step {
@@ -202,6 +187,7 @@ impl Session {
                 frame = self.socket.recv() => Input::Frame(frame),
                 live = recv_live(self.live.as_mut()) => Input::Live(live),
             };
+
             let step = match input {
                 Input::Revoked => Step::Close(CLOSE_POLICY, "device revoked"),
                 Input::GoingAway => Step::Close(CLOSE_GOING_AWAY, "server shutting down"),
@@ -225,34 +211,35 @@ impl Session {
         tracing::debug!(device_id = %self.registration.device_id(), code, reason, "closing websocket");
         close(&mut self.socket, code, reason).await;
     }
-
-    async fn send(&mut self, envelope: &Envelope) -> Step {
-        match encoded(try_encode_envelope(envelope)) {
-            Ok(text) => self.send_text(text).await,
-            Err(step) => step,
-        }
-    }
-
-    async fn send_text(&mut self, text: String) -> Step {
-        match self.socket.send(Message::Text(text.into())).await {
-            Ok(()) => Step::Continue,
-            Err(_) => Step::End,
-        }
-    }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
 
-    #[test]
-    fn an_encode_error_closes_with_1011() {
-        let failed: Result<String, &str> = Err("not encodable");
+    fn row(id: &str) -> DeviceRow {
+        DeviceRow {
+            id: id.into(),
+            name: "laptop".into(),
+            created_at: 1,
+            last_seen: None,
+        }
+    }
 
+    #[test]
+    fn the_device_check_tells_revoked_from_a_store_failure() {
+        assert_eq!(device_step(Ok(Some(row("a"))), "a"), Step::Continue);
         assert_eq!(
-            encoded(failed),
-            Err(Step::Close(CLOSE_INTERNAL, "internal error"))
+            device_step(Ok(Some(row("b"))), "a"),
+            Step::Close(CLOSE_POLICY, "device revoked")
         );
-        assert_eq!(encoded::<&str>(Ok("{}".into())), Ok("{}".into()));
+        assert_eq!(
+            device_step(Ok(None), "a"),
+            Step::Close(CLOSE_POLICY, "device revoked")
+        );
+        assert_eq!(
+            device_step(Err(anyhow::anyhow!("disk gone")), "a"),
+            Step::Close(CLOSE_INTERNAL, "internal error")
+        );
     }
 }

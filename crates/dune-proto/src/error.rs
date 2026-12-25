@@ -16,7 +16,7 @@ pub enum ErrorCode {
     RateLimited,
     /// The server is at capacity (for example its session cap); try again
     /// later.
-    Unavailable,
+    Busy,
     Internal,
     /// Decode-only sentinel for a code this build does not know; never sent
     /// on purpose.
