@@ -25,7 +25,7 @@ export function toParts(text: string, agents: Agent[]): MessagePart[] {
   const parts: MessagePart[] = [];
   let rest = '';
 
-  for (const piece of text.split(/(@\w+)/)) {
+  for (const piece of text.split(/((?<=^|\s)@\w+)/)) {
     const name = piece.slice(1);
 
     if (piece.startsWith('@') && known.has(name)) {

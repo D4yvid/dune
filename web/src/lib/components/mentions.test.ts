@@ -28,3 +28,9 @@ test('turns known @Names into mention parts and leaves unknown ones as text', ()
 
   expect(toParts('plain', clubAgents)).toEqual([{ kind: 'text', text: 'plain' }]);
 });
+
+test('an @ inside a word is not a mention', () => {
+  expect(toParts('mail me@Tony.dev', clubAgents)).toEqual([
+    { kind: 'text', text: 'mail me@Tony.dev' },
+  ]);
+});

@@ -67,7 +67,7 @@ test('a channel route is a pushed level showing the thread', async () => {
 test('the inbox is a pushed level across projects', async () => {
   const { load } = await import('./[project]/inbox/+page.ts');
   const { default: Page } = await import('./[project]/inbox/+page.svelte');
-  render(Page);
+  render(Page, { data: { project: 'club-device' } });
 
   expect(load({ params: { project: 'club-device' } }).pushed).toBe(true);
   expect(screen.getByText('3 pending · across all projects')).toBeInTheDocument();
@@ -101,4 +101,50 @@ test('a tool is a pushed level showing the tool', async () => {
 
   expect(data.pushed).toBe(true);
   expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent('codegraph');
+});
+
+test.each(['inbox', 'people'])('/p/<unknown>/%s shows Project not found', async (route) => {
+  const pages = {
+    inbox: () => import('./[project]/inbox/+page.svelte'),
+    people: () => import('./[project]/people/+page.svelte'),
+  };
+
+  const { default: Page } = await pages[route as 'inbox' | 'people']();
+  render(Page, { data: { project: 'bogus' } });
+
+  expect(screen.getByRole('heading', { name: 'Project not found' })).toBeInTheDocument();
+  expect(screen.queryByRole('region', { name: 'Machines' })).toBeNull();
+});
+
+test('/p/<unknown>/t/machines shows Project not found, not every machine', async () => {
+  const { default: Page } = await import('./[project]/t/[tool]/+page.svelte');
+  render(Page, { data: { project: 'bogus', tool: 'machines' } });
+
+  expect(screen.getByRole('heading', { name: 'Project not found' })).toBeInTheDocument();
+  expect(screen.queryByText('build-box')).toBeNull();
+});
+
+test('widening a phone on /p/<id> opens the first channel', async () => {
+  const { viewport } = await import('#lib/shell/viewport.svelte.ts');
+  let narrow = $state(true);
+  const spy = vi.spyOn(viewport, 'narrow', 'get').mockImplementation(() => narrow);
+  await projectPage('club-device');
+  expect(goto).not.toHaveBeenCalled();
+
+  narrow = false;
+
+  await vi.waitFor(() =>
+    expect(goto).toHaveBeenCalledWith('/p/club-device/c/club-agents', { replaceState: true }),
+  );
+
+  spy.mockRestore();
+});
+
+test('people on a wide screen goes to the first channel, where the column already shows it', async () => {
+  const { default: Page } = await import('./[project]/people/+page.svelte');
+  render(Page, { data: { project: 'club-device' } });
+
+  await vi.waitFor(() =>
+    expect(goto).toHaveBeenCalledWith('/p/club-device/c/club-agents', { replaceState: true }),
+  );
 });

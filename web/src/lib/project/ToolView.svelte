@@ -3,6 +3,7 @@ import { workspace } from '../adapters/index.ts';
 import PaneHeader from '../components/PaneHeader.svelte';
 import NotFound from '../shell/NotFound.svelte';
 import CodegraphTool from './CodegraphTool.svelte';
+import ProjectGate from './ProjectGate.svelte';
 import MachinesTool from './MachinesTool.svelte';
 import SkillsTool from './SkillsTool.svelte';
 
@@ -11,6 +12,7 @@ let { projectId, toolId }: { projectId: string; toolId: string } = $props();
 const skills = $derived(workspace.skills(projectId));
 </script>
 
+<ProjectGate {projectId}>
 {#if toolId === 'codegraph'}
   <PaneHeader icon="circuit-board" title="codegraph" meta="symbols in this project" />
   <div class="body"><CodegraphTool symbols={workspace.symbols(projectId)} /></div>
@@ -27,6 +29,7 @@ const skills = $derived(workspace.skills(projectId));
     label="Back to {workspace.project(projectId)?.name ?? 'the project'}"
   />
 {/if}
+</ProjectGate>
 
 <style>
   .body {

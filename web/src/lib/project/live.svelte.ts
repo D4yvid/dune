@@ -23,3 +23,10 @@ export function pendingIn(threadId: string): boolean {
         m.parts.some((p) => p.kind === 'approval') && workspace.approvalState(m.id) === 'pending',
     );
 }
+
+/** The project's first channel, the page wide screens open for the project. */
+export function firstChannelPath(projectId: string): string | null {
+  const channel = workspace.threads(projectId).find((t) => t.parent === null);
+
+  return channel ? `/p/${projectId}/c/${channel.id}` : null;
+}

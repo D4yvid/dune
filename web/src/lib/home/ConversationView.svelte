@@ -1,10 +1,10 @@
 <script lang="ts">
-import NotFound from '../shell/NotFound.svelte';
 import { onMount, tick } from 'svelte';
 import { conversations } from '#lib/adapters/index.ts';
 import ChatInput from '#lib/components/ChatInput.svelte';
 import ChatMessage from '#lib/components/ChatMessage.svelte';
 import { agentById } from '#lib/home/agents.ts';
+import NotFound from '#lib/shell/NotFound.svelte';
 
 let { id }: { id: string } = $props();
 
@@ -114,5 +114,4 @@ async function send(body: string) {
     flex: none;
     padding: var(--space-5) var(--space-7) calc(var(--space-5) + var(--pwa-safe-bottom, 0px));
   }
-
 </style>

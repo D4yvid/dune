@@ -50,7 +50,7 @@ afterNavigate(({ from }) => {
 });
 
 function back() {
-  const target = backTarget(hasHistory, page.route.id);
+  const target = backTarget(hasHistory, page.route.id, page.params);
 
   if (target === 'history') history.back();
   else void goto(target, { replaceState: true });

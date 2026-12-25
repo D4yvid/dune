@@ -95,3 +95,20 @@ test('unknown thread shows not found', async () => {
     '/p/club-device',
   );
 });
+
+test('approving does not jump the feed to the bottom', async () => {
+  const { container } = await view();
+  const feed = container.querySelector('.feed');
+
+  if (!feed) throw new Error('missing feed');
+
+  await vi.waitFor(() => expect(feed.scrollTop).toBe(feed.scrollHeight));
+  Object.defineProperty(feed, 'scrollHeight', { configurable: true, value: 900 });
+  feed.scrollTop = 100;
+
+  await userEvent.click(screen.getByRole('button', { name: 'Approve' }));
+  await screen.findByText('Approved');
+  await new Promise((resolve) => setTimeout(resolve, 0));
+
+  expect(feed.scrollTop).toBe(100);
+});

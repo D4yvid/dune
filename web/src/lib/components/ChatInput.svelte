@@ -78,8 +78,6 @@ function onkeydown(event: KeyboardEvent) {
     background: var(--bg0);
   }
 
-
-
   .bar {
     display: flex;
     align-items: center;
@@ -121,5 +119,4 @@ function onkeydown(event: KeyboardEvent) {
     color: var(--grey-dim);
     cursor: default;
   }
-
 </style>

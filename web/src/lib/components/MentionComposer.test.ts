@@ -91,3 +91,23 @@ test('focus with a prefill puts the text in and focuses the field', async () => 
   await vi.waitFor(() => expect(field).toHaveFocus());
   expect(field).toHaveValue('Re: plan v2 — ');
 });
+
+test('focus with a prefill keeps a draft and puts the prefix before it', async () => {
+  const { view, field } = setup();
+  await userEvent.type(field, 'my draft');
+
+  view.component.focus('Re: plan v2 — ');
+
+  await vi.waitFor(() => expect(field).toHaveValue('Re: plan v2 — my draft'));
+});
+
+test('moving the caret away from the @word closes the list, so Enter sends', async () => {
+  const { field, onsend } = setup();
+
+  await userEvent.type(field, '@Pe');
+  await userEvent.keyboard('{Home}');
+  expect(screen.queryByRole('listbox')).toBeNull();
+  await userEvent.keyboard('{Enter}');
+
+  expect(onsend).toHaveBeenCalledWith([{ kind: 'text', text: '@Pe' }]);
+});

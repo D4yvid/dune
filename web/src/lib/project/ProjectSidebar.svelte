@@ -42,7 +42,6 @@ const base = $derived(`/p/${projectId}`);
 const projectName = (id: string) => workspace.project(id)?.name ?? id;
 </script>
 
-
 <nav class="project" aria-label="Project">
   <SectionHeader>{data.project?.name ?? projectId}</SectionHeader>
   <SidebarItem icon="inbox" href="{base}/inbox" active={activePath === `${base}/inbox`}>

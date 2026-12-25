@@ -25,7 +25,8 @@ const open = $derived(options.length > 0);
 
 /** Focuses the field, optionally replacing its text (Comment on an approval). */
 export function focus(prefill?: string) {
-  if (prefill !== undefined) body = prefill;
+  // A prefix goes before the draft, never over it.
+  if (prefill !== undefined && !body.startsWith(prefill)) body = prefill + body;
 
   void tick().then(() => {
     field?.focus();
@@ -38,6 +39,13 @@ function track() {
   caret = field?.selectionStart ?? body.length;
   dismissed = false;
   chosen = 0;
+}
+
+/** Keys the open list handles itself; any other key may have moved the caret. */
+const LIST_KEYS = new Set(['ArrowUp', 'ArrowDown', 'Enter', 'Tab', 'Escape']);
+
+function onkeyup(event: KeyboardEvent) {
+  if (!LIST_KEYS.has(event.key)) track();
 }
 
 function insert(agent: Agent) {
@@ -135,6 +143,8 @@ function onkeydown(event: KeyboardEvent) {
     bind:this={field}
     oninput={track}
     onclick={track}
+    onselect={track}
+    {onkeyup}
     {onkeydown}
   ></textarea>
   <button class="send" type="submit" aria-label="Send"><Icon name="send" /></button>
@@ -158,7 +168,6 @@ function onkeydown(event: KeyboardEvent) {
   .body {
     flex: 1;
   }
-
 
   .send {
     display: grid;
@@ -202,5 +211,4 @@ function onkeydown(event: KeyboardEvent) {
     background: var(--bg-purple);
     color: var(--fg-bright);
   }
-
 </style>

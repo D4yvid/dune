@@ -1,5 +1,6 @@
 import { render, screen } from '@testing-library/svelte';
-import { expect, test } from 'vitest';
+import userEvent from '@testing-library/user-event';
+import { expect, test, vi } from 'vitest';
 import { clubAgents } from '../adapters/workspace-seed';
 import AgentHoverCard from './AgentHoverCard.svelte';
 import { required, text } from './test-snippets';
@@ -24,4 +25,17 @@ test('the trigger wraps the child and is focusable for keyboards', () => {
 
   expect(trigger).toContainElement(screen.getByText('Tony avatar'));
   expect(screen.queryByText('reverse engineer · claude · opus')).toBeNull();
+});
+
+test('on a touch screen a tap opens the card and another closes it', async () => {
+  vi.stubGlobal('matchMedia', (query: string) => ({ matches: query === '(pointer: coarse)' }));
+
+  render(AgentHoverCard, { agent: tony, children: text('Tony avatar') });
+  const trigger = screen.getByRole('button', { name: 'Tony, reverse engineer' });
+
+  await userEvent.click(trigger);
+  expect(await screen.findByText('reverse engineer · claude · opus')).toBeInTheDocument();
+  await userEvent.click(trigger);
+  await vi.waitFor(() => expect(screen.queryByText('reverse engineer · claude · opus')).toBeNull());
+  vi.unstubAllGlobals();
 });

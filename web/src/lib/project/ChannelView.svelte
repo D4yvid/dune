@@ -53,8 +53,11 @@ const time = (at: number) =>
   new Date(at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
 
 // Scroll only the feed: scrollIntoView would also scroll the sliding panel's ancestors.
+const count = $derived(data.feed.length);
+
+// Only a new message scrolls: approvals re-read the workspace but must not move the reader.
 $effect(() => {
-  void data.feed.length;
+  void count;
   void tick().then(() => {
     if (feed) feed.scrollTop = feed.scrollHeight;
   });
