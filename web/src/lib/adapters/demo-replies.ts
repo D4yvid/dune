@@ -1,4 +1,5 @@
 import type { Message, MessagePart } from '../proto/index.ts';
+import { newId } from './new-id.ts';
 
 type Edit = (posted: Message[]) => Message[];
 
@@ -22,7 +23,7 @@ export function simulateReplies(
             m.id === posted.id ? { ...m, seen_by: [...new Set([...m.seen_by, agent])] } : m,
           ),
           {
-            id: crypto.randomUUID(),
+            id: newId(),
             thread_id: posted.thread_id,
             author: agent,
             at: now(),
@@ -44,7 +45,7 @@ export function postLocally(
   write: (posted: Message[]) => void,
 ): Message {
   const posted: Message = {
-    id: crypto.randomUUID(),
+    id: newId(),
     thread_id: threadId,
     author: 'owner',
     at: now(),

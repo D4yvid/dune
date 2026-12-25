@@ -1,4 +1,5 @@
 import type { LocalStore } from './local-store.ts';
+import { newId } from './new-id.ts';
 
 /**
  * Conversations without a project (Home). The generated proto has no type
@@ -118,7 +119,7 @@ export function localConversations(
     messages: (id) => load().messages[id] ?? [],
     create(agent, body) {
       const conversation = {
-        id: crypto.randomUUID(),
+        id: newId(),
         title: titleOf(body),
         agent,
         createdAt: now(),
@@ -135,7 +136,7 @@ export function localConversations(
       if (!conversation) return Promise.resolve();
 
       const mine: ChatMessage = {
-        id: crypto.randomUUID(),
+        id: newId(),
         conversationId: id,
         author: 'owner',
         body,
@@ -148,7 +149,7 @@ export function localConversations(
       return new Promise((resolve) => {
         setTimeout(() => {
           const reply: ChatMessage = {
-            id: crypto.randomUUID(),
+            id: newId(),
             conversationId: id,
             author: conversation.agent,
             body: 'Got it. This is a simulated reply until the daemon runs real agents.',
