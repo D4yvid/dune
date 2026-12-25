@@ -81,6 +81,7 @@ export function codeState({ text, path, line, label, onlinepick }: CodeStateOpti
       EditorState.tabSize.of(indent.size),
       indentationMarkers({
         thickness: 1,
+        hideFirstIndent: true,
         colors: {
           light: 'var(--bg3)',
           dark: 'var(--bg3)',
