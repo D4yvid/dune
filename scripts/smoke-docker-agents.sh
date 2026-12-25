@@ -131,7 +131,8 @@ check_agent_restart() {
   echo "serve $serve was killed at tick 2; tick 1..6 appear once each, then the turn ends"
 }
 
-# Closes session $1 and waits for the agent process $2 to go.
+# Closes session $1 and waits for the agent process $2 to go. The launcher
+# removes the session's folder (hold.log included) before the close answers.
 close_session() {
   local out
 
@@ -139,6 +140,9 @@ close_session() {
   out=$(printf '%s\n' "{\"kind\":\"session.close\",\"session_id\":\"$1\"}" | agent_client)
   [ "$(reply_field "$out" session session.state)" = closed ] \
     || { echo "smoke failed: close: $out" >&2; exit 1; }
+  in_dune dune test ! -e "/home/dune-agent/.local/state/dune/sessions/$1" \
+    || { echo "smoke failed: the session folder outlived its closed session" >&2; exit 1; }
+  echo "the session folder of $1 is gone"
   for _ in $(seq 1 25); do
     in_dune dune test -e "/proc/$2" || { echo "agent $2 is gone"; return 0; }
     sleep 0.4
