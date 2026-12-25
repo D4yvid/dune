@@ -2,8 +2,14 @@
 # Agent session checks for scripts/smoke-docker.sh, which sources this file after
 # scripts/smoke-docker-launcher.sh and provides `in_dune`, `compose`, `pid_of` and
 # a running `dune-smoke` stack whose owner password is `smoke-test-pw`.
+#
+# Network: the engine-install check runs `nix profile add nixpkgs#hello`, which
+# needs access to channels.nixos.org and cache.nixos.org (the image build needs
+# the network too). It is bounded by $nix_timeout seconds.
 
 agent_token=/tmp/smoke-client-token
+nix_timeout=600
+per_user_profile=/nix/var/nix/profiles/per-user/dune-agent
 
 # Runs `dune client` against the stack as the dune user.
 agent_client() {
@@ -29,9 +35,41 @@ wait_healthy() {
   exit 1
 }
 
+# Polls the transcript of session $1 until the jq predicate $2, applied to its
+# array of items, holds (at most 60 seconds). $3 names the check for failures.
+wait_transcript() {
+  local out request="{\"kind\":\"session.transcript\",\"session_id\":\"$1\",\"from\":0,\"limit\":200}"
+  local select='[.[] | select(.type == "result" and .data.reply.kind == "session.transcript") | .data.reply.items] | first | '
+
+  for _ in $(seq 1 60); do
+    out=$(printf '%s\n' "$request" | agent_client 2>/dev/null || true)
+    if in_dune dune jq -e -s "$select$2" <<< "$out" >/dev/null 2>&1; then
+      return 0
+    fi
+    sleep 1
+  done
+  echo "smoke failed: $3: $out" >&2
+  exit 1
+}
+
+# Starts a session of profile $1 in the project (prompt "hi") and sets
+# `started` to its id.
+start_session() {
+  local out
+
+  out=$(printf '%s\n' "{\"kind\":\"session.start\",\"profile_id\":\"$1\",\"project_id\":\"$project_id\",\"title\":null,\"prompt\":\"hi\"}" \
+    | agent_client)
+  started=$(reply_field "$out" session session.id)
+  [ -n "$started" ] || { echo "smoke failed: no session: $out" >&2; exit 1; }
+  echo "session $started"
+}
+
+# The daemon puts its harness rule before the first prompt; the fake echoes it all.
+echoed='[.[] | select(.kind == "agent") | .text] | any(startswith("echo: ") and endswith("hi"))'
+
 # Starts a session on the fake engine and checks its answer and its processes.
 check_agent_session() {
-  local out sid holder agent nspid
+  local out holder agent nspid
 
   echo "==> a session runs the fake engine in a holder (agent uid) and a sandbox"
   out=$(printf '%s\n%s\n%s\n' smoke-test-pw \
@@ -44,50 +82,41 @@ check_agent_session() {
     || { echo "smoke failed: no profile or project: $out" >&2; exit 1; }
   echo "profile $profile_id, project $project_id"
 
-  # `session.item` events can come before the reply, so read for a while.
-  out=$( (printf '%s\n' "{\"kind\":\"session.start\",\"profile_id\":\"$profile_id\",\"project_id\":\"$project_id\",\"title\":null,\"prompt\":\"hi\"}"; sleep 4) \
-    | agent_client)
-  sid=$(reply_field "$out" session session.id)
-  [ -n "$sid" ] || { echo "smoke failed: no session: $out" >&2; exit 1; }
-  echo "session $sid"
-  # The daemon puts its harness rule before the first prompt; the fake echoes it all.
-  in_dune dune jq -e -s '[.[] | select(.type == "session.item" and .data.item.kind == "agent") | .data.item.text]
-      | last | startswith("echo: ") and endswith("hi")' <<< "$out" >/dev/null \
-    || { echo "smoke failed: no echo of the prompt: $out" >&2; exit 1; }
-  in_dune dune jq -e -s 'any(.[]; .type == "session.item" and .data.item.kind == "tool"
-      and .data.item.title == "Read README.md")' <<< "$out" >/dev/null \
-    || { echo "smoke failed: no tool row: $out" >&2; exit 1; }
+  start_session "$profile_id"
+  session_id=$started
+  wait_transcript "$session_id" "$echoed" "no echo of the prompt"
+  wait_transcript "$session_id" 'any(.[]; .kind == "tool" and .title == "Read README.md")' "no tool row"
   echo "the agent answered the prompt"
 
-  holder=$(pid_of "/usr/local/bin/dune hold --session $sid")
+  holder=$(pid_of "/usr/local/bin/dune hold --session $session_id")
   agent=$(pid_of "/usr/local/bin/dune acp fake")
   [ -n "$holder" ] && [ -n "$agent" ] \
     || { echo "smoke failed: no holder ($holder) or agent ($agent)" >&2; exit 1; }
-  # The holder runs outside the sandbox as the agent uid; its agent is the
-  # sandbox's child.
+  # The holder runs outside the sandbox as the agent uid; its agent, the
+  # sandbox's child, runs as the same uid inside the sandbox.
   [ "$(in_dune dune stat -c %u "/proc/$holder")" = "$DUNE_UID" ] \
     || { echo "smoke failed: the holder does not run as the agent uid" >&2; exit 1; }
+  [ "$(in_dune dune stat -c %u "/proc/$agent")" = "$DUNE_UID" ] \
+    || { echo "smoke failed: the agent does not run as the agent uid" >&2; exit 1; }
   nspid=$(in_dune dune cat "/proc/$agent/status" | grep '^NSpid:')
   echo "agent $nspid"
   [ "$(awk '{ print NF }' <<< "$nspid")" = 3 ] \
     || { echo "smoke failed: the agent has no PID namespace" >&2; exit 1; }
-  # From the agent's root: its project is there, the data dir and the other
-  # projects are not.
+  # From the agent's root: its project is there; the data dir and the other
+  # projects are not. /work/core is another project's folder that
+  # scripts/smoke-docker.sh creates in its "core packages" check.
   in_dune -u dune-agent dune sh -c "test -d /proc/$agent/root/work/smoke-agents \
     && test ! -e /proc/$agent/root/work/core \
     && test ! -e /proc/$agent/root/var/lib/dune" \
     || { echo "smoke failed: the agent is not sandboxed to its project" >&2; exit 1; }
   echo "holder $holder runs as uid $DUNE_UID; agent $agent is sandboxed"
-  session_id=$sid
 }
 
 # A restart of dune serve in the middle of a turn loses and repeats nothing.
 check_agent_restart() {
-  local serve out ticks_once='[.[] | select(.type == "result" and .data.reply.kind == "session.transcript") | .data.reply.items] | first
-    | ([.[] | select(.kind == "agent") | .text] | join("")) as $text
+  local serve ticks_once='([.[] | select(.kind == "agent") | .text] | join("")) as $text
     | (last.kind == "turn_end")
       and all(range(1; 7); . as $n | ([$text | match("tick \($n)"; "g")] | length) == 1)'
-  local transcript="{\"kind\":\"session.transcript\",\"session_id\":\"$session_id\",\"from\":0,\"limit\":200}"
 
   echo "==> dune serve restarts in the middle of a turn"
   (printf '%s\n' "{\"kind\":\"session.prompt\",\"session_id\":\"$session_id\",\"text\":\"sleep 6\"}"; sleep 5) \
@@ -98,51 +127,59 @@ check_agent_restart() {
   in_dune dune kill -9 "$serve"
   wait || true
   wait_healthy "serve was not restarted"
-  for _ in $(seq 1 40); do
-    out=$(printf '%s\n' "$transcript" | agent_client 2>/dev/null || true)
-    if in_dune dune jq -e -s "$ticks_once" <<< "$out" >/dev/null 2>&1; then
-      echo "serve $serve was killed at tick 2; tick 1..6 appear once each, then the turn ends"
-      return 0
-    fi
-    sleep 1
-  done
-  echo "smoke failed: the transcript after the restart is wrong: $out" >&2
-  exit 1
+  wait_transcript "$session_id" "$ticks_once" "the transcript after the restart is wrong"
+  echo "serve $serve was killed at tick 2; tick 1..6 appear once each, then the turn ends"
 }
 
-check_agent_close() {
-  local out agent
+# Closes session $1 and waits for the agent process $2 to go.
+close_session() {
+  local out
 
-  echo "==> session.close ends the session and its processes"
-  agent=$(pid_of "/usr/local/bin/dune acp fake")
-  out=$(printf '%s\n' "{\"kind\":\"session.close\",\"session_id\":\"$session_id\"}" | agent_client)
+  out=$(printf '%s\n' "{\"kind\":\"session.close\",\"session_id\":\"$1\"}" | agent_client)
   [ "$(reply_field "$out" session session.state)" = closed ] \
     || { echo "smoke failed: close: $out" >&2; exit 1; }
   for _ in $(seq 1 25); do
-    in_dune dune test -e "/proc/$agent" || { echo "agent $agent is gone"; return 0; }
+    in_dune dune test -e "/proc/$2" || { echo "agent $2 is gone"; return 0; }
     sleep 0.4
   done
-  echo "smoke failed: the agent $agent outlived its closed session" >&2
+  echo "smoke failed: the agent $2 outlived its closed session" >&2
   exit 1
 }
 
-# The install command of docs/install/docker.md, with a small package: a
-# sandbox finds what the agent user installs into its per-user profile.
+# The install command of docs/install/docker.md, with a small package, then an
+# engine that lives in the agent user's per-user profile folder, started by the
+# launcher: its sandbox must see that folder. The engine runs the profile's
+# `hello` (the marker lands in the project) and then the fake agent. Its path
+# is under /nix/var/nix/profiles, which the launcher's engine policy allows.
 check_engine_install() {
-  local out
+  local engine=$per_user_profile/smoke-engine marker=/work/smoke-agents/.engine-marker agent out
 
-  echo "==> a package installed for the agent user is visible in a sandbox"
-  in_dune dune sh -c 'install -d -o dune-agent -g dune-agent /nix/var/nix/profiles/per-user/dune-agent'
+  echo "==> the launcher's sandbox sees what the agent user installs"
+  in_dune dune sh -c "install -d -o dune-agent -g dune-agent $per_user_profile"
   in_dune -u dune-agent -e HOME=/home/dune-agent dune \
-    nix profile add --profile /nix/var/nix/profiles/per-user/dune-agent/profile nixpkgs#hello
-  out=$(sandbox /nix/var/nix/profiles/per-user/dune-agent/profile/bin/hello)
-  echo "$out"
-  [ "$out" = "Hello, world!" ] || { echo "smoke failed: hello in the sandbox: $out" >&2; exit 1; }
+    timeout "$nix_timeout" nix profile add --profile "$per_user_profile/profile" nixpkgs#hello \
+    || { echo "smoke failed: nix profile add (network to the Nix cache needed, limit ${nix_timeout}s)" >&2; exit 1; }
+  in_dune -u dune-agent dune sh -c "printf '%s\n' \
+    '#!/nix/var/nix/profiles/default/bin/sh' \
+    '$per_user_profile/profile/bin/hello > $marker' \
+    'exec /usr/local/bin/dune acp fake' > $engine && chmod 755 $engine"
+  out=$(printf '%s\n' "{\"kind\":\"engine.profile.add\",\"name\":\"wrapped\",\"engine\":\"acp-command\",\"account\":\"default\",\"model\":null,\"command\":[\"$engine\"]}" \
+    | agent_client)
+  wrapped_id=$(reply_field "$out" engine.profile profile.id)
+  [ -n "$wrapped_id" ] || { echo "smoke failed: no profile: $out" >&2; exit 1; }
+  start_session "$wrapped_id"
+  wait_transcript "$started" "$echoed" "the wrapped engine did not answer"
+  agent=$(pid_of "/usr/local/bin/dune acp fake")
+  [ "$(in_dune -u dune-agent dune cat "$marker")" = "Hello, world!" ] \
+    || { echo "smoke failed: the sandbox did not run the per-user hello" >&2; exit 1; }
+  echo "the engine ran $per_user_profile/profile/bin/hello inside the launcher's sandbox"
+  close_session "$started" "$agent"
 }
 
 check_agents() {
-  check_engine_install
   check_agent_session
   check_agent_restart
-  check_agent_close
+  echo "==> session.close ends the session and its processes"
+  close_session "$session_id" "$(pid_of "/usr/local/bin/dune acp fake")"
+  check_engine_install
 }
