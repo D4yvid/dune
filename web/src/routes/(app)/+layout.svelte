@@ -6,6 +6,7 @@ import { auth, conversations, projects, setup } from '#lib/adapters/index.ts';
 import { railActive } from '#lib/shell/active.ts';
 import AppShell from '#lib/shell/AppShell.svelte';
 import ConversationList from '#lib/shell/ConversationList.svelte';
+import SettingsNav from '#lib/shell/SettingsNav.svelte';
 import Rail from '#lib/shell/Rail.svelte';
 import { viewport } from '#lib/shell/viewport.svelte.ts';
 
@@ -50,6 +51,8 @@ const active = $derived(railActive(page.route.id, page.params));
     {#snippet sidebar()}
       {#if active === 'home'}
         <ConversationList conversations={chats} activeId={chatId} now={Date.now()} />
+      {:else if active === 'settings'}
+        <SettingsNav activeId={page.params.section ?? null} />
       {:else}
         <p class="none">Nothing here yet.</p>
       {/if}
