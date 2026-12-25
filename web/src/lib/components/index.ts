@@ -20,3 +20,6 @@ export { default as StepFooter } from './StepFooter.svelte';
 export { default as TextInput } from './TextInput.svelte';
 export { default as ToolLine } from './ToolLine.svelte';
 export type { TextSize } from './text-size.ts';
+export { default as ChatInput } from './ChatInput.svelte';
+export { default as ChatMessage } from './ChatMessage.svelte';
+export { default as QuickTile } from './QuickTile.svelte';

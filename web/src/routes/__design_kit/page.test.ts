@@ -16,6 +16,9 @@ test('kit page has a heading and the foundation sections', () => {
     'Card',
     'StatusSquare',
     'Avatar',
+    'QuickTile',
+    'ChatInput',
+    'ChatMessage',
   ]) {
     expect(screen.getByRole('region', { name: title })).toBeInTheDocument();
   }

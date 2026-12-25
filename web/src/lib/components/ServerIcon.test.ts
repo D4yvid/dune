@@ -51,3 +51,20 @@ test('a project avatar never grows past its 44px button', () => {
 
   expect(container.querySelector('.avatar')).toHaveStyle({ width: '40px', height: '40px' });
 });
+
+test('with href it is a link to it', () => {
+  render(ServerIcon, { label: 'dune', href: '/p/dune' });
+
+  expect(screen.getByRole('link', { name: 'dune' })).toHaveAttribute('href', '/p/dune');
+});
+
+test('the settings variant shows the gear and its label', () => {
+  const { container } = render(ServerIcon, {
+    label: 'Settings',
+    variant: 'settings',
+    href: '/settings',
+  });
+
+  expect(screen.getByRole('link', { name: 'Settings' })).toBeInTheDocument();
+  expect(container.querySelector('svg.icon')).not.toBeNull();
+});

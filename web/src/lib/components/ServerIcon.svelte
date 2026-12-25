@@ -3,7 +3,7 @@ import type { IconName } from '../icons/paths.ts';
 import Avatar from './Avatar.svelte';
 import Icon from './Icon.svelte';
 
-type Variant = 'project' | 'home' | 'agents' | 'add';
+type Variant = 'project' | 'home' | 'agents' | 'add' | 'settings';
 
 let {
   label,
@@ -12,6 +12,7 @@ let {
   pending = 0,
   working = false,
   src = null,
+  href,
   onclick,
 }: {
   label: string;
@@ -20,6 +21,8 @@ let {
   pending?: number;
   working?: boolean;
   src?: string | null;
+  /** Renders a link instead of a button, for navigation. */
+  href?: string;
   onclick?: () => void;
 } = $props();
 
@@ -27,20 +30,13 @@ const ICONS: Record<Exclude<Variant, 'project'>, IconName> = {
   home: 'home',
   agents: 'robot',
   add: 'plus',
+  settings: 'settings-cog',
 };
 
 const pip = $derived(pending > 99 ? '99+' : String(pending));
 </script>
 
-<button
-  type="button"
-  class={["srv", { "pixel-ring": active }]}
-  data-variant={variant}
-  aria-label={label}
-  title={label}
-  aria-current={active ? 'page' : undefined}
-  {onclick}
->
+{#snippet face()}
   {#if variant === 'project'}
     <Avatar name={label} {src} size={44} fit />
   {:else}
@@ -48,7 +44,32 @@ const pip = $derived(pending > 99 ? '99+' : String(pending));
   {/if}
   {#if pending > 0}<span class="pip">{pip}</span>{/if}
   {#if working}<span class="dot" aria-hidden="true"></span>{/if}
-</button>
+{/snippet}
+
+{#if href}
+  <a
+    class={["srv", { "pixel-ring": active }]}
+    data-variant={variant}
+    aria-label={label}
+    title={label}
+    aria-current={active ? 'page' : undefined}
+    {href}
+  >
+    {@render face()}
+  </a>
+{:else}
+  <button
+    type="button"
+    class={["srv", { "pixel-ring": active }]}
+    data-variant={variant}
+    aria-label={label}
+    title={label}
+    aria-current={active ? 'page' : undefined}
+    {onclick}
+  >
+    {@render face()}
+  </button>
+{/if}
 
 <style>
   .srv {
@@ -63,6 +84,7 @@ const pip = $derived(pending > 99 ? '99+' : String(pending));
     border: 0;
     background: var(--bg0);
     color: var(--fg);
+    text-decoration: none;
     cursor: pointer;
   }
 
