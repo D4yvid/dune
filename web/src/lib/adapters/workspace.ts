@@ -10,6 +10,7 @@ import type { Thread } from '../proto/Thread.ts';
 import type { LocalStore } from './local-store.ts';
 import { clubAgents, clubMessages, clubTeams, clubThreads } from './workspace-seed.ts';
 import { chatMessages, chatThreads } from './workspace-seed-chat.ts';
+import { clubFiles, clubWorktrees } from './workspace-seed-code.ts';
 import {
   clubDocs,
   clubSkills,
@@ -46,12 +47,28 @@ export type AgentLimit = {
   session: { pct: number; resetsAt: number };
   week: { pct: number; resetsAt: number };
 };
+/** An option the view's agent offers, shown beside the view to change how it behaves. */
+export type ViewOption =
+  | { id: string; label: string; kind: 'toggle'; value: boolean }
+  | { id: string; label: string; kind: 'select'; choices: string[]; value: string };
 export type ViewEntry = {
   id: string;
   projectId: string;
   title: string;
   icon: IconName;
   html: string;
+  options: ViewOption[];
+};
+/** A file or, with children, a folder of the project's checkout. */
+export type FileNode = { name: string; path: string; children?: FileNode[] };
+/** A git worktree and the agent working in it, if any. */
+export type Worktree = {
+  id: string;
+  projectId: string;
+  branch: string;
+  path: string;
+  agent: string | null;
+  machine: string | null;
 };
 export type Skill = { name: string; scope: 'global' | 'project'; description: string };
 export type CodeSymbol = {
@@ -74,6 +91,11 @@ export type WorkspaceAdapter = {
   inbox(projectId?: string): InboxItem[];
   machines(): Machine[];
   limits(): AgentLimit[];
+  files(projectId: string): FileNode[];
+  worktrees(projectId: string): Worktree[];
+  /** A view's options with the owner's changes applied. */
+  viewOptions(viewId: string): ViewOption[];
+  setViewOption(viewId: string, optionId: string, value: boolean | string): void;
   docs(projectId: string): DocEntry[];
   views(projectId: string): ViewEntry[];
   skills(projectId: string): Skill[];
@@ -89,7 +111,11 @@ const KEY = 'workspace';
 const CLOSED: Record<string, number> = { 'club-agents': 14 };
 
 /** What changes over the seed: owner messages and approvals. */
-type Changes = { posted: Message[]; approved: string[] };
+type Changes = {
+  posted: Message[];
+  approved: string[];
+  viewOptions: Record<string, Record<string, boolean | string>>;
+};
 
 const teams = [...clubTeams, ...moreTeams];
 const agents = [...clubAgents, ...moreAgents];
@@ -116,6 +142,7 @@ export function localWorkspace(
   const changes = (): Changes => ({
     posted: [],
     approved: [],
+    viewOptions: {},
     ...store.get<Partial<Changes>>(KEY),
   });
 
@@ -168,6 +195,25 @@ export function localWorkspace(
     inbox,
     machines: () => seedMachines,
     limits: () => seedLimits(now()),
+    files: (projectId) => (projectId === 'club-device' ? clubFiles : []),
+    worktrees: (projectId) => clubWorktrees.filter((w) => w.projectId === projectId),
+    viewOptions(viewId) {
+      const changed = changes().viewOptions[viewId] ?? {};
+      const view = clubViews.find((v) => v.id === viewId);
+
+      return (view?.options ?? []).map((o) => {
+        const value = changed[o.id];
+
+        if (o.kind === 'toggle') return typeof value === 'boolean' ? { ...o, value } : o;
+
+        return typeof value === 'string' ? { ...o, value } : o;
+      });
+    },
+    setViewOption(viewId, optionId, value) {
+      const current = changes();
+      const view = { ...current.viewOptions[viewId], [optionId]: value };
+      save({ ...current, viewOptions: { ...current.viewOptions, [viewId]: view } });
+    },
     docs: (projectId) => byProject(clubDocs, projectId),
     views: (projectId) => byProject(clubViews, projectId),
     skills: (projectId) => (projectId === 'club-device' ? clubSkills : []),

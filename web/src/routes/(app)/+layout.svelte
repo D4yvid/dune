@@ -6,7 +6,11 @@ import { auth, conversations, setup, workspace } from '#lib/adapters/index.ts';
 import { railActive } from '#lib/shell/active.ts';
 import { backTarget } from '#lib/shell/back.ts';
 import AppShell from '#lib/shell/AppShell.svelte';
+import { asideFor } from '#lib/project/aside.ts';
+import FileTreePanel from '#lib/project/FileTreePanel.svelte';
 import PeoplePanel from '#lib/project/PeoplePanel.svelte';
+import ViewOptionsPanel from '#lib/project/ViewOptionsPanel.svelte';
+import WorktreesPanel from '#lib/project/WorktreesPanel.svelte';
 import ProjectSidebar from '#lib/project/ProjectSidebar.svelte';
 import ConversationList from '#lib/shell/ConversationList.svelte';
 import SettingsNav from '#lib/shell/SettingsNav.svelte';
@@ -74,6 +78,8 @@ const inboxCount = $derived.by(() => {
 });
 
 const active = $derived(railActive(page.route.id, page.params));
+/** The right column follows the page: people in chats, files in source, and so on. */
+const rightPanel = $derived(asideFor(page.route.id, page.params));
 /** The open project, when the route is inside a known one. */
 const projectId = $derived.by(() => {
   const id = page.params.project;
@@ -82,8 +88,16 @@ const projectId = $derived.by(() => {
 });
 </script>
 
-{#snippet people()}
-  {#if projectId}<PeoplePanel {projectId} threadId={page.params.thread} />{/if}
+{#snippet aside()}
+  {#if projectId && rightPanel === 'people'}
+    <PeoplePanel {projectId} threadId={page.params.thread} />
+  {:else if projectId && rightPanel === 'files'}
+    <FileTreePanel {projectId} activeFile={page.url.searchParams.get('file') ?? undefined} />
+  {:else if projectId && rightPanel === 'worktrees'}
+    <WorktreesPanel {projectId} />
+  {:else if rightPanel === 'view-options' && page.params.view}
+    <ViewOptionsPanel viewId={page.params.view} />
+  {/if}
 {/snippet}
 
 {#if ready}
@@ -91,7 +105,7 @@ const projectId = $derived.by(() => {
     narrow={viewport.narrow}
     pushed={page.data.pushed === true}
     onback={back}
-    aside={projectId ? people : undefined}
+    aside={projectId && rightPanel ? aside : undefined}
   >
     {#snippet rail()}
       <Rail projects={railProjects} {active} />

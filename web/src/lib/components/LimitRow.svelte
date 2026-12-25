@@ -21,9 +21,15 @@ let {
 } = $props();
 
 const id = $props.id();
+/** The card fills with the 5-hour use, green to yellow to red. */
+const hue = $derived.by(() => {
+  if (session.pct >= 80) return 'red';
+
+  return session.pct >= 50 ? 'yellow' : 'green';
+});
 </script>
 
-<div class="limit side-card">
+<div class="limit side-card" data-hue={hue} style:--pct="{session.pct}%">
   <button type="button" class="head" aria-expanded={open} aria-controls="{id}-more" onclick={() => (open = !open)}>
     <img src={logo} alt="" width="18" height="18" />
     <span class="name">{name}</span>
@@ -59,8 +65,16 @@ const id = $props.id();
     color: var(--fg-bright);
   }
 
+  .limit {
+    background: linear-gradient(
+      to right,
+      color-mix(in srgb, var(--hue) 28%, var(--bg0)) var(--pct),
+      var(--bg0) var(--pct)
+    );
+  }
+
   .pct {
-    color: var(--aqua);
+    color: var(--hue);
   }
 
   /* A quarter turn, snapped: no tween through in-between angles. */

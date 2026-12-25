@@ -67,6 +67,16 @@ export const clubViews: ViewEntry[] = [
     title: 'device live',
     icon: 'smartphone',
     html: page('<p>device stream · connected</p>'),
+    options: [
+      { id: 'touches', label: 'Show touches', kind: 'toggle', value: true },
+      {
+        id: 'refresh',
+        label: 'Refresh',
+        kind: 'select',
+        choices: ['live', '5s', 'paused'],
+        value: 'live',
+      },
+    ],
   },
   {
     id: 'test-board',
@@ -74,6 +84,16 @@ export const clubViews: ViewEntry[] = [
     title: 'test board',
     icon: 'test-tube',
     html: page('<p>412 passed · 3 running</p>'),
+    options: [
+      { id: 'failed-only', label: 'Failed only', kind: 'toggle', value: false },
+      {
+        id: 'group',
+        label: 'Group by',
+        kind: 'select',
+        choices: ['suite', 'file', 'agent'],
+        value: 'suite',
+      },
+    ],
   },
   {
     id: 'design-login',
@@ -81,6 +101,7 @@ export const clubViews: ViewEntry[] = [
     title: 'design: login',
     icon: 'colors-swatch',
     html: page('<p>login screen draft</p>'),
+    options: [{ id: 'dark', label: 'Dark theme', kind: 'toggle', value: true }],
   },
 ];
 
