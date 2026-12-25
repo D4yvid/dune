@@ -920,17 +920,28 @@ The moe ADRs these follow:
 
     It replies `session {session}`. An unknown project or profile is `bad_request`.
   - `project.create` and `project.import` with `init_profile_id` start `/init` in the background once the project exists, and still reply `project {project}`. A failed init start is logged and does not fail the create. *(Plan call: milestone 1 has no default profile or project channel, so the owner names the profile and the summary is the session's last answer.)*
-  - `init_brief.md` (DESIGN §25) tells the agent to do these things, in order:
-    1. Read the manifests, lockfiles, toolchain files, `flake.nix`/`shell.nix`, Dockerfiles, CI workflows and the README build steps.
-    2. Write `.dune/packages.nix` as `{ pkgs }: pkgs.buildEnv { name = "dune-project-env"; paths = with pkgs; [ … ]; }` with only what the core packages (ripgrep, git, curl, jq, coreutils, findutils) do not provide.
-    3. Call the dune MCP tool `env_build` and fix the file until it builds.
-    4. Run the build and test commands with the env's `bin` first on `PATH`.
-    5. Write `.dune/tasks.toml` with a `[tasks.verify]` table and `run = "<command>"` *(plan call: the minimal shape; plan 4 extends it additively)*.
-    6. Commit on its branch with the Agent-used trailer.
-    7. End with three sections: `Found`, `Added`, `Could not resolve`.
+  - `init_brief.md` (DESIGN §25) is a long, thorough brief: `/init` **populates the whole project into dune**, and it must work on projects dune did not create and has never seen (owner decision, 2026-12-25). It is expected to run for a long time. The brief tells the agent to work in phases, in order, and to commit at the end of each phase on its branch, with the Agent-used trailer:
+    0. **Progress file.** Keep `.dune/init-progress.md`, a checklist of the phases and of the items found in each one. Update it after every item. If it already exists (a re-run, a restart or a compaction), continue from it instead of starting over.
+    1. **Survey.** Read the whole repo: the layout, manifests, lockfiles, toolchain files, `flake.nix`/`shell.nix`, Dockerfiles, CI workflows, the README, existing docs, and the git history (`git log`, the main merges). Record what it finds in the progress file.
+    2. **Environment.**
+       - Write `.dune/packages.nix` as `{ pkgs }: pkgs.buildEnv { name = "dune-project-env"; paths = with pkgs; [ … ]; }`. It lists only what the core packages (ripgrep, git, curl, jq, coreutils, findutils) do not provide.
+       - Call the dune MCP tool `env_build`, and fix the file until it builds.
+       - Run the build and test commands with the env's `bin` first on `PATH`.
+       - Write `.dune/tasks.toml` with a `[tasks.verify]` table, `run = "<command>"` *(plan call: the minimal shape; plan 4 extends it additively)*.
+    3. **Rules.**
+       - Write `.dune/rules.md` from the conventions the project already follows: linters and formatters and their configs, CONTRIBUTING, commit style, branch model, naming. Each rule says how it is verified (DESIGN §12).
+       - Write or merge `AGENTS.md` and `CLAUDE.md` (the latter imports the former), at the root and per package where the project has packages.
+    4. **Knowledge layout (DESIGN §11.1).** Create the folders the layout names that do not exist yet. Existing docs are **kept in place** and linked from an index, never moved or rewritten.
+    5. **ADRs.** Write `docs/adr/` records for the structural decisions it can read from the code and the history (framework, storage, architecture boundaries, protocols). Mark each one `Status: reconstructed by /init`, with its evidence (files, commits).
+    6. **State machines (DESIGN §11.5).** Find every state machine in the code: explicit enums of states, status columns, lifecycle flows, protocol states. Write `docs/state-machines/<area>.md` as a table of states, events, transitions, guards, side effects and the behavior of invalid transitions, citing the code symbols with dune directives (DESIGN §11.9).
+    7. **Dependency sheets (DESIGN §11.6).** Write `docs/dependencies/<lib>.md` for each direct dependency that matters to behavior: side effects, threading, error behavior, the internals that matter, and the version described, taken from the lockfile.
+    8. **Logbook.** Write one first logbook entry, `docs/logbook/<date>-dune-init.md`, in the fixed format (DESIGN §11.3). It records what `/init` did, what it found and what is uncertain.
+    9. **Summary.** End with three sections: `Found`, `Added`, `Could not resolve`. Set every phase in the progress file to done.
+
+    Never delete or rewrite existing project content to fit the layout. Where a phase finds nothing (no state machines, for example), record that in the progress file and in the summary.
 
 - [ ] **Step 1: Write the failing tests.**
-  - `the_brief_names_the_contract_the_tool_the_verify_task_and_the_summary` (a unit test in `init.rs`: contains `.dune/packages.nix`, `{ pkgs }:`, `env_build`, `[tasks.verify]`, `Found`, `Added`, `Could not resolve`);
+  - `the_brief_names_the_contract_the_tool_the_verify_task_and_the_summary` (a unit test in `init.rs`: contains `.dune/packages.nix`, `{ pkgs }:`, `env_build`, `[tasks.verify]`, `Found`, `Added`, `Could not resolve`; and the phase markers `.dune/init-progress.md`, `.dune/rules.md`, `docs/adr/`, `docs/state-machines/`, `docs/dependencies/`, `docs/logbook/`, `Status: reconstructed by /init`, `kept in place`);
   - `project_init_starts_a_worktree_session_titled_init_with_the_brief` (fake echo: `echo: ` plus the brief's first line);
   - `creating_a_project_with_an_init_profile_runs_init`;
   - `init_on_an_unknown_project_is_a_bad_request`.
