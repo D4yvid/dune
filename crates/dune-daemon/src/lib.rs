@@ -1,5 +1,6 @@
 //! The dune daemon: CLI, HTTP and WebSocket server, auth and event hub.
 
+pub mod agents;
 pub mod auth;
 pub mod cli;
 pub mod config;

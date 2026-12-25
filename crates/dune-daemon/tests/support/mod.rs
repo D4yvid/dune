@@ -4,8 +4,10 @@
 
 use std::net::SocketAddr;
 use std::path::PathBuf;
+use std::sync::Arc;
 use std::time::Duration;
 
+use dune_daemon::agents::Spawner;
 use dune_daemon::auth::hash_password;
 use dune_daemon::config::ServerConfig;
 use dune_daemon::hub::Hub;
@@ -44,6 +46,8 @@ pub struct Setup {
     pub limits: Limits,
     /// How often the fixtures script publishes; `None` keeps the default.
     pub fixtures_tick: Option<Duration>,
+    /// How agents start; `None` runs without agents.
+    pub spawner: Option<Arc<dyn Spawner>>,
 }
 
 impl Default for Setup {
@@ -53,6 +57,7 @@ impl Default for Setup {
             with_owner: true,
             limits: Limits::default(),
             fixtures_tick: None,
+            spawner: None,
         }
     }
 }
@@ -101,6 +106,8 @@ pub async fn start_with(setup: Setup) -> TestServer {
 
     let mut config = test_config(data_dir, setup.fixtures, setup.limits);
 
+    config.spawner = setup.spawner;
+
     if let Some(tick) = setup.fixtures_tick {
         config.fixtures_tick = tick;
     }
@@ -133,6 +140,7 @@ pub fn test_config(data_dir: PathBuf, fixtures: bool, limits: Limits) -> ServerC
         fixtures_tick: Duration::from_millis(50),
         owner_password: None,
         limits,
+        spawner: None,
     }
 }
 

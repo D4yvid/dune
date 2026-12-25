@@ -21,6 +21,7 @@ use dune_store::{Reader, Store, StoreError, owner};
 use tokio::net::TcpListener;
 use tokio::task::JoinHandle;
 
+use crate::agents::Spawner;
 use crate::auth;
 use crate::config::{ServerConfig, create_data_dir, database_path};
 use crate::fixtures::{Fixtures, spawn_script};
@@ -52,9 +53,11 @@ pub(crate) struct AppState {
     pub fixtures: Option<Fixtures>,
     pub allowed_origins: Vec<String>,
     pub insecure_http: bool,
+    pub spawner: Option<Arc<dyn Spawner>>,
 }
 
 pub(crate) type SharedState = Arc<AppState>;
+pub(crate) use commands::Failure;
 
 impl AppState {
     /// Runs `f` on a new read connection on the blocking pool, so SQLite
@@ -202,6 +205,7 @@ async fn open_state(config: &ServerConfig) -> anyhow::Result<SharedState> {
         fixtures: config.fixtures.then(Fixtures::v9),
         allowed_origins: config.allowed_origins.clone(),
         insecure_http: config.insecure_http,
+        spawner: config.spawner.clone(),
     }))
 }
 

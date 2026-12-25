@@ -41,6 +41,7 @@ async fn start(data_dir: &std::path::Path, password: &str) -> Running {
         fixtures_tick: Duration::from_millis(50),
         owner_password: Some(password.to_owned()),
         limits: dune_daemon::limits::Limits::default(),
+        spawner: None,
     };
 
     let (stop, rx) = oneshot::channel::<()>();

@@ -6,7 +6,8 @@ mod launcher;
 mod limits;
 
 use std::net::SocketAddr;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
 use std::time::Duration;
 
 use anyhow::Context;
@@ -14,6 +15,7 @@ use clap::builder::BoolishValueParser;
 use clap::{Args, Parser, Subcommand};
 use dune_store::{Store, StoreError, owner};
 
+use crate::agents::{DirectSpawner, LauncherSpawner, Spawner};
 use crate::auth;
 use crate::config::{
     DEFAULT_LISTEN, ServerConfig, create_data_dir, database_path, default_data_dir,
@@ -80,9 +82,15 @@ pub struct ServeArgs {
         value_parser = limits::at_least_one_ms()
     )]
     pub fixtures_tick_ms: u64,
-    /// The launcher socket that spawns agents (set by `dune launcher`; used from Task 9 on).
-    #[arg(long, env = "DUNE_LAUNCHER")]
+    /// The launcher socket that spawns sandboxed agents (set by `dune launcher`).
+    #[arg(long, env = "DUNE_LAUNCHER", conflicts_with = "unsandboxed_agents")]
     pub launcher: Option<PathBuf>,
+    /// Run agents as the daemon's own user, without a sandbox (development and tests only).
+    #[arg(long, env = "DUNE_UNSANDBOXED_AGENTS", value_parser = BoolishValueParser::new())]
+    pub unsandboxed_agents: bool,
+    /// Where `--unsandboxed-agents` keeps projects (default: `projects` in the data directory).
+    #[arg(long, env = "DUNE_PROJECTS_ROOT")]
+    pub projects_root: Option<PathBuf>,
     #[command(flatten)]
     pub limits: LimitArgs,
 }
@@ -104,19 +112,24 @@ pub enum OwnerCommand {
 pub async fn execute(cli: Cli) -> anyhow::Result<()> {
     match cli.command {
         CliCommand::Serve(args) => {
-            if let Some(socket) = &args.launcher {
-                tracing::info!(socket = %socket.display(), "launcher socket");
-            }
+            let data_dir = resolve_data_dir(args.data_dir)?;
+            let spawner = spawner(
+                args.launcher,
+                args.unsandboxed_agents,
+                args.projects_root,
+                &data_dir,
+            )?;
 
             let config = ServerConfig {
                 listen: args.listen,
-                data_dir: resolve_data_dir(args.data_dir)?,
+                data_dir,
                 fixtures: args.fixtures,
                 allowed_origins: clean_origins(args.allowed_origins),
                 insecure_http: args.insecure_http,
                 fixtures_tick: Duration::from_millis(args.fixtures_tick_ms),
                 owner_password: owner_env::from_env()?,
                 limits: args.limits.into_limits()?,
+                spawner,
             };
 
             server::run(config, shutdown_signal()).await
@@ -129,6 +142,30 @@ pub async fn execute(cli: Cli) -> anyhow::Result<()> {
             command: OwnerCommand::SetPassword { data_dir, stdin },
         } => set_password(resolve_data_dir(data_dir)?, stdin).await,
     }
+}
+
+/// The spawner the flags select: the launcher, direct (unsandboxed) or none.
+fn spawner(
+    launcher: Option<PathBuf>,
+    unsandboxed: bool,
+    projects_root: Option<PathBuf>,
+    data_dir: &Path,
+) -> anyhow::Result<Option<Arc<dyn Spawner>>> {
+    if let Some(socket) = launcher {
+        tracing::info!(socket = %socket.display(), "agents run through the launcher");
+
+        return Ok(Some(Arc::new(LauncherSpawner::new(socket))));
+    }
+
+    if !unsandboxed {
+        return Ok(None);
+    }
+
+    let dune_bin = std::env::current_exe().context("cannot find the dune binary")?;
+    let root = projects_root.unwrap_or_else(|| data_dir.join("projects"));
+    let state = data_dir.join("agents");
+
+    Ok(Some(Arc::new(DirectSpawner::new(root, state, dune_bin))))
 }
 
 /// Trims each origin and drops empty ones, so `"a, b,"` means `a` and `b`.

@@ -5,22 +5,25 @@ use dune_proto::{Command, CommandFrame, Device, ErrorCode, ErrorData, Event, Rep
 use dune_store::{StoreError, devices};
 
 use super::SharedState;
+use crate::agents::projects;
 use crate::hub::now_ms;
 
-struct Failure {
+pub(crate) const NOT_YET: &str = "this command is not available yet";
+
+pub(crate) struct Failure {
     code: ErrorCode,
     message: String,
 }
 
 impl Failure {
-    fn new(code: ErrorCode, message: &str) -> Failure {
+    pub(crate) fn new(code: ErrorCode, message: &str) -> Failure {
         Failure {
             code,
             message: message.to_owned(),
         }
     }
 
-    fn internal(err: &dyn std::fmt::Display) -> Failure {
+    pub(crate) fn internal(err: &dyn std::fmt::Display) -> Failure {
         tracing::error!(error = %err, "command failed");
 
         Failure::new(ErrorCode::Internal, "internal error")
@@ -46,8 +49,16 @@ async fn execute(state: &SharedState, command: Command) -> Result<Reply, Failure
         Command::Ping => Ok(Reply::Pong),
         Command::DeviceList => list_devices(state).await,
         Command::DeviceRevoke { device_id } => revoke(state, device_id).await,
-        Command::ProjectList
-        | Command::TeamList { .. }
+        Command::ProjectList => match &state.fixtures {
+            Some(fixtures) => fixtures
+                .reply(&command)
+                .ok_or_else(|| Failure::new(ErrorCode::NotAvailable, NOT_YET)),
+            None => projects::handle(state, command).await,
+        },
+        Command::ProjectCreate { .. } | Command::ProjectImport { .. } => {
+            projects::handle(state, command).await
+        }
+        Command::TeamList { .. }
         | Command::ThreadList { .. }
         | Command::ThreadMessages { .. }
         | Command::InboxList
@@ -56,24 +67,22 @@ async fn execute(state: &SharedState, command: Command) -> Result<Reply, Failure
             .fixtures
             .as_ref()
             .and_then(|fixtures| fixtures.reply(&command))
-            .ok_or_else(|| {
-                Failure::new(ErrorCode::NotAvailable, "this command is not available yet")
-            }),
-        Command::ProjectCreate { .. }
-        | Command::ProjectImport { .. }
-        | Command::EngineProfileAdd { .. }
-        | Command::EngineProfileList
-        | Command::SessionStart { .. }
+            .ok_or_else(|| Failure::new(ErrorCode::NotAvailable, NOT_YET)),
+        Command::EngineProfileAdd { .. } | Command::EngineProfileList => {
+            Err(Failure::new(ErrorCode::NotAvailable, NOT_YET))
+        }
+        Command::SessionStart { .. }
         | Command::SessionPrompt { .. }
         | Command::SessionSteer { .. }
         | Command::SessionStop { .. }
         | Command::SessionClose { .. }
         | Command::SessionList { .. }
         | Command::SessionTranscript { .. }
-        | Command::PermissionAnswer { .. } => Err(Failure::new(
-            ErrorCode::NotAvailable,
-            "this command is not available yet",
-        )),
+        | Command::PermissionAnswer { .. } => Err(if state.spawner.is_none() {
+            projects::unavailable()
+        } else {
+            Failure::new(ErrorCode::NotAvailable, NOT_YET)
+        }),
         Command::Unknown => Err(Failure::new(ErrorCode::UnknownCommand, "unknown command")),
     }
 }
