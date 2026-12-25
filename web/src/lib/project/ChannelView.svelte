@@ -39,6 +39,9 @@ const data = $derived.by(() => {
       message,
       agent: agents.find((a) => a.name === message.author),
     })),
+    channels: threads
+      .filter((t) => t.kind !== 'direct')
+      .map((t) => ({ title: t.title, href: `/p/${projectId}/c/${t.id}` })),
     hues: Object.fromEntries(workspace.teams(projectId).map((t) => [t.id, teamTone(t.icon)])),
     approved: new Set(
       messages.filter((m) => workspace.approvalState(m.id) === 'approved').map((m) => m.id),
@@ -50,6 +53,17 @@ const title = $derived(
     ? `${data.channel?.title ?? ''} › ${data.thread.title}`
     : (data.thread?.title ?? ''),
 );
+
+/** The project's Chat: a direct thread with the orchestrator. */
+const chat = $derived(data.thread?.kind === 'direct');
+const orchestrator = $derived(data.thread?.participants[0] ?? 'the orchestrator');
+const meta = $derived.by(() => {
+  if (!data.thread) return '';
+
+  if (chat) return `chat with ${orchestrator} · orchestrator`;
+
+  return `${data.thread.parent ? 'thread' : 'channel'} · ${data.thread.participants.length} members · live`;
+});
 
 const time = (at: number) =>
   new Date(at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
@@ -75,11 +89,7 @@ $effect(() => {
 {/snippet}
 
 {#if data.thread}
-  <PaneHeader
-    icon="hash"
-    {title}
-    meta="{data.thread.parent ? 'thread' : 'channel'} · {data.thread.participants.length} members · live"
-  >
+  <PaneHeader icon={chat ? 'message' : 'hash'} {title} {meta}>
     {#snippet trailing()}
       {#if viewport.narrow}
         <a class="people" href="/p/{projectId}/people" aria-label="Team and machines"><Icon name="users" /></a>
@@ -99,7 +109,7 @@ $effect(() => {
         {#snippet hover(picture)}
           {@render card(agent, picture)}
         {/snippet}
-        <MessageParts parts={message.parts} agents={data.agents}>
+        <MessageParts parts={message.parts} agents={data.agents} channels={data.channels}>
           {#snippet approval(part)}
             <ApprovalCard
               title={part.title}
@@ -119,7 +129,9 @@ $effect(() => {
     <MentionComposer
       bind:this={composer}
       agents={data.agents}
-      placeholder="Message # {data.channel?.title ?? data.thread.title} · @mention to steer"
+      placeholder={chat
+        ? `Message ${orchestrator} · @mention to steer`
+        : `Message # ${data.channel?.title ?? data.thread.title} · @mention to steer`}
       onsend={(parts) => workspace.post(threadId, parts)}
     />
   </div>

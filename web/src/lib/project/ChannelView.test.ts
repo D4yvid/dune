@@ -122,3 +122,19 @@ test("authors are coloured by their team: Tony's devs are blue, Pearl's leads pu
     'purple',
   );
 });
+
+test('the Chat is with the orchestrator and links the channels it names', async () => {
+  await view('club-chat');
+
+  expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent('Chat');
+  expect(screen.getByText('chat with Pearl · orchestrator')).toBeInTheDocument();
+  expect(screen.getByRole('link', { name: '#agents' })).toHaveAttribute(
+    'href',
+    '/p/club-device/c/club-agents',
+  );
+
+  expect(screen.getByRole('combobox', { name: 'Message' })).toHaveAttribute(
+    'placeholder',
+    'Message Pearl · @mention to steer',
+  );
+});
