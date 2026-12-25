@@ -53,8 +53,9 @@ The reference implementation for many mechanisms is **moe** (https://github.com/
 ## 5. Hard rules
 
 - **English only for everything technical**: code, identifiers, comments, docs, folder names, routes, commit messages, specs, plans, ADRs, UI strings of the default frontend. This is a locked global rule dune enforces on agents and also applies to dune's own repository. (Conversation with the owner can be in any language.)
-- **Agent names are English and not women's names**, with one exception: the default orchestrator is **Pearl** (configurable name).
+- **Agent names**: random Greek names by default, renamable. The default orchestrator is **Pearl** (name configurable).
 - **Irreversible or outward-facing actions always go to the owner**, in every mode: deploys to production, migrations on real data, deleting data or worktrees with changes, spending money, contacting people, secrets and credentials.
+- **dune follows its own rules.** Every rule dune applies to the projects it manages applies to the dune repository too: Conventional Commits, GitFlow (`main` for releases, `master` for development, `feature/*` and `bugfix/*` branches merged into `master` by pull request, no direct pushes to `main` or `master`, no merge without the owner's permission), the full quality baseline (§12.1), TDD (§14), English only. The repository is public on GitHub under AGPL-3.0-only; development is committed and pushed there so the owner can follow it.
 - **No approval without context.** Approve buttons exist only inside the conversation or document where the request is made, never in the inbox, a notification or a toast.
 
 ## 6. Approaches considered
@@ -103,6 +104,7 @@ The reference implementation for many mechanisms is **moe** (https://github.com/
 ```
 
 - **One binary, several roles** (`dune serve`, `dune hold`, `dune acp claude|codex`, `dune task-run`, `dune index`, `dune ingest`, `dune relay`, `dune mcp`).
+- **Process registry and resource usage**: the daemon records every process it starts or adopts (holders, agent processes and everything they spawn, task runners, indexers, ingest workers, relays, MCP servers, and itself) and exposes dune's complete resource usage through the API: per process, per agent, per session, per project, and the total. API only for now; the frontend decides later where to show it.
 - **SQLite is the source of truth** for server-side state (moe ADR 0002, 0040, 0044). Project knowledge that belongs to a project lives in the project's git repo.
 - **Agents talk to dune through an MCP server** that dune exposes to every agent session (`dune mcp`): channel messages, recall, search, codegraph, run_task, skills, logbook entries, views, publishing. Tool access is gated by the agent's role (moe ADR 0053/0083 role check).
 - **The frontend is a separate track** and talks to the daemon only through the versioned API.
@@ -114,33 +116,110 @@ The reference implementation for many mechanisms is **moe** (https://github.com/
 - **Capabilities**: dune reads each agent's ACP `promptCapabilities` (image, audio, embedded context) at initialize and adapts inputs (§17).
 - **Steering**: dune's `_dune/steer` ACP extension delivers a message into a running turn (moe ADR 0012: Claude via a stream-json user message with `priority: "next"`, Codex via `turn/steer`). Agents that cannot steer get the message queued until their turn ends, and the UI says so.
 - **Engine profiles**: an engine + account + model, so different agents can run on different harnesses/subscriptions (e.g. Pearl on Claude, Mark on Codex, Saul on Kimi). Quota/usage limits pause work instead of failing it (moe ADR 0034).
+- **Engine installation from the UI**: on machines with Nix (always the case in the Docker image), dune installs, updates and removes agent harnesses itself through Nix profiles of the agent user (e.g. `nix profile add nixpkgs#claude-code`), from an Engines page in the frontend (API: `engine.available`, `engine.install`, `engine.update`, `engine.remove`). Without Nix the owner installs harnesses by hand and dune only detects them. The Docker image allows unfree packages (several harnesses, such as Claude Code, are unfree in nixpkgs).
 - **Lean agents**: agents get only dune's MCP plus the project (moe ADR 0037), not the owner's global MCPs, unless the project enables more.
 
-## 9. The team
+## 9. The roster and its teams
 
-- Teams are **per project**, created from a **default set** and then customized. Each agent has: name, role, picture (uploaded by the owner, per project), engine profile, instructions, skills, and memory.
-- **Default roles**:
-  - **Orchestrator** (Pearl by default, name configurable): the owner's main contact; runs the workflow; in a continuous session.
-  - **CEO**: a non-technical owner; wants a plain explanation of the feature and its value before anything else.
-  - **CTO**: responsible for the feature/project: feasibility, cost, infrastructure, failure modes.
-  - **Plan reviewer** (e.g. Saul).
-  - **Code reviewer**.
-  - **Tester** (e.g. John): writes all the tests.
-  - **Developers**: a team working in parallel, **default 4** (e.g. Mark, Leo, Owen, Hugo).
-  - **Pentesters**: **default 4**, for projects that need them.
-  - **Improver**: reviews the whole package right before each owner approval and attaches a short list of improvements.
-  - Optional specialists per project: reverse engineer (e.g. Tony), tools builder (e.g. Paul), etc.
-- **Team sizes are configurable** per project and role.
-- **Projectless quick agents**: simple agents for small tasks (document conversion, quick questions) with no repo, no team, no gates.
+- Each project has a **roster** of agents, created from a **default set** and then customized. Each agent has: name, role, team, picture (uploaded by the owner, per project), engine profile, instructions, skills, and memory.
+- **Agents are grouped into teams** by discipline. Each team has a **lead** (one of its members) who triages what is sent to the team and assigns it.
+- **Default teams and roles** (sizes are defaults, configurable per project):
+
+| Team | Members (default) | What it does |
+|---|---|---|
+| **Leadership** | Orchestrator (Pearl, name configurable), CEO | Pearl is the owner's main contact, runs the workflow, continuous session. The CEO is a non-technical owner who wants a plain explanation of the feature and its value before anything else. |
+| **Architecture** | CTO (lead), 1 architect, plan reviewer | Engineers the solution without writing code: feasibility, cost, infrastructure, failure modes, ADRs, plan review. |
+| **Development** | 4 developers | Implement work items in parallel, TDD. |
+| **Design** | 1 designer (more for UI-heavy projects) | Works in the design tool (§19) and the design system. |
+| **Quality** | tester (lead), code reviewer, improver | Tests everything, reviews code, attaches improvement notes before each owner approval. |
+| **Security** | 4 pentesters (projects that need them) | Pentest every feature (§15). |
+| **Reverse Engineering** | 1 reverse engineer (projects that need it) | Decompiles and maps targets with codegraph (§16). |
+
+  Projects add custom teams and specialists (e.g. a tools builder).
+- **Team mentions**: a team can be mentioned like an agent (a chip with the team's icon and name). The message goes to the team lead, who answers or assigns; with an `all` flag it reaches every member.
+- **Work items can be assigned to a team** (§22.1); the lead or any idle member of that team claims it.
+- **Names**: by default each new agent gets a random Greek name (e.g. Ajax, Castor, Leander, Nikias), unique within the project; the owner can rename any agent. Pearl is the default orchestrator name.
+- **Projectless quick agents**: simple agents for small tasks (document conversion, quick questions) with no repo, no roster, no gates.
+
+### 9.1 Agent types, agents and teams as files
+
+Three concepts, all stored as versioned files so the owner, Pearl and the UI all edit the same thing.
+
+**Agent type (template)**: a reusable definition of a kind of agent, in `.dune/agent-types/<type>.md`. Markdown with frontmatter; the body is the instructions, the frontmatter the capabilities:
+
+```markdown
+---
+type: reverse-engineer
+team: reverse-engineering        # default team for agents of this type
+description: Decompiles and maps binaries and obfuscated apps.
+engine: claude-opus              # default engine profile; an agent can override it
+skills: [re-android, codegraph-re]
+tools: [codegraph, recall, search, run_task, channel]   # dune MCP tools it may use
+writes_code: false
+machines: tasks                  # highest machine access level it can ever get
+session: fresh                   # or continuous (like Pearl)
+---
+You map unknown code. Start from entry points, rename symbols in the
+codegraph as you learn them, and record findings in the logbook.
+```
+
+- Capabilities map onto the MCP role check: a type without `run_task` never gets it.
+- dune ships a global library of default types on the server (orchestrator, CEO, CTO, architect, plan reviewer, developer, designer, tester, code reviewer, improver, pentester, reverse engineer). A project type with the same name overrides the global one. "Promote to global" turns a project type into a library type.
+
+**Agent (instance)**: one roster member: a type plus a name (random Greek by default), a picture (uploaded, stored server-side), an optional engine override, and its own memory. Four developers are four agents of type `developer`, each learning separately. Changing a type updates its agents at their next task.
+
+**Team**: one folder per team, `.dune/teams/<short-name>/TEAM.md`, with frontmatter and a description of the team and its objective:
+
+```markdown
+---
+name: Design
+icon: colors-swatch          # pixelarticons name
+lead: Damon
+members:
+  - name: Damon
+    type: designer
+  - name: Kleon
+    type: designer
+---
+# Objective
+
+Own the look and feel of club-device: the design system in docs/design/,
+every screen in the design tool, and visual review of UI changes.
+...
+```
+
+- The body is injected into every member's prompt (the team's objective and ways of working) and is what Pearl reads to route work and mentions to the right team.
+- `.dune/teams.toml` is the index of the teams the project uses (order in the UI, enabled or not):
+
+```toml
+[[team]]
+path = "leadership"
+
+[[team]]
+path = "design"
+
+[[team]]
+path = "reverse-engineering"
+enabled = false
+```
+
+- dune ships default team templates (the table above) that a new project copies into `.dune/teams/`.
+
+**Creating them**: by asking Pearl ("create a design team with 2 designers who know our Svelte components": Pearl writes the files and shows them as a change to approve), through a form in project settings, or by editing the files. All three produce the same files.
+
+**Safety**:
+- Creating or changing an agent type or a team **proposed by an agent needs the owner's approval** (types define permissions; an agent must not grant itself more).
+- **A type never exceeds the project**: if the project allows only `tasks` on a machine, a type asking for `shell` gets `tasks`. Locked global rules apply to every type.
+- dune validates the files (unknown tools, unknown types, a lead who is not a member, duplicate names) and refuses invalid changes at the integration point.
 
 ## 10. Workflow (mode C)
 
 1. The owner gives a task to Pearl (direct chat, or a mention in the channel).
-2. Pearl opens a **thread** for the task in the project's `#agents` channel and calls the relevant agents.
+2. Pearl opens a **thread** for the feature in the project's `#agents` channel and calls the relevant agents.
 3. **Discussion before anything**: the CEO explains the value in plain words, the CTO flags risks and cost, specialists investigate. Bounded rounds (each speaks, one reply round; moe ADR 0029's council pattern), then Pearl writes the spec/plan.
 4. The plan reviewer reviews; the improver attaches notes.
 5. **Owner approval #1 (plan)**, inside the thread/document.
-6. Developers work in parallel, each in its own git worktree; TDD throughout (§14); the tester covers everything; tasks run on the project's machines (§13).
+6. Pearl breaks the approved plan into **work items** with dependencies (§22.1). Developers pick up ready items in parallel, each in its own git worktree; TDD throughout (§14); the tester covers everything; tasks run on the project's machines (§13).
 7. Gates: tests, mutation score, fuzzing, doc staleness, logbook/state-machine rules, language rule; code review; **pentest** (§15); improver.
 8. **Owner approval #2 (merge)**, inside the thread.
 9. Merge through dune (the only path to the main branch, §11.3); logbook entry sealed.
@@ -163,6 +242,9 @@ docs/
   design/              design system tokens, components, design files
 .dune/
   rules.md             project rules (layer 2 of §12)
+  agent-types/         project agent types (<type>.md)
+  teams/               one folder per team (<short-name>/TEAM.md)
+  teams.toml           index of the teams in use
   tasks.toml           declared heavy tasks (moe ADR 0116 style)
   skills/              project skills
   views/               agent-made views
@@ -171,7 +253,7 @@ docs/
 
 ### 11.2 Linking
 
-Documents link to each other: brainstorm → spec → plan → tasks → commits/changes → ADRs → logbook. Docs point to **code symbols** (e.g. `Foo::print_stuff`), not line numbers. From any point an agent or the owner can follow back to the origin.
+Documents link to each other: brainstorm → spec → plan → tasks → commits/changes → ADRs → logbook. Docs point to **code symbols** (e.g. `Foo::print_stuff`), not line numbers, using dune directives (§11.9). From any point an agent or the owner can follow back to the origin.
 
 ### 11.3 Logbook (Bitácora)
 
@@ -205,6 +287,40 @@ Because docs link to symbols, dune knows exactly which docs a code change affect
 
 Agents (mainly Pearl and the CTO) write an ADR before structural changes; workers read ADRs so they do not redo or break a decision. ADRs are amended or superseded, never deleted. Numbers are reserved centrally to avoid collisions across parallel branches (moe ADR 0071).
 
+### 11.9 dune directives (custom markdown references)
+
+Docs, logbook entries, work items, channel messages and published documents reference things with a custom inline syntax, so the frontend can render them as rich elements with actions and agents can resolve them precisely:
+
+```
+{!@code-reference(symbol: "Foo::print_struct", file_name: "foo.rs")!}
+```
+
+- **Grammar**: `{!@<directive>(<key>: <value>, ...)!}`. Keys are `snake_case`; values are double-quoted strings (with `\"` and `\\` escapes), numbers or booleans. In markdown, directives are recognized only in prose, never inside code spans or fenced code blocks (so docs can show the syntax). `\{!` escapes a literal `{!`. An unknown directive or a malformed one is rendered as plain text and reported by the linter.
+- **Directives in code comments**: directives are also recognized inside source code comments, in any language the codegraph parses (found through tree-sitter comment nodes, never in string literals). Example:
+
+  ```rust
+  // SAFETY: the pointer comes from a C function and must be dereferenced here.
+  // {!@adr(number: 12)!}
+  unsafe {
+      // ...
+  }
+  ```
+
+  Comment directives are validated, kept up to date by `rename_symbol`/`refs_update`, and drive staleness exactly like the ones in docs, and the frontend's code view renders them as chips. They also make some rules mechanical: in dune's own repo, every `unsafe` block must carry a `SAFETY:` comment with an `adr` directive that resolves to an accepted ADR allowing it (§12.1).
+- **Directives (first set)**:
+  - `code-reference(symbol, file_name?, kind?)`: a code symbol. `symbol` is the identity; `file_name` is only a hint (a basename or path glob) that narrows the search (`rg print_struct --glob foo.rs`, or a codegraph lookup scoped to that file), never a location to trust.
+  - `work-item(id)`, `adr(number)`, `logbook(slug)`, `spec(slug)`, `plan(slug)`, `doc(path)`, `state-machine(name, transition?)`, `commit(sha)`, `agent(name)`, `team(name)`, `machine(name)`, `view(name)`.
+- **Resolution**: dune resolves `code-reference` through the codegraph (exact symbol first, the `file_name` hint to narrow, text search as fallback) and returns the current file and line, marked exact or probable. Agents get an MCP tool `resolve_ref` that takes a directive and returns the target, so they never guess paths.
+- **Frontend rendering**: each directive becomes a chip with its icon. `code-reference` shows a hover preview of the source, and actions: open in the code view, who calls it, open in the codegraph, copy. Others open the work item, ADR, agent profile, machine, and so on. Mentions in the channel (§20) are the `agent`/`team` directives.
+- **Integrity**: the linter checks at merge that every directive in the repo resolves. A `code-reference` whose symbol no longer exists blocks the merge, and these references are what drives doc staleness (§11.7): when a referenced symbol changes, the docs that reference it are marked stale.
+- **Validation and propagation are built in**:
+  - `dune refs check` (CLI, gate) and the MCP tool `refs_check {paths?}` validate every directive: it parses, its target exists, and for `code-reference` the symbol resolves. It runs at merge over the whole repo and **incrementally while agents work**: dune watches each worktree, re-validates the directives affected by every change (via the codegraph's reverse index from symbol to the docs that reference it), and tells the agent at its next pause which references broke and why.
+  - **Signature tracking**: dune keeps, server-side, for each `code-reference` the signature hash of its symbol at the commit where the reference was last verified. When a change alters a referenced symbol's signature, every doc that references it is marked stale with the reason "signature changed", and the agent that made the change gets the list of docs to review.
+  - **Mechanical updates are automatic**: renaming or moving a symbol through the MCP tool `rename_symbol` (backed by the codegraph/LSP) rewrites the code and every directive that references the symbol in one change. `refs_update {from, to}` does the same for a rename done by hand. Prose that describes the old behavior or signature cannot be rewritten mechanically; that is what the stale list is for, and the staleness gate (§11.7) blocks the merge until each listed doc is updated or confirmed.
+  - **Sealed logbook records are never rewritten**: when a record is sealed, dune pins each `code-reference` in it to the sealing commit (it writes an `at: "<sha>"` argument as part of the seal, the last write the record ever gets). Pinned references resolve against that commit, are not validated against the current code, and render as "as of <sha>".
+- **One parser, two implementations**: a Rust parser in `dune-core` (server, linter, agents' tools) and a TypeScript parser in the frontend, both checked against the same set of fixtures so they never disagree.
+- Plain markdown viewers show the raw `{!@...!}` text; the owner accepts this (there is no global standard for such references).
+
 ## 12. Rules
 
 - **Three layers**: global (owner's, all projects), project (`.dune/rules.md`, versioned), role (per agent type). The most specific wins, except **locked** global rules, which no project can override. "English only" is locked.
@@ -228,19 +344,44 @@ The owner's reference for code quality is his repository `D4yvid/imobiliaria-sw`
 | CodeGraph first, LSP first | Matches §16: agents query the codegraph before grepping. |
 | `skills-lock.json`: skills pinned by source, commit and content hash | dune's skill install (§24) records the same: source, commit, path, hash. |
 
-**dune's own repo (Rust + SvelteKit)** applies this baseline: `web/` copies the reference repo's Biome/ESLint/knip/jscpd configuration; the Rust crates use a strict `rustfmt.toml`, Clippy with `cognitive_complexity` ≤ 15 and denials for `unwrap`/`expect` outside tests and unchecked `as` casts (the Rust equivalent of type escape hatches), `unsafe` forbidden unless an ADR allows it, a file-length check (≤ 300 lines), jscpd for duplication, `cargo machete` for unused dependencies, and crate dependency rules (e.g. `dune-core` and `dune-proto` have no I/O dependencies).
+**dune's own repo (Rust + SvelteKit)** applies this baseline: `web/` copies the reference repo's Biome/ESLint/knip/jscpd configuration; the Rust crates use a strict `rustfmt.toml`, Clippy with `cognitive_complexity` ≤ 15 and denials for `unwrap`/`expect` outside tests and unchecked `as` casts (the Rust equivalent of type escape hatches), `unsafe` forbidden unless an ADR allows it (checked mechanically: a `SAFETY:` comment with an `adr` directive, §11.9), a file-length check (≤ 300 lines), jscpd for duplication, `cargo machete` for unused dependencies, and crate dependency rules (e.g. `dune-core` and `dune-proto` have no I/O dependencies).
 
 The reference repo's committed files contain no agent-blocking hooks; the owner mentioned hooks that stop agents from doing certain things, which are probably in an uncommitted local config. dune's equivalent is the guard (Part II §7.3) plus the rule checks above.
 
 ## 13. Machines
 
 - **Registry**: machines are registered by the owner only (name, SSH address, kind), through a screen no agent tool can write (moe ADR 0124/0125). `~/.ssh/config` is never used as the list (it names production servers).
-- **Per-project allow list**: each project lists the machines its agents may use (e.g. `club-device` may use `build-box`; a project with no machines uses only the devbox).
+- **Two kinds of machines** (decided by the owner):
+  - **Node machines** run real tasks. They have the `dune node` binary, which the daemon installs and upgrades over ssh, checking its hash (moe's `devbox add` flow). `dune node` hosts the remote PTYs (so a run survives a dropped ssh connection), runs `run_task` (code sent as a parentless commit over git+ssh, moe ADR 0124), keeps its own process registry, and answers the machine API live: version, OS, arch, toolchains, uptime, CPU, memory, disk, load, GPU if any. Examples: the build-box, the Mac (needs an aarch64 macOS build of `dune node`).
+  - **SSH targets** have nothing installed. dune runs plain ssh commands on them (`remote_exec`, deploy commands) in a PTY through `ssh -tt`; their info and stats come from one-shot ssh commands (`/proc` on Linux, `vm_stat`/`sysctl` on macOS), coarser, sampled only while watched, and they have no dune version. Example: production.
+- **Machine API** (same interface for both kinds; fields an SSH target cannot provide are absent): `machine.info` (kind, version, OS, arch, toolchains, uptime, reachability), `machine.usage` (live CPU, memory, disk, load, GPU; subscribe/unsubscribe like §3.1 of Part II), `machine.processes` (node machines only).
+- **Per-project allow list**: each project lists the machines its agents may use (e.g. `club-device` may use `build-box`; every project has the devbox by default).
 - **Access levels per machine per project**: `tasks` (only declared tasks), `shell` (free shell), `ask` (owner approves each use). Production starts at `ask`.
 - **Agents run on the devbox**; other machines are execution targets.
+- **The devbox is a machine too**: a built-in node machine (default name `devbox`, renamable, cannot be removed) that represents the server dune runs on. The daemon acts as its node in-process (no ssh, no separate install). Work on the devbox goes through the same tools as any machine: `run_task` and `remote_exec` run there in a PTY with a searchable journal (§13.1), appear in the machine API and the environment history, and follow the same per-project access levels. Commands run as the agent Unix user (Part II §7), in the session's worktree. Every project gets the devbox in its allow list by default (`tasks` and `shell`), so a project with no other machines does all its work there.
 - **Heavy commands go through `run_task`** (moe ADR 0116): declared tasks, a queue per kind, a detached runner, logs and first errors returned to the agent; the agent ends its turn and hears back. Code is sent as a parentless commit over git+ssh (moe ADR 0124). The project's chosen machine also runs its gates (moe ADR 0134).
 - **Deploys and migrations always need owner confirmation.**
 - The iOS simulator only runs on macOS: the owner's Mac is a registered machine and streams back (§18).
+
+- **Scoped tools, Nix optional**: agents never install tools system-wide. The guard refuses system-wide installs (`apt`, `dnf`, `pacman`, `brew install`, `npm -g`, global `pip`, `cargo install` without a root) on every machine and explains the scoped alternative.
+  - **Machines with Nix** (detected per machine and shown in `machine.info`): agents get tools through Nix scoped to the command or session (`nix shell nixpkgs#<pkg>`, `nix-shell -p <pkg>`, or the project's `flake.nix`/`shell.nix` dev shell), and tasks run inside the project's dev shell when it has one. Recommended, and the owner's own setup.
+  - **Machines without Nix**: tools go into a per-project tool directory managed by dune (`~/.cache/dune/tools/<project>/` on that machine, added to the PATH of that project's sessions and tasks): language-local installs (`npm` without `-g`, `cargo install --root`, Python virtualenvs/`uv`, `go install` with `GOBIN`) and prebuilt static binaries. Removing the directory removes everything.
+  - Anything that needs root or a system package (a kernel module, a system library) is never done by an agent: it becomes a request to the owner in the inbox.
+  - Nix is not required anywhere; a project can declare that it needs Nix, and then only machines with Nix are offered for it.
+
+### 13.1 Task terminals
+
+Every task run (local or remote, `run_task` and `remote_exec`) runs in a **real terminal (PTY)**, so programs behave as they do for a person (colors, progress bars, prompts) and anyone can watch the exact output live.
+
+- **Local runs** get a PTY from the task runner; runs on **node machines** get one from `dune node`; commands on **SSH targets** get one through `ssh -tt`. The PTY has a fixed size chosen at start (default 160×48); viewers render it at that size (scroll/zoom) instead of resizing it under the program.
+- **Journal**: the raw byte stream is stored with timestamps (replayable from any point, like moe ADR 0081's raw PTY stream), plus an ANSI-stripped, line-indexed text copy for search. Retention follows the task log rotation (moe ADR 0116: 50 runs or 7 days per project, configurable).
+- **Frontend**: a terminal widget based on **xterm.js** shows any task live or replayed; it is a standard widget agents can put in views (§18), next to the stream widget.
+- **Agents search the task instead of piping through `less`/`grep`**: MCP tools
+  - `task_output {id, head?, tail?, range?, grep?, regex?, ignore_case?, context?, max_lines?}`: reads or searches the stripped text by lines: the first N lines (`head`), the last N (`tail`), a line range, or matching lines with context lines; results are capped (`max_lines`, default 200) and say how many lines were left out;
+  - `task_stat {id}`: the size of the output without reading it: line count, byte count, state (running, exit status), start/end time, duration, PTY size, and whether the output was truncated by retention;
+  - `task_wait {id, pattern?, timeout}`: blocks until the task ends or a pattern appears (e.g. "Listening on"), so agents get real-time feedback without polling;
+  - `task_input {id, data}`: types into the PTY, only for tasks declared `interactive` in the project's task policy (server-side, like the deploy classification).
+- **The owner can attach** to any running task's terminal from the frontend: read-only by default, take control explicitly (logged to the environment history).
 
 ## 14. Quality
 
@@ -255,7 +396,7 @@ The reference repo's committed files contain no agent-blocking hooks; the owner 
 - Pentesters (default 4) test every feature before the merge approval: the diff plus everything codegraph's `impact` reports as affected.
 - Methods: static analysis, dependency audit, fuzzing (shared with §14), attacks against a running instance in an isolated environment.
 - **Targets are restricted to the project's registered machines/environments**; never anything else, production only with owner approval.
-- Each finding is a tracked item with severity; high or critical blocks the merge.
+- Each finding is a work item of kind `finding` (§22.1) with a severity; an open high or critical finding blocks the merge.
 
 ## 16. Codegraph
 
@@ -278,7 +419,9 @@ The owner drops anything into the frontend; dune delivers it in a form the agent
 - **Video**: one frame per scene change (not every frame) plus a timestamped audio transcript; the agent can ask for a specific segment.
 - **Audio**: transcript.
 - **PDF / Office**: text and structure as markdown, pages with figures also as images.
-- **Archives**: unpacked and converted item by item.
+- **Archives, binaries and any other file** are **not** processed by dune: they arrive as **file attachments** the agent pokes around itself. Dropping a `.zip` lets the agent decide whether and what to unpack; dropping a `.exe` and asking "reverse engineer it" hands the reverse engineer the file as is.
+  - An attachment is stored once (by content hash) and placed read-only in an `attachments/` folder of the session's working directory, readable by the agent user, with metadata the agent sees in the prompt: name, size, detected type (magic bytes, not the extension), hash.
+  - dune never executes attachments and never sets the executable bit. Running an untrusted binary is the agent's decision and only on an isolated environment the project allows (§15's rule for targets).
 - The original is always kept; conversions are cached by content hash; the agent gets the converted form with an id and can recall the original or a specific page/frame.
 
 ## 18. Views, publishing, streams
@@ -322,7 +465,7 @@ The frontend is built separately from the backend; the owner iterates on compone
 - **Inbox**: a tab. Closed: single-line clickable notifications under it. Open: pending items in the main area, each with a one-line summary of what the agent wants and why, and a link to the conversation. **No approve/deny buttons in the inbox** (§5).
 - **Channel**: Discord-style messages (picture, name, time); "seen by" line; tool calls as bordered lines (green done, yellow running); approval cards inline in the conversation.
 - **Mentions** are square chips with the agent's small picture and name (no `@Name` text).
-- **Team list**: picture with status square, name, and below it the current activity and, if any, the machine in use (server icon + name).
+- **Team list**: grouped by team (collapsible team headers with the lead first); each agent shows picture with status square, name, and below it the current activity and, if any, the machine in use (server icon + name).
 - **Machines list**: only machines in use; name, colored stats under it (CPU blue, memory purple, disk green, each with its icon and %), pictures of the agents using it on the right; one dim line for idle machines.
 - **Hover card** on any agent picture: picture, name, role, engine/model, current activity, machine, memory size.
 - **Customizable by agents**, including layout. Safeguards: a minimal, immutable **safe mode** (e.g. `/safe`: channel, Pearl chat, "roll back to previous version") no agent can change; every customization versioned and approved like code; one-click rollback; **per-device layouts** (phone, desktop, tablet).
@@ -343,6 +486,18 @@ The frontend is built separately from the backend; the owner iterates on compone
 - **Delivery levels**: **urgent** (steered into the running turn now), **normal** (at the next natural pause, between tool calls), **info** (batched at the end of the turn). The channel shows "delivered now" or "queued until end of turn" for agents that cannot steer.
 - **Seen receipts are automatic**: dune marks "seen by X" when the message actually enters X's context. Agents reply only when they have something to say (an LLM "ack" would cost a turn per message per agent).
 - **Loop guard**: bounded hand-offs, no repeated asks (moe ADR 0083 `LoopGuard`).
+
+### 22.1 Work items
+
+The backlog of the project: every unit of work is a work item, so a big feature becomes many small items that agents implement in parallel, and the owner sees the backlog move.
+
+- **Sources**: each task of an approved plan; pentest findings; code review notes, improver notes and gate failures that are not fixed on the spot; anything the owner or an agent adds. Pearl triages new items (priority, dependencies, duplicates).
+- **Fields**: title, description, kind (`feature`, `task`, `bug`, `finding`, `chore`), state (`backlog` → `ready` → `in_progress` → `review` → `done`, plus `blocked`), priority, severity (findings), creator, assignee agent, dependencies on other items, parent feature thread, and links to plan, branch/worktree, commits and logbook entry.
+- **Parallelism from the dependency graph**: an item is `ready` when its dependencies are done; an idle developer claims a ready item. A claim is a lease renewed while the agent is active, with fencing epochs, so a crashed agent does not hold an item forever (moe ADR 0006).
+- **Each work item has its own thread.** Participants: the creator; agents the creator or any participant adds to discuss; agents who are mentioned in the thread (a mention adds them as participants). The owner can read and post in any thread. Messages in an item thread are delivered only to its participants (with the delivery levels of §22), so focused discussions do not interrupt the whole team. The feature thread keeps the big discussion; item threads hold the focused ones and link back to it.
+- **Approvals do not change**: the owner approves the plan (which shows the work item breakdown) and the merge, not individual items.
+- **Storage**: server-side in SQLite (they change state constantly), linked to the plan file in the repo. Done items stay as history and are searchable through recall.
+- **Frontend**: a "Work Items" view per project (list, filters by state, kind, assignee; live as items move) and counts on feature threads.
 
 ## 23. Memory, recall and search
 
@@ -370,10 +525,16 @@ The frontend is built separately from the backend; the owner iterates on compone
 - dune can create new projects, which start with the §11.1 structure, a default team, rules and tasks.
 - Existing repos can be imported.
 
+## 25.1 Installation
+
+- **For other people, the default way to install dune is a container**: an official Docker image built with Nix (so Nix and scoped tools work inside it out of the box), run with `docker compose up` (a `compose.yaml` in the repo) or a single `docker run`. Volumes keep the data directory (database, journals, attachments), the projects, the engine account logins, and dune's ssh key across upgrades. Inside the image the daemon runs as the dune user and agents as the separate agent user (Part II §7), so isolation works the same as on bare metal. The container itself is the built-in `devbox` machine.
+- **Native install** stays supported (the owner's own setup): the `dune` binary on Linux, with or without Nix.
+- The image is built in CI for x86-64 and aarch64. It is part of the first plan, so the owner runs dune on his devbox with Docker from the start and every later plan is tested there.
+
 ## 26. Milestones
 
 1. **Core**: daemon, holders, ACP client and adapters, store, API, auth, projects, sessions, machines and `run_task`, environment history, the dune MCP skeleton. (Part II.)
-2. **Team and channel**: teams, roles, Pearl, channel/threads, delivery levels, seen receipts, loop guard, approvals, inbox, workflow mode C, steering.
+2. **Team and channel**: teams, roles, Pearl, channel/threads, work items with their threads, leases and dependencies, delivery levels, seen receipts, loop guard, approvals, inbox, workflow mode C, steering.
 3. **Project memory**: docs layout, logbook guard at integration, state machines, dependency sheets, staleness, rules layers, recall/search, pinned facts, agent memory, skills.
 4. **Quality gates**: TDD/property/fuzz/mutation gates, impact-based selection, codegraph (all tiers, RE support), pentest team and findings.
 5. **Document ingest.**
@@ -381,6 +542,12 @@ The frontend is built separately from the backend; the owner iterates on compone
 7. **Design tool.**
 
 Frontend track runs in parallel from milestone 1, against the API.
+
+## 26.1 Future work (not scheduled)
+
+- **Distributed reverse engineering**: integrate RE tools (radare2 first; others such as Ghidra headless later) directly into dune, and split one analysis across several node machines at once. Example: analyze a large binary with radare2 on 8 machines, each taking a share of the functions/sections, with results merged into the project's codegraph and rename map (§16). Builds on node machines (§13), task terminals (§13.1) and the codegraph. Needs its own design when it is scheduled.
+
+- **Agent containers**: each agent gets its own small sandbox machine (an Alpine-based container or micro-VM with Nix for reproducible toolchains) where it works without risking the host: a broken build, a runaway process or an untrusted binary stays inside. Fits the existing model: the container is a node machine (§13) per agent or per session, the agent Unix user (Part II §7) becomes the container boundary, and the project's Nix setup defines the tools. Also gives the isolated environment needed to run untrusted attachments (§17). Scoped Nix tools (§13) already work without containers; containers add process and filesystem isolation on top. Needs its own design when it is scheduled.
 
 ## 27. Left to the builder
 
@@ -423,10 +590,18 @@ Copied moe code keeps attribution in file headers and a NOTICE entry, is transla
 - `dune task-run`: detached runner for `run_task` (local or remote over ssh), queues via flock slots.
 - `dune mcp`: stdio MCP server spawned per agent session, connecting back to the daemon over the Unix socket with a per-session token.
 
+### 3.1 Process registry
+
+- Every process the daemon starts is written to a `processes` table when it starts: pid, process start time (pid + start time identify it across pid reuse), role (`serve`, `hold`, `agent`, `acp-adapter`, `mcp`, `task-run`, `index`, `ingest`, `relay`), Unix user, parent, and links to session, agent, project and task run when they apply. Exit time and exit status are written when it ends. The table is append-only history plus a live view.
+- **Process trees**: agent processes spawn their own children (shells, builds, test runners). The daemon discovers them by walking the process tree under each registered root (the agent user from Part II §7 makes this unambiguous: everything run as `dune-agent` belongs to some holder), and attributes their usage to the root's session/agent/project.
+- **On daemon restart** it re-adopts live holders and their trees from the table (checking pid + start time), so the registry survives restarts like the agents do.
+- **Sampling**: CPU %, resident memory, disk read/write rates, open file count and uptime, per process and aggregated, using `sysinfo` or `/proc`. Sampled only while a client is subscribed (moe ADR 0027), at a configurable interval (default 2 s); otherwise only start/exit are recorded. A low-rate summary (e.g. per-minute averages per agent) is kept for history.
+- Remote task runs report their remote process (host, remote pid, state) through the task runner; remote resource usage stays in the machine stats (§7.4), not in dune's own usage.
+
 ## 4. Data model (first cut)
 
 - `projects` (id, name, path on server, created_at, settings JSON)
-- `machines` (id, name, ssh target, kind, created_at) — writable only through the owner-authenticated API, never through the MCP.
+- `machines` (id, name, ssh target, kind: `node` | `ssh`, node version, created_at) — writable only through the owner-authenticated API, never through the MCP.
 - `project_machines` (project, machine, access: tasks | shell | ask, is_default)
 - `engine_profiles` (id, engine: claude | codex | acp-command, command, account/env reference, model)
 - `sessions` (id, project nullable for quick agents, engine_profile, acp_session_id, holder socket, last_applied_seq, state, created_at)
@@ -435,6 +610,7 @@ Copied moe code keeps attribution in file headers and a NOTICE entry, is transla
 - `env_history` (id, ts, project, machine, actor, kind: command | deploy | build | failure | attempt, summary, detail ref, why) — append-only (no UPDATE/DELETE path in code; enforced by a trigger)
 - `tasks_runs` (id, project, machine, task, args, state, queue, log path, summary, timestamps)
 - `devices` (id, name, token hash, created_at, last_seen) and `owner` (password hash)
+- `processes` (pid, start_time, role, unix_user, parent, session, agent, project, task_run, started_at, exited_at, exit_status) and `process_usage_minutely` (process or agent, minute, cpu avg, rss avg/max, io bytes)
 - Every row that a future multi-instance design might need carries no tenant column: dune is single-user by decision.
 
 ## 5. API surface (first cut)
@@ -443,7 +619,9 @@ Commands (typed replies): `hello`; `auth.login`, `device.pair`, `device.revoke`;
 
 Events: session lifecycle, ACP updates folded into transcript items (message chunks, tool calls with status, plans, permission requests), task progress/done, machine stats (CPU, memory, disk; sampled only while a client watches), env_history appended.
 
-Streams (binary frames): task log tail, terminal (later), file upload chunks.
+Resource usage (API only): `usage.subscribe {scope: total | project | agent | session | process, interval}` / `usage.unsubscribe` stream `usage.sample` events (CPU, memory, disk I/O per process plus the aggregate for the scope); `process.list {live | history}` returns the registry with trees; `usage.history {scope, range}` returns the per-minute summaries.
+
+Streams (binary frames): task terminals (raw PTY bytes, live and replay from an offset), file upload chunks.
 
 ## 6. Authentication
 
@@ -468,8 +646,8 @@ Calls made by the design author (marked *[call]*), open to the owner's correctio
    - In M1 confirmations appear as permission items in the session transcript and in the API as events.
    - `shell` access means the MCP tool `remote_exec {machine, command}` is available for that machine (logged to the environment history); `tasks` access offers only `run_task`.
    - **Deploys run remotely through `run_task`** (kind `deploy`), always with owner confirmation. This intentionally differs from moe ADR 0124, which forbids remote deploys.
-4. **Remote machines** *[call]*: plain ssh + git, no dune binary installed remotely (moe ADR 0124). Stats (CPU, memory, disk) by one-shot ssh commands (`/proc` on Linux, `vm_stat`/`sysctl` on macOS), sampled only while a client watches. dune uses its **own ssh key**; the owner adds its public key to each machine. The owner's ssh agent is never used.
-5. **Frontend track needs** *[call]*: `dune-proto` defines from M1 the types the v9 screens need (team members, channel messages and threads, mentions, inbox items, agent-per-machine attribution), even though their behavior arrives in M2. `dune serve --fixtures` runs a fixture mode that serves scripted data and live events matching the v9 scenario, so the frontend can be built against the real protocol before M2. `task_runs` gains `session` and `agent` columns.
+4. **Remote machines**: two kinds, node machines (with `dune node`) and SSH targets (plain ssh), as decided by the owner (Part I §13). M1 includes `dune node` for Linux (x86-64 and aarch64) and macOS (aarch64), its install/upgrade flow, and the machine API. The node protocol is versioned like the holder protocol (§7.9). dune uses its **own ssh key**; the owner adds its public key to each machine. The owner's ssh agent is never used.
+5. **Frontend track needs** *[call]*: `dune-proto` defines from M1 the types the v9 screens need (team members, channel messages and threads, mentions, inbox items, work items and their threads, agent-per-machine attribution), even though their behavior arrives in M2. `dune serve --fixtures` runs a fixture mode that serves scripted data and live events matching the v9 scenario, so the frontend can be built against the real protocol before M2. `task_runs` gains `session` and `agent` columns.
 6. **Engine accounts** *[call]*: the owner logs in once per account on the server (in a terminal); an engine profile points at that account's config directory (`CLAUDE_CONFIG_DIR`, `CODEX_HOME`, or the agent's equivalent). dune runs no login flows in M1. Quota/usage-limit detection pauses the session and resumes after the reset (moe ADR 0034) and is in M1 for Claude and Codex.
 7. **Native ACP target** *[call]*: Antigravity is the native-agent target for the done criteria. For agents without steering, "steer" passes when the message is queued and delivered at the end of the turn and the UI shows it as queued. For agents without `session/load`, resume starts a new session with a summary of recent history in its first prompt (moe ADR 0122).
 8. **Working directories** *[call]*: `session.start` takes a mode, `project-root` or `worktree` (dune creates a git worktree and branch per session); `sessions` gains `workdir` and `branch`. `project.import` accepts a server path or a git clone URL. Quick agents run in a scratch directory per session under dune's data directory.
@@ -481,5 +659,6 @@ Calls made by the design author (marked *[call]*), open to the owner's correctio
 - Restart the daemon while an agent is mid-turn: the turn completes, the client resyncs.
 - Register a machine, allow it for one project, run a declared task there from an agent through `run_task`; refused for a project that did not allow it; deploy-kind tasks require owner confirmation.
 - Every command and remote run appears in the environment history; there is no code path that updates or deletes it.
+- The process registry lists the daemon, every holder, agent and child process with correct attribution; it survives a daemon restart; `usage.subscribe` streams per-agent and total CPU/memory while subscribed and stops sampling when no client is subscribed.
 - TS types generated from `dune-proto` compile in `web/`.
 - Tests: unit and property tests for `dune-core` and `dune-proto` (wire compatibility fixtures, moe ADR 0063 item 6 style), integration tests for holder replay/resume, store migrations, machine permission checks; fuzz targets for the wire decoder.
