@@ -34,9 +34,11 @@ fn clock_time(s: &str) -> Option<(i8, i8)> {
     let (h, m) = body.split_once(':').unwrap_or((body, "0"));
     let h: i8 = h.trim().parse().ok()?;
     let m: i8 = m.trim().parse().ok()?;
+
     if !(0..60).contains(&m) {
         return None;
     }
+
     let hour = match pm {
         Some(pm) if (1..=12).contains(&h) => h % 12 + if pm { 12 } else { 0 },
         Some(_) => return None,
@@ -62,6 +64,7 @@ fn dated(day: &str, now: i64, now_z: &Zoned, at: &dyn Fn(Date) -> Option<Zoned>)
     let dd: i8 = dd.trim().parse().ok()?;
     let year = now_z.year();
     let this_year = at(Date::new(year, mo, dd).ok()?)?;
+
     if this_year.timestamp().as_second() >= now {
         return Some(this_year);
     }
@@ -94,13 +97,17 @@ pub fn parse_reset(text: &str, now: i64, local: Option<&str>) -> Option<i64> {
     let (h, m) = clock_time(time.trim_end_matches(['.', ' ']))?;
     let now_z = Timestamp::from_second(now).ok()?.to_zoned(tz.clone());
     let at = |d: Date| d.at(h, m, 0, 0).to_zoned(tz.clone()).ok();
+
     if let Some(d) = day {
         return Some(dated(d, now, &now_z, &at)?.timestamp().as_second());
     }
+
     let today = at(now_z.date())?.timestamp().as_second();
+
     if today > now {
         return Some(today);
     }
+
     if codex_hint && now - today < 2 * WAKE_GRACE_SECS {
         // The first minute covers clock rounding, the second covers reset propagation.
         return Some(now + 1);

@@ -171,3 +171,28 @@ fn a_prompt_too_long_is_a_context_limit_not_a_plan_limit() {
     assert!(!is_plan_limit(e));
     assert!(!is_context_limit("You've hit your 5-hour limit"));
 }
+
+#[test]
+fn a_time_in_the_spring_forward_gap_lands_after_the_gap() {
+    // 2027-03-14 02:30 does not exist in New York; the clock jumps to 03:30 EDT.
+    let now = ts("2027-03-13T22:00:00Z");
+    assert_eq!(
+        parse_reset("resets 2:30am (America/New_York)", now, None),
+        Some(ts("2027-03-14T07:30:00Z"))
+    );
+}
+
+#[test]
+fn a_repeated_fall_back_hour_takes_the_first_occurrence() {
+    // 2027-11-07 01:30 happens twice in New York; the first is EDT (UTC-4).
+    let now = ts("2027-11-06T20:00:00Z");
+    assert_eq!(
+        parse_reset("resets 1:30am (America/New_York)", now, None),
+        Some(ts("2027-11-07T05:30:00Z"))
+    );
+}
+
+#[test]
+fn feb_29_in_a_non_leap_year_is_unparsed() {
+    assert_eq!(parse_reset("resets Feb 29, 9am (UTC)", ts(NOW), None), None);
+}

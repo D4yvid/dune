@@ -24,7 +24,7 @@ pub fn choose_until(exact: Option<i64>, parsed: Option<i64>, now: i64) -> i64 {
         .into_iter()
         .flatten()
         .find(|t| *t > now)
-        .unwrap_or(now + FALLBACK_SLEEP_SECS)
+        .unwrap_or(now.saturating_add(FALLBACK_SLEEP_SECS))
 }
 
 /// A real plan limit ("You've hit your 5-hour limit · resets 1pm"), not a transient 429/529.
@@ -67,14 +67,18 @@ fn is_rejected(limits: Option<&Value>) -> bool {
 /// A Claude turn error sleeps on a plan limit, or on a 429 right after a rejected limit.
 fn claude_sleep(error: &Value, limits: Option<&Value>, now: i64) -> Option<i64> {
     let message = error.get("message").and_then(Value::as_str).unwrap_or("");
+
     if is_context_limit(message) {
         return None;
     }
+
     let rejected = is_rejected(limits);
     let status_429 = error.get("status").and_then(Value::as_i64) == Some(429);
+
     if !(is_plan_limit(message) || (status_429 && rejected)) {
         return None;
     }
+
     let exact = limits
         .filter(|_| rejected)
         .and_then(|l| l.get("resetsAt"))
@@ -105,7 +109,7 @@ fn codex_sleep(error: &Value, limits: Option<&Value>, now: i64) -> i64 {
 
     exhausted_reset(limits)
         .or_else(|| parse_reset(message, reported.min(now), None))
-        .unwrap_or(reported + FALLBACK_SLEEP_SECS)
+        .unwrap_or(reported.saturating_add(FALLBACK_SLEEP_SECS))
 }
 
 /// Reads the prompt response of a finished turn and says until when its account sleeps.
@@ -113,11 +117,17 @@ fn codex_sleep(error: &Value, limits: Option<&Value>, now: i64) -> i64 {
 /// tagged `source: "codex"` never sleeps: Codex quota failures arrive as `quotaError`.
 pub fn turn_sleep(result: &Value, limits: Option<&Value>, now: i64) -> Option<i64> {
     let meta = result.get("_meta")?.get("dune")?;
+
     if let Some(quota) = meta.get("quotaError") {
         return Some(codex_sleep(quota, limits, now));
     }
+
     let error = meta.get("turnError")?;
-    if error.get("source").and_then(Value::as_str) == Some("codex") {
+
+    if !matches!(
+        error.get("source").and_then(Value::as_str),
+        None | Some("claude")
+    ) {
         return None;
     }
 

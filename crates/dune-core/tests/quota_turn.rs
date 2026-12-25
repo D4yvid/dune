@@ -147,3 +147,21 @@ fn wake_sends_the_queue_then_continues_a_cut_turn() {
     assert_eq!(wake_action(0, true), Wake::Continue);
     assert_eq!(wake_action(0, false), Wake::Idle);
 }
+
+#[test]
+fn an_unknown_source_never_sleeps() {
+    let now = ts(NOW);
+    let r = json!({ "_meta": { "dune": { "turnError": {
+        "source": "antigravity", "message": "You've hit your usage limit" } } } });
+    assert_eq!(turn_sleep(&r, None, now), None);
+}
+
+#[test]
+fn engine_supplied_extremes_do_not_overflow() {
+    let r = json!({ "_meta": { "dune": { "quotaError": {
+        "message": "Usage limit reached", "reportedAt": i64::MAX } } } });
+    assert_eq!(turn_sleep(&r, None, 1_000), Some(i64::MAX));
+    let claude = json!({ "_meta": { "dune": { "turnError": {
+        "message": "You've hit your limit" } } } });
+    assert_eq!(turn_sleep(&claude, None, i64::MAX - 10), Some(i64::MAX));
+}
