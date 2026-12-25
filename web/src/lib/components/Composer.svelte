@@ -153,7 +153,7 @@ function onkeydown(event: KeyboardEvent) {
     <label class="visually-hidden" for="{id}-body">Message</label>
     <textarea
       id="{id}-body"
-      class="body"
+      class="body grow"
       rows="1"
       role={mentionables.length ? 'combobox' : undefined}
       aria-expanded={mentionables.length ? open : undefined}

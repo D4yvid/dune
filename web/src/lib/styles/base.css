@@ -199,7 +199,8 @@ html[data-focus-ring] :focus-visible {
 textarea.grow {
   field-sizing: content;
   min-height: 1lh;
-  max-height: 8lh;
+  max-height: 4lh;
+  overflow-y: auto;
   padding: 0;
   border: 0;
   background: transparent;

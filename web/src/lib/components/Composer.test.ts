@@ -160,3 +160,9 @@ test('moving the caret away from the @word closes the list, so Enter sends', asy
   await userEvent.keyboard('{Enter}');
   expect(onsend).toHaveBeenCalledWith('@Pe', []);
 });
+
+test('the field is the borderless one that grows with its text', () => {
+  const { field } = setup();
+
+  expect(field).toHaveClass('grow');
+});
