@@ -4,10 +4,10 @@ mod acp;
 mod hold;
 mod launcher;
 mod limits;
+mod spawner;
 
 use std::net::SocketAddr;
-use std::path::{Path, PathBuf};
-use std::sync::Arc;
+use std::path::PathBuf;
 use std::time::Duration;
 
 use anyhow::Context;
@@ -15,7 +15,6 @@ use clap::builder::BoolishValueParser;
 use clap::{Args, Parser, Subcommand};
 use dune_store::{Store, StoreError, owner};
 
-use crate::agents::{DirectSpawner, LauncherSpawner, Spawner};
 use crate::auth;
 use crate::config::{
     DEFAULT_LISTEN, ServerConfig, create_data_dir, database_path, default_data_dir,
@@ -45,6 +44,8 @@ pub enum CliCommand {
     /// Ask the launcher to import a folder (a check that its socket answers).
     #[command(hide = true)]
     LauncherPing(launcher::PingArgs),
+    /// Debug client: send JSON commands from stdin to a running server and print its events.
+    Client(crate::client::ClientArgs),
     /// Manage the owner account.
     Owner {
         #[command(subcommand)]
@@ -113,7 +114,7 @@ pub async fn execute(cli: Cli) -> anyhow::Result<()> {
     match cli.command {
         CliCommand::Serve(args) => {
             let data_dir = resolve_data_dir(args.data_dir)?;
-            let spawner = spawner(
+            let spawner = spawner::select(
                 args.launcher,
                 args.unsandboxed_agents,
                 args.projects_root,
@@ -139,47 +140,11 @@ pub async fn execute(cli: Cli) -> anyhow::Result<()> {
         CliCommand::Acp(args) => acp::execute(args).await,
         CliCommand::Launcher(args) => launcher::execute(args).await,
         CliCommand::LauncherPing(args) => launcher::ping(args).await,
+        CliCommand::Client(args) => crate::client::execute(args).await,
         CliCommand::Owner {
             command: OwnerCommand::SetPassword { data_dir, stdin },
         } => set_password(resolve_data_dir(data_dir)?, stdin).await,
     }
-}
-
-/// The spawner the flags select: the launcher, direct (unsandboxed) or none.
-fn spawner(
-    launcher: Option<PathBuf>,
-    unsandboxed: bool,
-    projects_root: Option<PathBuf>,
-    data_dir: &Path,
-) -> anyhow::Result<Option<Arc<dyn Spawner>>> {
-    if projects_root
-        .as_deref()
-        .is_some_and(|root| root.as_os_str().is_empty())
-    {
-        anyhow::bail!("--projects-root must not be empty");
-    }
-
-    if launcher.is_some() && unsandboxed {
-        anyhow::bail!("--launcher and --unsandboxed-agents exclude each other: pick one");
-    }
-
-    if let Some(socket) = launcher {
-        tracing::info!(socket = %socket.display(), "agents run through the launcher");
-
-        let root = projects_root.unwrap_or_else(|| launcher::DEFAULT_PROJECTS_ROOT.into());
-
-        return Ok(Some(Arc::new(LauncherSpawner::new(socket, root))));
-    }
-
-    if !unsandboxed {
-        return Ok(None);
-    }
-
-    let dune_bin = std::env::current_exe().context("cannot find the dune binary")?;
-    let root = projects_root.unwrap_or_else(|| data_dir.join("projects"));
-    let state = data_dir.join("agents");
-
-    Ok(Some(Arc::new(DirectSpawner::new(root, state, dune_bin))))
 }
 
 /// Trims each origin and drops empty ones, so `"a, b,"` means `a` and `b`.
@@ -270,31 +235,4 @@ async fn shutdown_signal() {
         () = terminate => {}
     }
     tracing::info!("shutting down");
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn the_launcher_mode_projects_root_defaults_to_the_launchers() {
-        let spawner = spawner(Some("/run/l.sock".into()), false, None, Path::new("/d"))
-            .unwrap()
-            .unwrap();
-
-        assert_eq!(spawner.projects_root(), Some(Path::new("/work")));
-    }
-
-    #[test]
-    fn an_empty_projects_root_is_refused() {
-        for (launcher, unsandboxed) in [(Some(PathBuf::from("/run/l.sock")), false), (None, true)] {
-            let refused = spawner(launcher, unsandboxed, Some(PathBuf::new()), Path::new("/d"));
-            let message = refused
-                .err()
-                .map(|error| error.to_string())
-                .unwrap_or_default();
-
-            assert!(message.contains("must not be empty"), "{message}");
-        }
-    }
 }
