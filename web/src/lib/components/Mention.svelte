@@ -33,17 +33,17 @@ let {
 {/snippet}
 
 {#if href}
-  <a class="mention link" {href} title={agent} data-text={size} data-token={token}>
+  <a class="mention link" {href} data-tooltip={agent} data-text={size} data-token={token}>
     {@render face()}
     <span class="name">{agent}</span>
   </a>
 {:else if onclick}
-  <button type="button" class="mention no-hit" title={agent} data-text={size} data-token={token} {onclick}>
+  <button type="button" class="mention no-hit" data-tooltip={agent} data-text={size} data-token={token} {onclick}>
     {@render face()}
     <span class="name">{agent}</span>
   </button>
 {:else}
-  <span class="mention" title={agent} data-text={size} data-token={token}>
+  <span class="mention" data-tooltip={agent} data-text={size} data-token={token}>
     {@render face()}
     <span class="name">{agent}</span>
   </span>

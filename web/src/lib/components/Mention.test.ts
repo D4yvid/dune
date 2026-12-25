@@ -9,7 +9,7 @@ test('shows the picture and name, with no @', () => {
 
   expect(chip).toHaveTextContent('Tony');
   expect(chip?.textContent).not.toContain('@');
-  expect(chip).toHaveAttribute('title', 'Tony');
+  expect(chip).toHaveAttribute('data-tooltip', 'Tony');
   expect(screen.getByRole('img', { name: 'Tony' })).toBeInTheDocument();
 });
 

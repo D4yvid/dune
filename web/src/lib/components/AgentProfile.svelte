@@ -47,8 +47,9 @@ const status = $derived(STATUS[agent.status]);
   </div>
 
   <p class="doing" style:--tone={status.tone}>
-    <Icon name={status.icon} /><span>{status.label}{#if agent.activity && agent.status === 'working'}
-        <b>{agent.activity}</b>{/if}</span>
+    <Icon name={status.icon} /><span>{status.label}{#if agent.activity && agent.status === 'working'}{' '}<b
+          >{agent.activity}</b
+        >{/if}</span>
   </p>
 
   <ul class="facts">

@@ -37,7 +37,7 @@ const face = (m: Mentionable) => {
 export function mentionChip(m: Mentionable, link = true): HTMLElement {
   const el = document.createElement(link && m.href ? 'a' : 'span');
   el.className = 'mention-ref';
-  el.title = m.detail ? `${m.label} · ${m.detail}` : m.label;
+  el.dataset.tooltip = m.detail ? `${m.label} · ${m.detail}` : m.label;
   el.dataset.token = tokenOf(m);
 
   if (el instanceof HTMLAnchorElement && m.href) el.href = m.href;

@@ -51,7 +51,9 @@ const pip = $derived(pending > 99 ? '99+' : String(pending));
     class={["srv", { "pixel-ring": active }]}
     data-variant={variant}
     aria-label={label}
-    title={label}
+    data-tooltip={label}
+    data-tooltip-instant
+    data-tooltip-side="right"
     aria-current={active ? 'true' : undefined}
     {href}
   >
@@ -63,7 +65,9 @@ const pip = $derived(pending > 99 ? '99+' : String(pending));
     class={["srv", { "pixel-ring": active }]}
     data-variant={variant}
     aria-label={label}
-    title={label}
+    data-tooltip={label}
+    data-tooltip-instant
+    data-tooltip-side="right"
     aria-current={active ? 'true' : undefined}
     {onclick}
   >
