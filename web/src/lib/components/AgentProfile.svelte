@@ -63,7 +63,7 @@ const status = $derived(STATUS[agent.status]);
       <p class="label">Latest</p>
       {#each tail as step, i (i)}
         {#if step.kind === 'tool'}
-          <ToolLine name={step.name} summary={step.summary} status={step.status} size="default" />
+          <ToolLine name={step.name} summary={step.summary} status={step.status} size="default" oneLine />
         {:else}
           <p class="note"><Icon name={step.icon} /><span>{step.text}</span></p>
         {/if}

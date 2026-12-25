@@ -2,6 +2,7 @@
 import type { ToolStatus } from '../proto/ToolStatus.ts';
 import Icon from './Icon.svelte';
 import type { TextSize } from './text-size.ts';
+import { middleEllipsis } from './middle-ellipsis.ts';
 import { toolDisplay } from './tool-display.ts';
 
 let {
@@ -9,23 +10,31 @@ let {
   summary,
   status,
   size = 'small',
-}: { name: string; summary: string; status: ToolStatus; size?: TextSize } = $props();
+  oneLine = false,
+}: {
+  name: string;
+  summary: string;
+  status: ToolStatus;
+  size?: TextSize;
+  /** One line, the arguments cut in the middle when they do not fit (the full call in its tooltip). */
+  oneLine?: boolean;
+} = $props();
 
 const display = $derived(toolDisplay(name));
 </script>
 
 <div
-  class="tool"
+  class={['tool', { 'one-line': oneLine }]}
   role="status"
   aria-label="{display.label}: {status}"
   data-status={status}
   data-text={size}
+  data-tooltip={oneLine ? `${display.label}(${summary})` : undefined}
 >
   <span class="glyph"><Icon name={display.icon} /></span>
   <span class="call"
-    ><span class="name">{display.label}</span><span class="paren">(</span><span class="params"
-      >{summary}</span
-    ><span class="paren">)</span></span
+    ><span class="name">{display.label}</span><span class="paren">(</span>{#if oneLine}<span class="params" {@attach middleEllipsis(summary)}></span
+      >{:else}<span class="params">{summary}</span>{/if}<span class="paren">)</span></span
   >
 </div>
 
@@ -40,6 +49,12 @@ const display = $derived(toolDisplay(name));
     border: 1px solid color-mix(in srgb, var(--tone, var(--grey)) 45%, var(--bg-dim));
     background: var(--bg-dim);
     color: var(--grey);
+  }
+
+  .one-line .call {
+    min-width: 0;
+    overflow: hidden;
+    white-space: nowrap;
   }
 
   /* --tone is the icon's colour; the thin border takes a softer shade of it. */
