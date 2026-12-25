@@ -181,36 +181,23 @@ async fn only_changed_slices_are_written() {
 }
 
 #[tokio::test]
-async fn a_transcript_that_shrank_drops_its_lost_item_from_the_store() {
+async fn a_transcript_that_shrank_drops_its_lost_items_from_the_store() {
+    // The fold never shrinks a transcript; this guards the store if that ever changes.
     let (_dir, store) = store().await;
     let (mut persist, mut transcript) = (Persist::new(0, None, 0), Transcript::default());
-    let update =
-        |update: serde_json::Value| serde_json::json!({"sessionId": "s", "update": update});
-    let error = update(serde_json::json!({"sessionUpdate": "error", "message": "x"}));
-    let chunk = update(serde_json::json!({
-        "sessionUpdate": "agent_message_chunk",
-        "content": {"type": "text", "text": "x"}
-    }));
+    let changes = push(&mut transcript, 52);
 
-    let mut changes = transcript.apply(&error);
-
-    changes.extend(transcript.apply(&chunk));
     persist.changed(&changes);
     persist
         .save(&store, &row("s"), &transcript, true)
         .await
         .unwrap();
-
-    assert_eq!(stored(&store).0, 2);
-
-    // The agent text that repeats the error is dropped, with no change reported.
-    assert!(transcript.apply(&error).is_empty());
-
+    transcript.items.truncate(49);
     persist.touch();
     persist
         .save(&store, &row("s"), &transcript, true)
         .await
         .unwrap();
 
-    assert_eq!(stored(&store).0, 1);
+    assert_eq!(stored(&store).0, 49);
 }

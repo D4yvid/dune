@@ -9,6 +9,7 @@ use dune_proto::{ClientFrame, ErrorCode, WireError, decode_client};
 
 use super::super::commands;
 use super::super::ws::MAX_MESSAGE;
+use super::detach::detached;
 use super::{CLOSE_POLICY, CLOSE_TOO_BIG, Session, Step, direct, error_event};
 use crate::limits::Verdict;
 
@@ -73,10 +74,10 @@ impl Session {
 
         let event = match decoded {
             Ok(ClientFrame::Command(frame)) if commands::waits(&frame.command) => {
-                let state = Arc::clone(&self.state);
+                let (state, id) = (Arc::clone(&self.state), frame.id.clone());
+                let command = async move { commands::handle(&state, frame).await };
 
-                self.running
-                    .spawn(async move { commands::handle(&state, frame).await });
+                self.running.spawn(detached(id, command));
 
                 return Step::Continue;
             }

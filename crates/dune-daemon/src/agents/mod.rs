@@ -5,6 +5,7 @@ mod connect;
 mod direct;
 mod direct_run;
 mod events;
+mod holder_pids;
 mod ids;
 pub mod instructions;
 mod launcher;

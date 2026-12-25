@@ -125,3 +125,40 @@ async fn unused_session_tasks_are_evicted_and_reload_from_the_store() {
 
     assert!(agent_texts(&items).pop().unwrap().ends_with("again"));
 }
+
+#[tokio::test]
+async fn a_start_outlives_the_connection_that_sent_it() {
+    let mut env = env().await;
+    let token = env.server.login("phone").await;
+
+    for _ in 0..10 {
+        let mut client = env.server.ws(&token).await;
+
+        client.hello(None).await;
+        client
+            .send_command("start", start_command(None, None))
+            .await;
+        drop(client);
+    }
+
+    let settled = |sessions: &[dune_proto::model::session::Session]| {
+        sessions
+            .iter()
+            .all(|session| session.state == SessionState::Idle)
+    };
+
+    for _ in 0..100 {
+        let sessions = listed(&mut env.client).await;
+
+        if settled(&sessions) {
+            return;
+        }
+
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+
+    panic!(
+        "a session stayed starting: {:?}",
+        listed(&mut env.client).await
+    );
+}

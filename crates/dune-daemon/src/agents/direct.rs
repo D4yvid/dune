@@ -9,7 +9,8 @@ use dune_launcher::policy::{
     check_clone_url, check_env, check_import_path, check_name, check_session_id, project_dir,
 };
 
-use super::direct_run::{HolderPids, RunFailure, SOCKET, lent_env, run, start_holder};
+use super::direct_run::{RunFailure, SOCKET, lent_env, run, start_holder};
+use super::holder_pids::HolderPids;
 use super::{HolderHandle, HolderRequest, SpawnError, SpawnFuture, Spawner};
 
 const COMMAND_LIMIT: Duration = Duration::from_secs(60);
@@ -281,12 +282,10 @@ impl Spawner for DirectSpawner {
         Box::pin(async move {
             check_session_id(session).map_err(|error| SpawnError::BadRequest(error.0))?;
 
-            match self.pids.get(session) {
-                Some(pid) => dune_acp::process::kill_group(pid).map_err(|error| {
-                    SpawnError::Internal(format!("cannot kill the holder: {error}"))
-                }),
-                None => Ok(()),
-            }
+            self.pids
+                .kill(session)
+                .map(|_| ())
+                .map_err(|error| SpawnError::Internal(format!("cannot kill the holder: {error}")))
         })
     }
 

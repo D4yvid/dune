@@ -1,16 +1,15 @@
 //! What the direct spawner runs outside the daemon's own process: project commands and the
 //! holder, each in its own process group.
 
-use std::collections::HashMap;
 use std::ffi::{OsStr, OsString};
 use std::path::{Path, PathBuf};
 use std::process::Stdio;
-use std::sync::{Arc, Mutex, PoisonError};
 use std::time::{Duration, Instant};
 
 pub use dune_launcher::projects::read_capped;
 
 use super::SpawnError;
+use super::holder_pids::{HolderPids, reap_after_forgetting};
 
 pub const SOCKET: &str = "hold.sock";
 const LOG: &str = "hold.log";
@@ -138,30 +137,6 @@ impl Drop for GroupGuard {
     }
 }
 
-/// The holders this process started and has not reaped yet, by session: their pid is also their
-/// process group.
-#[derive(Clone, Debug, Default)]
-pub struct HolderPids(Arc<Mutex<HashMap<String, u32>>>);
-
-impl HolderPids {
-    fn lock(&self) -> std::sync::MutexGuard<'_, HashMap<String, u32>> {
-        self.0.lock().unwrap_or_else(PoisonError::into_inner)
-    }
-
-    pub fn get(&self, session: &str) -> Option<u32> {
-        self.lock().get(session).copied()
-    }
-
-    /// Forgets `session` if `pid` is still its holder.
-    fn remove(&self, session: &str, pid: u32) {
-        let mut pids = self.lock();
-
-        if pids.get(session) == Some(&pid) {
-            pids.remove(session);
-        }
-    }
-}
-
 /// Forks the holder of `session` in its own process group and waits until its socket accepts.
 /// The holder is listed in `pids` until it is reaped.
 pub async fn start_holder(
@@ -220,19 +195,16 @@ pub async fn start_holder(
 
             let (session, pids) = (session.to_owned(), pids.clone());
 
-            if let Some(pid) = child.id() {
-                pids.lock().insert(session.clone(), pid);
-            }
-
             // Reap the holder when it ends; it outlives this call.
-            tokio::spawn(async move {
-                let pid = child.id();
-                let _ = child.wait().await;
-
-                if let Some(pid) = pid {
-                    pids.remove(&session, pid);
-                }
-            });
+            if let Some(pid) = child.id() {
+                pids.insert(&session, pid);
+                tokio::spawn(async move {
+                    let forget = || pids.forget(&session, pid);
+                    let _ = reap_after_forgetting(pid, forget, child.wait()).await;
+                });
+            } else {
+                tokio::spawn(async move { child.wait().await });
+            }
 
             return Ok(socket);
         }

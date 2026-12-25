@@ -2,6 +2,7 @@
 //! client and hub events to it, until either side closes, the device is
 //! revoked, the connection goes quiet or the server shuts down.
 
+mod detach;
 mod frames;
 mod greet;
 mod keepalive;
@@ -73,7 +74,8 @@ struct Session {
     pings: Interval,
     /// Pings sent since the last pong.
     unanswered: u32,
-    /// Commands that may wait long, running off the loop; they end with the connection.
+    /// Answers of commands that may wait long, running off the loop. The commands themselves
+    /// run detached and finish even when the connection ends first.
     running: JoinSet<Event>,
     /// Holds one of the server's session slots until the session ends.
     _slot: OwnedSemaphorePermit,
@@ -212,8 +214,10 @@ impl Session {
             Input::Frame(frame) => self.on_frame(frame).await,
             Input::Live(live) => self.on_live(live).await,
             Input::Done(Ok(event)) => self.send(&direct(event)).await,
+            // `detached` answers a failed command itself; only an abort lands here, and the
+            // JoinSet aborts nothing before the connection ends.
             Input::Done(Err(error)) => {
-                tracing::error!(%error, "a command task failed");
+                tracing::error!(%error, "a command answer was lost");
 
                 Step::Continue
             }
