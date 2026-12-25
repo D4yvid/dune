@@ -83,6 +83,11 @@ check_launcher_spawn() {
   echo "session dir: $(in_dune dune stat -c '%U:%G %a' "$dir"), socket: $(in_dune dune stat -c '%G %a' "$dir/hold.sock")"
   [ "$(in_dune dune stat -c '%U:%G %a' "$dir")" = "dune-agent:dune 2770" ] \
     || { echo "smoke failed: session dir owner or mode" >&2; exit 1; }
+  echo "hold.log: $(in_dune dune stat -c '%U:%G %a' "$dir/hold.log")"
+  [ "$(in_dune dune stat -c '%U:%G %a' "$dir/hold.log")" = "dune-agent:dune 640" ] \
+    || { echo "smoke failed: hold.log owner or mode" >&2; exit 1; }
+  in_dune -u dune dune test -r "$dir/hold.log" \
+    || { echo "smoke failed: dune cannot read hold.log" >&2; exit 1; }
   keys=$(in_dune -u dune-agent dune sh -c "tr '\0' '\n' < /proc/$agent/environ | cut -d= -f1 | sort | tr '\n' ' '")
   echo "agent environment: $keys"
   # bwrap itself sets PWD to the --chdir dir; nothing else may get through.

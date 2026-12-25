@@ -56,22 +56,26 @@ fn make_dir(dir: &OwnedFd, name: &str) -> io::Result<bool> {
     }
 }
 
-fn apply(fd: &OwnedFd, owner: Owner) -> io::Result<()> {
+fn apply(fd: impl AsFd, owner: Owner) -> io::Result<()> {
     rustix::fs::fchown(
-        fd,
+        &fd,
         Some(Uid::from_raw(owner.uid)),
         Some(Gid::from_raw(owner.gid)),
     )?;
-    rustix::fs::fchmod(fd, Mode::from_raw_mode(owner.mode))?;
+    rustix::fs::fchmod(&fd, Mode::from_raw_mode(owner.mode))?;
 
     Ok(())
 }
 
-/// Opens `name` in `dir` for appending, creating it: only a regular file with one link.
-pub fn open_log(dir: &OwnedFd, name: &str) -> io::Result<File> {
+/// Opens `name` in `dir` for appending, creating it: only a regular file with one link. It then
+/// gets `owner` and its mode through the descriptor, whatever the process umask.
+pub fn open_log(dir: &OwnedFd, name: &str, owner: Owner) -> io::Result<File> {
     let flags = OFlags::WRONLY | OFlags::CREATE | OFlags::APPEND;
+    let file = open_regular(dir, name, flags, Mode::from_raw_mode(owner.mode))?;
 
-    open_regular(dir, name, flags, Mode::from_raw_mode(0o640))
+    apply(&file, owner)?;
+
+    Ok(file)
 }
 
 /// The last `lines` lines of `name` in `dir`, or an empty string when it cannot be read.
@@ -192,7 +196,10 @@ mod tests {
         rustix::fs::mkfifoat(&dir, "fifo", Mode::from_raw_mode(0o600)).unwrap();
 
         for name in ["link", "hard", "fifo"] {
-            assert!(open_log(&dir, name).is_err(), "{name} was opened");
+            assert!(
+                open_log(&dir, name, me(0o640)).is_err(),
+                "{name} was opened"
+            );
             assert_eq!(read_tail(&dir, name, 5), "", "{name} was read");
         }
 
@@ -203,7 +210,7 @@ mod tests {
     fn the_tail_is_the_last_lines_of_the_log() {
         let base = tempfile::tempdir().unwrap();
         let dir = ensure_dir(base.path(), &["s"], me(0o755), me(0o700)).unwrap();
-        let mut log = open_log(&dir, "hold.log").unwrap();
+        let mut log = open_log(&dir, "hold.log", me(0o640)).unwrap();
 
         for line in 1..=30 {
             std::io::Write::write_all(&mut log, format!("line {line}\n").as_bytes()).unwrap();
@@ -225,5 +232,22 @@ mod tests {
         assert!(!is_socket(&dir, "missing"));
         std::fs::rename(base.path().join("real"), base.path().join("s/real")).unwrap();
         assert!(is_socket(&dir, "real"));
+    }
+
+    #[test]
+    fn the_log_gets_its_owner_and_mode_whatever_the_umask() {
+        let base = tempfile::tempdir().unwrap();
+        let dir = ensure_dir(base.path(), &["s"], me(0o755), me(0o700)).unwrap();
+        let previous = rustix::process::umask(Mode::from_raw_mode(0o077));
+        let opened = open_log(&dir, "hold.log", me(0o640));
+
+        rustix::process::umask(previous);
+        opened.unwrap();
+
+        let meta = std::fs::metadata(base.path().join("s/hold.log")).unwrap();
+
+        assert_eq!(meta.mode() & 0o7777, 0o640);
+        assert_eq!(meta.uid(), me(0).uid);
+        assert_eq!(meta.gid(), me(0).gid);
     }
 }

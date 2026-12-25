@@ -23,7 +23,7 @@ mod holders;
 mod reaper;
 mod start;
 
-pub use holders::Holders;
+pub use holders::{Holders, Pending};
 pub use start::{LauncherConfig, run};
 
 /// A user, with its primary group.
@@ -48,5 +48,10 @@ pub struct Context {
     pub serve: Identity,
     pub setpriv: PathBuf,
     pub bwrap: PathBuf,
+    /// `sh` and `git` for project commands, resolved at start from root's `PATH`: commands
+    /// outside the sandbox never resolve tools through the agent's own Nix profile.
+    pub sh: PathBuf,
+    pub git: PathBuf,
     pub holders: Holders,
+    pub pending: Pending,
 }

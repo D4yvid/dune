@@ -11,7 +11,6 @@ use tokio::io::{AsyncRead, AsyncReadExt};
 use crate::Context;
 use crate::policy::{check_clone_url, check_import_path, check_name};
 use crate::protocol::{ErrorCode, Reply};
-use crate::sandbox::agent_path;
 
 const CREATE_TIMEOUT: Duration = Duration::from_secs(60);
 const CLONE_TIMEOUT: Duration = Duration::from_secs(600);
@@ -19,9 +18,13 @@ const CLONE_TIMEOUT: Duration = Duration::from_secs(600);
 const STDERR_BYTES: usize = 64 << 10;
 const STDERR_LINES: usize = 20;
 
+/// The `PATH` of project commands (and of git's ssh): the system-wide profile only, never the
+/// agent's own Nix profile, since these commands run outside the sandbox.
+pub const PROJECT_PATH: &str = "/nix/var/nix/profiles/default/bin";
+
 /// `setpriv` as the agent user, then `argv` under umask 022 (like the holder), so `dune` can
 /// read the project. The launcher's own umask is 077 and an exec cannot change it without
-/// `pre_exec`, hence the `sh` step.
+/// `pre_exec`, hence the `sh` step; `sh` is the absolute path resolved at start.
 pub fn agent_command(ctx: &Context, argv: &[OsString]) -> Vec<OsString> {
     let agent = ctx.agent.name.as_str();
     let mut command: Vec<OsString> = vec![
@@ -31,7 +34,7 @@ pub fn agent_command(ctx: &Context, argv: &[OsString]) -> Vec<OsString> {
         "--regid".into(),
         agent.into(),
         "--clear-groups".into(),
-        "sh".into(),
+        ctx.sh.clone().into(),
         "-c".into(),
         "umask 022 && exec \"$@\"".into(),
         "sh".into(),
@@ -42,10 +45,10 @@ pub fn agent_command(ctx: &Context, argv: &[OsString]) -> Vec<OsString> {
     command
 }
 
-/// The environment of the agent's git commands: no inherited variable, no password prompt.
+/// The environment of the agent's project commands: no inherited variable, no password prompt.
 pub fn agent_env(ctx: &Context) -> Vec<(OsString, OsString)> {
     vec![
-        ("PATH".into(), agent_path(&ctx.agent.name).into()),
+        ("PATH".into(), PROJECT_PATH.into()),
         ("HOME".into(), ctx.agent_home.clone().into()),
         ("USER".into(), ctx.agent.name.clone().into()),
         ("GIT_TERMINAL_PROMPT".into(), "0".into()),
@@ -66,7 +69,7 @@ pub async fn create(ctx: &Context, name: &str) -> Reply {
     }
 
     let init = [
-        OsString::from("git"),
+        ctx.git.clone().into(),
         "init".into(),
         "--quiet".into(),
         "--".into(),
@@ -91,7 +94,7 @@ pub async fn clone(ctx: &Context, name: &str, url: &str) -> Reply {
     };
 
     let argv = [
-        OsString::from("git"),
+        ctx.git.clone().into(),
         "clone".into(),
         "--quiet".into(),
         "--".into(),

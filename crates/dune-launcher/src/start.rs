@@ -11,10 +11,10 @@ use std::sync::Arc;
 use rustix::fs::{Gid, Uid};
 use tokio::net::UnixListener;
 
-use crate::policy::root_is_host_root;
-use crate::supervise::{ServeSpec, StopSignal};
+use crate::policy::{check_users, root_is_host_root};
+use crate::supervise::{ServeSpec, StopSignal, check_serve_args, serve_home};
 use crate::users::{find_program, lookup_user};
-use crate::{Context, Holders, Identity, server, supervise};
+use crate::{Context, Holders, Identity, Pending, server, supervise};
 
 /// The launcher's settings (`dune launcher --help`).
 #[derive(Clone, Debug)]
@@ -43,8 +43,13 @@ pub async fn run(config: LauncherConfig) -> io::Result<()> {
     let mut stop = StopSignal::new()?;
 
     warn_if_host_root();
+    check_serve_args(&config.serve_args).map_err(io::Error::other)?;
 
-    let ctx = Arc::new(context(&config)?);
+    let passwd = std::fs::read_to_string("/etc/passwd")?;
+    let ctx = Arc::new(context(&config, &passwd)?);
+    let home = serve_home(config.data_dir.as_deref(), &passwd, &config.serve_user)
+        .ok_or_else(|| io::Error::other(format!("{} has no home", config.serve_user)))?;
+
     // Before the umask below: missing parents of the socket dir (such as /run) must stay
     // reachable. The socket dir and the socket get their modes explicitly.
     let listener = bind_socket(&config.socket, ctx.serve.gid)?;
@@ -59,15 +64,17 @@ pub async fn run(config: LauncherConfig) -> io::Result<()> {
         setpriv: ctx.setpriv.clone(),
         serve_user: config.serve_user.clone(),
         dune_bin: config.dune_bin.clone(),
-        data_dir: config.data_dir.clone(),
+        home,
         socket: config.socket.clone(),
         args: config.serve_args.clone(),
     };
 
-    supervise::run(&spec, &ctx.holders, &mut stop).await;
-    server.abort();
-
-    let _ = std::fs::remove_file(&config.socket);
+    // The socket closes as soon as the stop signal arrives: no spawn starts during shutdown.
+    supervise::run(&spec, &ctx.holders, &mut stop, || {
+        server.abort();
+        let _ = std::fs::remove_file(&config.socket);
+    })
+    .await;
 
     Ok(())
 }
@@ -80,19 +87,25 @@ fn warn_if_host_root() {
     }
 }
 
-fn context(config: &LauncherConfig) -> io::Result<Context> {
-    let passwd = std::fs::read_to_string("/etc/passwd")?;
+fn context(config: &LauncherConfig, passwd: &str) -> io::Result<Context> {
     let path = std::env::var("PATH").unwrap_or_default();
+    let agent = identity(passwd, &config.agent_user)?;
+    let serve = identity(passwd, &config.serve_user)?;
+
+    check_users(&agent, &serve).map_err(io::Error::other)?;
 
     Ok(Context {
         projects_root: config.projects_root.clone(),
         agent_home: config.agent_home.clone(),
         dune_bin: config.dune_bin.clone(),
-        agent: identity(&passwd, &config.agent_user)?,
-        serve: identity(&passwd, &config.serve_user)?,
+        agent,
+        serve,
         setpriv: program(&path, "setpriv")?,
         bwrap: program(&path, "bwrap")?,
+        sh: program(&path, "sh")?,
+        git: program(&path, "git")?,
         holders: Holders::default(),
+        pending: Pending::default(),
     })
 }
 

@@ -2,17 +2,23 @@
 #![allow(clippy::unwrap_used)]
 
 use std::ffi::OsString;
-use std::path::PathBuf;
+use std::os::unix::fs::PermissionsExt;
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
-use dune_launcher::supervise::{Backoff, ServeSpec, serve_argv};
+use dune_launcher::Holders;
+use dune_launcher::supervise::{
+    Backoff, ServeSpec, StopSignal, check_serve_args, run, serve_argv, serve_home,
+};
 
-fn spec(data_dir: Option<&str>) -> ServeSpec {
+fn spec(home: &str) -> ServeSpec {
     ServeSpec {
         setpriv: PathBuf::from("/bin/setpriv"),
         serve_user: "dune".to_owned(),
         dune_bin: PathBuf::from("/usr/local/bin/dune"),
-        data_dir: data_dir.map(PathBuf::from),
+        home: PathBuf::from(home),
         socket: PathBuf::from("/run/dune/launcher.sock"),
         args: vec!["--fixtures".into()],
     }
@@ -25,7 +31,7 @@ fn os(words: &[&str]) -> Vec<OsString> {
 #[test]
 fn serve_runs_as_the_serve_user_with_the_launcher_socket() {
     assert_eq!(
-        serve_argv(&spec(Some("/var/lib/dune"))),
+        serve_argv(&spec("/var/lib/dune")),
         os(&[
             "/bin/setpriv",
             "--reuid",
@@ -45,11 +51,33 @@ fn serve_runs_as_the_serve_user_with_the_launcher_socket() {
 }
 
 #[test]
-fn without_a_data_dir_home_is_left_alone() {
-    let argv = serve_argv(&spec(None));
+fn without_a_data_dir_home_is_the_serve_users_home() {
+    let passwd = "root:x:0:0::/root:/bin/sh\ndune:x:900:900::/srv/dune:/sbin/nologin\n";
 
-    assert!(!argv.iter().any(|word| word == "env"));
-    assert_eq!(argv[6], "/usr/local/bin/dune");
+    assert_eq!(
+        serve_home(Some(Path::new("/var/lib/dune")), passwd, "dune"),
+        Some(PathBuf::from("/var/lib/dune"))
+    );
+    assert_eq!(
+        serve_home(None, passwd, "dune"),
+        Some(PathBuf::from("/srv/dune"))
+    );
+    assert_eq!(serve_home(None, passwd, "nobody"), None);
+}
+
+#[test]
+fn a_launcher_flag_among_the_serve_args_is_refused() {
+    assert!(check_serve_args(&os(&["--fixtures", "--listen", "0.0.0.0:1"])).is_ok());
+
+    for args in [
+        os(&["--launcher", "/tmp/x"]),
+        os(&["--launcher=/tmp/x"]),
+        os(&["--fixtures", "--launcher"]),
+    ] {
+        let error = check_serve_args(&args).unwrap_err();
+
+        assert!(error.contains("--launcher"), "{error}");
+    }
 }
 
 #[test]
@@ -79,4 +107,41 @@ fn a_minute_up_resets_the_backoff() {
         backoff.after_exit(Duration::from_secs(1)),
         Duration::from_secs(2)
     );
+}
+
+/// The accept loop must stop at the signal, not after serve's grace period: no spawn may start
+/// during shutdown.
+#[tokio::test(flavor = "multi_thread")]
+async fn the_stop_is_announced_before_serve_has_stopped() {
+    let dir = tempfile::tempdir().unwrap();
+    let setpriv = dir.path().join("setpriv");
+
+    // A serve that ignores SIGTERM, so stopping it takes the whole grace period.
+    std::fs::write(&setpriv, "#!/bin/sh\ntrap '' TERM\nexec sleep 30\n").unwrap();
+    std::fs::set_permissions(&setpriv, std::fs::Permissions::from_mode(0o755)).unwrap();
+
+    let spec = ServeSpec {
+        setpriv,
+        ..spec("/tmp")
+    };
+
+    let mut stop = StopSignal::new().unwrap();
+    let announced = Arc::new(AtomicBool::new(false));
+    let flag = Arc::clone(&announced);
+    let task = tokio::spawn(async move {
+        run(&spec, &Holders::default(), &mut stop, move || {
+            flag.store(true, Ordering::SeqCst);
+        })
+        .await;
+    });
+
+    tokio::time::sleep(Duration::from_millis(300)).await;
+    rustix::process::kill_process(rustix::process::getpid(), rustix::process::Signal::TERM)
+        .unwrap();
+    tokio::time::sleep(Duration::from_millis(500)).await;
+
+    assert!(announced.load(Ordering::SeqCst));
+    assert!(!task.is_finished());
+
+    task.abort();
 }

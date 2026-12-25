@@ -4,6 +4,8 @@
 use std::collections::BTreeMap;
 use std::path::{Component, Path, PathBuf};
 
+use crate::Identity;
+
 /// A refused request, with a message for the daemon.
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 #[error("{0}")]
@@ -82,12 +84,30 @@ pub fn check_import_path(path: &Path, root: &Path) -> Result<PathBuf, PolicyErro
     Ok(found)
 }
 
-/// The canonical directory of project `name`: a valid name, then the import rules.
+/// The canonical directory of project `name`: a valid name, then the import rules. A projects
+/// root that cannot be resolved is reported as such, not as an unknown project.
 pub fn project_dir(root: &Path, name: &str) -> Result<PathBuf, PolicyError> {
     check_name("project", name)?;
 
+    if let Err(error) = root.canonicalize() {
+        return refuse(format!("the projects root is unusable: {error}"));
+    }
+
     check_import_path(&root.join(name), root)
         .map_err(|_| PolicyError(format!("unknown project {name:?}")))
+}
+
+/// The agent user must share neither its uid nor its gid with the serve user: agents could
+/// otherwise read the database or reach the launcher socket.
+pub fn check_users(agent: &Identity, serve: &Identity) -> Result<(), PolicyError> {
+    if agent.uid == serve.uid || agent.gid == serve.gid {
+        return refuse(format!(
+            "the agent user {} ({}:{}) must not share its uid or gid with the serve user {} ({}:{})",
+            agent.name, agent.uid, agent.gid, serve.name, serve.uid, serve.gid
+        ));
+    }
+
+    Ok(())
 }
 
 /// `https://<host>…` or `git@<host>:<path>`, without whitespace, control characters or a

@@ -46,17 +46,47 @@ fn peer_allowed(conn: &UnixStream, allowed: Option<u32>) -> bool {
     };
 
     match rustix::net::sockopt::socket_peercred(conn) {
-        Ok(cred) if cred.uid.as_raw() == allowed => true,
-        Ok(cred) => {
-            tracing::warn!(uid = cred.uid.as_raw(), "refusing a peer with another uid");
-
-            false
-        }
+        Ok(cred) => admit(cred.uid.as_raw(), allowed),
         Err(error) => {
             tracing::warn!(%error, "cannot read the peer credentials; refusing it");
 
             false
         }
+    }
+}
+
+#[derive(Debug, PartialEq, Eq)]
+enum PeerVerdict {
+    Allow,
+    /// Root: the launcher's readiness probe, refused without a warning in the log.
+    RefuseQuietly,
+    Refuse,
+}
+
+/// Logs a refusal (quietly for root) and answers whether `uid` may attach.
+fn admit(uid: u32, allowed: u32) -> bool {
+    match peer_verdict(uid, allowed) {
+        PeerVerdict::Allow => true,
+        PeerVerdict::RefuseQuietly => {
+            tracing::debug!(uid, "refusing a peer with another uid");
+
+            false
+        }
+        PeerVerdict::Refuse => {
+            tracing::warn!(uid, "refusing a peer with another uid");
+
+            false
+        }
+    }
+}
+
+fn peer_verdict(uid: u32, allowed: u32) -> PeerVerdict {
+    if uid == allowed {
+        PeerVerdict::Allow
+    } else if uid == 0 {
+        PeerVerdict::RefuseQuietly
+    } else {
+        PeerVerdict::Refuse
     }
 }
 
@@ -101,6 +131,7 @@ fn attach(holder: &Holder, conn: &UnixStream, from: u64) -> io::Result<Option<u6
     let mut out = writer.lock().unwrap_or_else(PoisonError::into_inner);
     let (generation, hello, replay, exit, old) = {
         let mut state = holder.lock();
+
         let old = state.client.take();
 
         state.generation += 1;
@@ -200,5 +231,17 @@ fn detach(holder: &Holder, generation: u64) {
         state.client = None;
         state.last_activity = Instant::now();
         tracing::info!("client detached; the agent keeps running");
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn root_probing_the_socket_is_refused_quietly() {
+        assert_eq!(peer_verdict(900, 900), PeerVerdict::Allow);
+        assert_eq!(peer_verdict(0, 900), PeerVerdict::RefuseQuietly);
+        assert_eq!(peer_verdict(1000, 900), PeerVerdict::Refuse);
     }
 }

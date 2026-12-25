@@ -30,6 +30,17 @@ pub fn spawn_holder(ctx: &Context, request: &SpawnHolder) -> Reply {
         Err(error) => return Reply::bad_request(error.0),
     };
 
+    // Released when this function returns, whatever the outcome.
+    let Some(_claim) = ctx.pending.claim(&request.session) else {
+        return Reply::error(
+            ErrorCode::Conflict,
+            format!(
+                "a holder is already being started for session {}",
+                request.session
+            ),
+        );
+    };
+
     match prepare(ctx, &spec, request) {
         Ok(session_dir) => launch(ctx, &spec, request, &session_dir),
         Err(reply) => reply,
@@ -163,7 +174,14 @@ fn prepare(ctx: &Context, spec: &HolderSpec, request: &SpawnHolder) -> Result<Ow
 }
 
 fn launch(ctx: &Context, spec: &HolderSpec, request: &SpawnHolder, dir: &OwnedFd) -> Reply {
-    let started = command(spec, request, dir).and_then(|command| start(command, &ctx.holders));
+    // `dune` (the serve group) may read the log for diagnostics; the agent owns it.
+    let log = Owner {
+        uid: ctx.agent.uid,
+        gid: ctx.serve.gid,
+        mode: 0o640,
+    };
+
+    let started = command(spec, request, dir, log).and_then(|command| start(command, &ctx.holders));
     let Holder { pid, group, exited } = match started {
         Ok(holder) => holder,
         Err(error) => return Reply::failed(format!("cannot start the holder: {error}")),
@@ -171,10 +189,14 @@ fn launch(ctx: &Context, spec: &HolderSpec, request: &SpawnHolder, dir: &OwnedFd
 
     let socket = spec.session_dir.join(SOCKET);
 
-    match wait_ready(&socket, &exited) {
+    match wait_ready(dir, SOCKET, &socket, &exited) {
         Ready::Listening => Reply::Holder { socket, pid },
         Ready::Exited(status) => Reply::failed(format!(
             "the holder exited ({status}) before listening: {}",
+            read_tail(dir, LOG, TAIL_LINES)
+        )),
+        Ready::Lost => Reply::failed(format!(
+            "the holder's reaper ended without its exit status: {}",
             read_tail(dir, LOG, TAIL_LINES)
         )),
         Ready::TimedOut => {
@@ -189,8 +211,13 @@ fn launch(ctx: &Context, spec: &HolderSpec, request: &SpawnHolder, dir: &OwnedFd
     }
 }
 
-fn command(spec: &HolderSpec, request: &SpawnHolder, dir: &OwnedFd) -> io::Result<Command> {
-    let log = open_log(dir, LOG)?;
+fn command(
+    spec: &HolderSpec,
+    request: &SpawnHolder,
+    dir: &OwnedFd,
+    owner: Owner,
+) -> io::Result<Command> {
+    let log = open_log(dir, LOG, owner)?;
     let argv = holder_argv(spec);
     let (program, args) = argv
         .split_first()

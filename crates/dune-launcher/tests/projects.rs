@@ -5,8 +5,10 @@
 use std::os::unix::fs::PermissionsExt;
 use std::path::PathBuf;
 
+use dune_launcher::projects::{agent_command, agent_env};
 use dune_launcher::protocol::{ErrorCode, Reply};
-use dune_launcher::{Context, Holders, Identity, projects};
+use dune_launcher::users::find_program;
+use dune_launcher::{Context, Holders, Identity, Pending, projects};
 
 fn context(dir: &tempfile::TempDir) -> Context {
     let setpriv = dir.path().join("setpriv");
@@ -22,6 +24,8 @@ fn context(dir: &tempfile::TempDir) -> Context {
         std::env::var("PATH").unwrap()
     );
 
+    let path = std::env::var("PATH").unwrap();
+
     std::fs::write(&setpriv, body).unwrap();
     std::fs::set_permissions(&setpriv, std::fs::Permissions::from_mode(0o755)).unwrap();
     std::fs::create_dir(dir.path().join("work")).unwrap();
@@ -34,7 +38,27 @@ fn context(dir: &tempfile::TempDir) -> Context {
         serve: me,
         setpriv,
         bwrap: PathBuf::from("/nonexistent/bwrap"),
+        sh: find_program(&path, "sh").unwrap(),
+        git: find_program(&path, "git").unwrap(),
         holders: Holders::default(),
+        pending: Pending::default(),
+    }
+}
+
+/// Sets the process umask and restores the previous one when dropped.
+struct Umask(rustix::fs::Mode);
+
+impl Umask {
+    fn set(mode: u32) -> Self {
+        Self(rustix::process::umask(rustix::fs::Mode::from_raw_mode(
+            mode,
+        )))
+    }
+}
+
+impl Drop for Umask {
+    fn drop(&mut self) {
+        rustix::process::umask(self.0);
     }
 }
 
@@ -63,8 +87,8 @@ async fn a_created_project_is_an_empty_git_repo() {
 
 #[tokio::test]
 async fn a_created_project_is_readable_by_others() {
-    // The launcher runs with umask 077 (nextest gives each test its own process).
-    rustix::process::umask(rustix::fs::Mode::from_raw_mode(0o077));
+    // The launcher runs with umask 077.
+    let _umask = Umask::set(0o077);
 
     let dir = tempfile::tempdir().unwrap();
     let ctx = context(&dir);
@@ -141,4 +165,43 @@ async fn a_failed_clone_is_failed_with_git_output() {
     assert_eq!(error, ErrorCode::Failed);
     assert!(message.contains("git clone failed"), "{message}");
     assert!(!dir.path().join("work/demo").exists());
+}
+
+#[tokio::test]
+async fn project_commands_use_absolute_tools_and_the_system_path() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut ctx = context(&dir);
+    let argv = agent_command(&ctx, &[ctx.git.clone().into(), "init".into()]);
+
+    assert_eq!(PathBuf::from(&argv[6]), ctx.sh);
+    assert!(ctx.sh.is_absolute() && ctx.git.is_absolute());
+    assert_eq!(PathBuf::from(&argv[10]), ctx.git);
+
+    let env = agent_env(&ctx);
+    let path = env.iter().find(|(key, _)| key == "PATH").unwrap();
+
+    assert_eq!(path.1, "/nix/var/nix/profiles/default/bin");
+    assert!(
+        env.iter()
+            .all(|(_, value)| !value.to_string_lossy().contains("per-user"))
+    );
+
+    // The create runs the resolved git, not one found on a PATH.
+    let log = dir.path().join("git.log");
+    let recorder = dir.path().join("git");
+    let body = format!(
+        "#!/bin/sh\necho \"$*\" >> '{}'\nexec '{}' \"$@\"\n",
+        log.display(),
+        ctx.git.display()
+    );
+
+    std::fs::write(&recorder, body).unwrap();
+    std::fs::set_permissions(&recorder, std::fs::Permissions::from_mode(0o755)).unwrap();
+    ctx.git = recorder;
+
+    assert!(matches!(
+        projects::create(&ctx, "demo").await,
+        Reply::Project { .. }
+    ));
+    assert!(std::fs::read_to_string(&log).unwrap().starts_with("init"));
 }

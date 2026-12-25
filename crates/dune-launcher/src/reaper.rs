@@ -2,6 +2,7 @@
 //! accepts.
 
 use std::io;
+use std::os::fd::OwnedFd;
 use std::os::unix::net::UnixStream;
 use std::path::Path;
 use std::process::{Command, ExitStatus};
@@ -12,6 +13,7 @@ use std::time::{Duration, Instant};
 use dune_acp::process::{AgentGroup, wait_exited_without_reaping};
 
 use crate::Holders;
+use crate::fsdirs::is_socket;
 
 const POLL: Duration = Duration::from_millis(50);
 pub const READY_TIMEOUT: Duration = Duration::from_secs(10);
@@ -75,21 +77,29 @@ pub fn start(mut command: Command, holders: &Holders) -> io::Result<Holder> {
 pub enum Ready {
     Listening,
     Exited(ExitStatus),
+    /// The reaper ended without an exit status (waiting for the holder failed).
+    Lost,
     TimedOut,
 }
 
-/// Polls every 50 ms, for up to 10 s, until the socket accepts or the holder exits.
-pub fn wait_ready(socket: &Path, exited: &Receiver<ExitStatus>) -> Ready {
+/// Polls every 50 ms, for up to 10 s, until `name` in the session dir accepts or the holder
+/// exits. Root connects only to a real socket there, never through a symlink.
+pub fn wait_ready(
+    dir: &OwnedFd,
+    name: &str,
+    socket: &Path,
+    exited: &Receiver<ExitStatus>,
+) -> Ready {
     let deadline = Instant::now() + READY_TIMEOUT;
 
     while Instant::now() < deadline {
         match exited.try_recv() {
             Ok(status) => return Ready::Exited(status),
-            Err(TryRecvError::Disconnected) => return Ready::Exited(ExitStatus::default()),
+            Err(TryRecvError::Disconnected) => return Ready::Lost,
             Err(TryRecvError::Empty) => {}
         }
 
-        if UnixStream::connect(socket).is_ok() {
+        if is_socket(dir, name) && UnixStream::connect(socket).is_ok() {
             return Ready::Listening;
         }
 

@@ -6,7 +6,7 @@ use std::sync::Arc;
 
 use dune_launcher::client::send;
 use dune_launcher::protocol::{EngineKind, ErrorCode, Reply, Request, SpawnHolder};
-use dune_launcher::{Context, Holders, Identity};
+use dune_launcher::{Context, Holders, Identity, Pending};
 use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
 use tokio::net::{UnixListener, UnixStream};
 
@@ -41,7 +41,10 @@ fn start(serve_uid: u32) -> Fixture {
         serve: me(serve_uid),
         setpriv: PathBuf::from("/nonexistent/setpriv"),
         bwrap: PathBuf::from("/nonexistent/bwrap"),
+        sh: PathBuf::from("/bin/sh"),
+        git: PathBuf::from("/nonexistent/git"),
         holders: Holders::default(),
+        pending: Pending::default(),
     };
 
     let listener = UnixListener::bind(&socket).unwrap();

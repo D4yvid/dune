@@ -2,106 +2,18 @@
 //! stand-ins for `setpriv` and `bwrap` (the real ones need root; the Docker smoke runs them).
 #![allow(clippy::unwrap_used)]
 
+mod launcher_support;
+
 use std::io::{BufRead, BufReader, Write};
 use std::os::unix::fs::PermissionsExt;
 use std::os::unix::net::UnixStream;
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::process::Command;
-use std::sync::Arc;
 
 use dune_launcher::client::send;
-use dune_launcher::protocol::{EngineKind, ErrorCode, Reply, Request, SpawnHolder};
-use dune_launcher::{Context, Holders, Identity};
+use dune_launcher::protocol::{ErrorCode, Reply};
+use launcher_support::{FAKE_BWRAP, SESSION, dune, spawn_request, start, start_with};
 use serde_json::Value;
-
-const SESSION: &str = "s_0123456789abcdef";
-
-/// Drops `--reuid X --regid X --clear-groups`.
-const FAKE_SETPRIV: &str = "#!/bin/sh\nshift 5\nexec \"$@\"\n";
-
-/// No namespaces: drops the options and maps the `/work/...` bind back to its source.
-const FAKE_BWRAP: &str = r#"#!/bin/sh
-from= to=
-while [ "$1" != -- ]; do
-  if [ "$1" = --bind ] && [ "${3#/work/}" != "$3" ]; then from=$3; to=$2; fi
-  shift
-done
-shift
-for arg; do
-  shift
-  if [ "$arg" = "$from" ]; then arg=$to; fi
-  set -- "$@" "$arg"
-done
-exec "$@"
-"#;
-
-fn dune() -> &'static str {
-    env!("CARGO_BIN_EXE_dune")
-}
-
-fn script(path: &Path, body: &str) -> PathBuf {
-    std::fs::write(path, body).unwrap();
-    std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o755)).unwrap();
-
-    path.to_path_buf()
-}
-
-struct Launcher {
-    dir: tempfile::TempDir,
-    socket: PathBuf,
-    holders: Holders,
-}
-
-/// An unprivileged launcher server where the agent and serve users are both the test's user.
-fn start() -> Launcher {
-    start_with(FAKE_SETPRIV, FAKE_BWRAP)
-}
-
-fn start_with(setpriv: &str, bwrap: &str) -> Launcher {
-    let dir = tempfile::tempdir().unwrap();
-    let socket = dir.path().join("launcher.sock");
-    let me = Identity {
-        name: "me".to_owned(),
-        uid: rustix::process::geteuid().as_raw(),
-        gid: rustix::process::getegid().as_raw(),
-    };
-
-    std::fs::create_dir_all(dir.path().join("work/.dune-smoke")).unwrap();
-    std::fs::create_dir(dir.path().join("home")).unwrap();
-
-    let holders = Holders::default();
-    let context = Context {
-        projects_root: dir.path().join("work"),
-        agent_home: dir.path().join("home"),
-        dune_bin: PathBuf::from(dune()),
-        agent: me.clone(),
-        serve: me,
-        setpriv: script(&dir.path().join("setpriv"), setpriv),
-        bwrap: script(&dir.path().join("bwrap"), bwrap),
-        holders: holders.clone(),
-    };
-
-    let listener = tokio::net::UnixListener::bind(&socket).unwrap();
-
-    tokio::spawn(dune_launcher::server::serve(listener, Arc::new(context)));
-
-    Launcher {
-        dir,
-        socket,
-        holders,
-    }
-}
-
-fn spawn_request() -> Request {
-    Request::SpawnHolder(SpawnHolder {
-        session: SESSION.to_owned(),
-        engine_argv: vec!["dune".to_owned(), "acp".to_owned(), "fake".to_owned()],
-        engine_kind: EngineKind::Acp,
-        project: None,
-        account: None,
-        env: Default::default(),
-    })
-}
 
 #[test]
 fn the_launcher_refuses_to_run_without_root() {
@@ -217,6 +129,7 @@ async fn a_holder_that_dies_at_once_is_reported_with_its_log() {
         "#!/bin/sh\necho 'setpriv: no such user today' >&2\nexit 1\n",
         FAKE_BWRAP,
     );
+
     let reply = send(&launcher.socket, &spawn_request()).await.unwrap();
 
     let Reply::Error { error, message } = reply else {
@@ -226,52 +139,4 @@ async fn a_holder_that_dies_at_once_is_reported_with_its_log() {
     assert_eq!(error, ErrorCode::Failed);
     assert!(message.contains("before listening"), "{message}");
     assert!(message.contains("setpriv: no such user today"), "{message}");
-}
-
-/// `bwrap --die-with-parent` sets a parent-death signal, and Linux sends it when the *thread*
-/// that forked the sandbox exits. The holder must outlive the short-lived thread that handled
-/// its request.
-#[test]
-fn a_holder_outlives_the_thread_that_spawned_it() {
-    let Some(setpriv) = [
-        "/usr/bin/setpriv",
-        "/usr/sbin/setpriv",
-        "/bin/setpriv",
-        "/sbin/setpriv",
-    ]
-    .into_iter()
-    .map(PathBuf::from)
-    .find(|path| path.exists()) else {
-        return;
-    };
-
-    let bwrap = FAKE_BWRAP.replace(
-        "exec \"$@\"",
-        &format!("exec {} --pdeathsig KILL \"$@\"", setpriv.display()),
-    );
-
-    let runtime = tokio::runtime::Builder::new_multi_thread()
-        .enable_all()
-        .thread_keep_alive(std::time::Duration::from_millis(20))
-        .build()
-        .unwrap();
-
-    runtime.block_on(async {
-        let launcher = start_with(FAKE_SETPRIV, &bwrap);
-        let reply = send(&launcher.socket, &spawn_request()).await.unwrap();
-
-        let Reply::Holder { socket, pid } = reply else {
-            panic!("{reply:?}");
-        };
-
-        tokio::time::sleep(std::time::Duration::from_millis(500)).await;
-
-        assert!(
-            Path::new(&format!("/proc/{pid}")).exists(),
-            "the holder died"
-        );
-        assert!(UnixStream::connect(&socket).is_ok());
-
-        launcher.holders.kill_all();
-    });
 }

@@ -4,9 +4,10 @@
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
+use dune_launcher::Identity;
 use dune_launcher::policy::{
-    check_clone_url, check_env, check_import_path, check_name, check_session_id, engine_program,
-    project_dir, root_is_host_root,
+    check_clone_url, check_env, check_import_path, check_name, check_session_id, check_users,
+    engine_program, project_dir, root_is_host_root,
 };
 
 /// A projects root with `alpha/` inside, `outside/` next to it, and `root/link` pointing at it.
@@ -206,4 +207,34 @@ fn an_identity_uid_map_is_reported_as_host_root() {
     assert!(!root_is_host_root("1000 1000 1\n"));
     assert!(!root_is_host_root(""));
     assert!(!root_is_host_root("garbage"));
+}
+
+#[test]
+fn an_unusable_root_is_not_an_unknown_project() {
+    let (base, root) = layout();
+    let missing_root = base.path().join("gone");
+
+    assert!(
+        project_dir(&root, "missing")
+            .unwrap_err()
+            .0
+            .contains("unknown project")
+    );
+
+    let error = project_dir(&missing_root, "alpha").unwrap_err().0;
+
+    assert!(error.contains("the projects root is unusable"), "{error}");
+}
+
+#[test]
+fn the_agent_and_serve_users_must_not_share_ids() {
+    let user = |uid, gid| Identity {
+        name: "u".to_owned(),
+        uid,
+        gid,
+    };
+
+    assert!(check_users(&user(1000, 1000), &user(900, 900)).is_ok());
+    assert!(check_users(&user(900, 1000), &user(900, 900)).is_err());
+    assert!(check_users(&user(1000, 900), &user(900, 900)).is_err());
 }

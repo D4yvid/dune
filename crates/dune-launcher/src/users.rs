@@ -1,4 +1,4 @@
-//! Users, groups and programs, read from `/etc/passwd`, `/etc/group` and `PATH` without libc.
+//! Users and programs, read from `/etc/passwd` and `PATH` without libc.
 
 use std::os::unix::fs::PermissionsExt;
 use std::path::PathBuf;
@@ -17,13 +17,15 @@ pub fn lookup_user(contents: &str, name: &str) -> Option<(u32, u32)> {
     })
 }
 
-/// The gid of group `name` in group-format `contents`.
-pub fn lookup_group(contents: &str, name: &str) -> Option<u32> {
+/// The home directory of user `name` in passwd-format `contents`, when it has one.
+pub fn lookup_home(contents: &str, name: &str) -> Option<PathBuf> {
     contents.lines().find_map(|line| {
         let fields: Vec<&str> = line.split(':').collect();
 
         match fields.as_slice() {
-            [group, _, gid, ..] if *group == name => gid.parse().ok(),
+            [user, _, _, _, _, home, ..] if *user == name && !home.is_empty() => {
+                Some(PathBuf::from(home))
+            }
             _ => None,
         }
     })

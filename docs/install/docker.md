@@ -299,7 +299,9 @@ A sandbox sees only:
   and `/etc/ssl`, read-only.
 
 The session folder (`/home/dune-agent/.local/state/dune/sessions/<id>`,
-`dune-agent:dune`, mode 2770) stays outside the sandbox.
+`dune-agent:dune`, mode 2770) stays outside the sandbox. It holds `hold.sock`
+(mode 660) and `hold.log` (`dune-agent:dune`, mode 640, so `dune` can read it
+for diagnostics).
 
 Its environment is only `PATH`, `HOME`, `USER`, `LANG`, `TERM`, `PWD` (set by
 bwrap), the engine account variable (`CLAUDE_CONFIG_DIR` for Claude,
