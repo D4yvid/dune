@@ -5,6 +5,7 @@ import AgentHoverCard from '../../components/AgentHoverCard.svelte';
 import ApprovalCard from '../../components/ApprovalCard.svelte';
 import Avatar from '../../components/Avatar.svelte';
 import InboxCard from '../../components/InboxCard.svelte';
+import LimitRow from '../../components/LimitRow.svelte';
 import MachineRow from '../../components/MachineRow.svelte';
 import MemberRow from '../../components/MemberRow.svelte';
 import MentionComposer from '../../components/MentionComposer.svelte';
@@ -67,11 +68,22 @@ const busy = seedMachines.filter((m) => m.used_by.length > 0);
 <KitSection title="Team and machines">
   <div class="column">
     <TeamGroup name="Devs" icon="code" tone="blue" count={devs.length}>
-      {#each devs as agent (agent.name)}<MemberRow {agent} />{/each}
+      {#each devs as agent (agent.name)}<MemberRow {agent} tone="blue" />{/each}
     </TeamGroup>
     {#each busy as machine (machine.id)}
       <MachineRow {machine} users={clubAgents.filter((a) => machine.used_by.includes(a.name))} />
     {/each}
+  </div>
+</KitSection>
+
+<KitSection title="LimitRow">
+  <div class="column">
+    <LimitRow
+      name="Claude Code"
+      logo="/brands/agents/claude-code.svg"
+      session={{ pct: 42, resets: 'in 2h' }}
+      week={{ pct: 18, resets: 'in 3d' }}
+    />
   </div>
 </KitSection>
 

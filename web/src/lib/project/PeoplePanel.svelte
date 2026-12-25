@@ -1,13 +1,16 @@
 <script lang="ts">
-import { workspace } from '../adapters/index.ts';
+import { setup, workspace } from '../adapters/index.ts';
 import AgentHoverCard from '../components/AgentHoverCard.svelte';
+import LimitRow from '../components/LimitRow.svelte';
 import MachineRow from '../components/MachineRow.svelte';
 import MemberRow from '../components/MemberRow.svelte';
 import SectionHeader from '../components/SectionHeader.svelte';
 import TeamGroup from '../components/TeamGroup.svelte';
 import { type IconName, iconPaths } from '../icons/paths.ts';
 import type { Agent } from '../proto/Agent.ts';
+import { pickerAgents } from '../home/agents.ts';
 import { liveWorkspace } from './live.svelte.ts';
+import { resetIn } from './reset-in.ts';
 import { teamTone } from './team-tone.ts';
 
 let { projectId }: { projectId: string } = $props();
@@ -32,6 +35,17 @@ const data = $derived.by(() => {
   return { agents, teams, used, idle };
 });
 
+/** Limits of the installed engines (all of them before any is installed). */
+const limits = $derived.by(() => {
+  void live.revision;
+  const all = workspace.limits();
+
+  return pickerAgents(setup.state().installed).flatMap((agent) => {
+    const limit = all.find((l) => l.engine === agent.id);
+
+    return limit ? [{ agent, limit }] : [];
+  });
+});
 const isIcon = (name: string): name is IconName => Object.hasOwn(iconPaths, name);
 const teamIcon = (icon: string): IconName => (isIcon(icon) ? icon : 'users');
 const usersOf = (usedBy: string[]): Agent[] => data.agents.filter((a) => usedBy.includes(a.name));
@@ -50,6 +64,18 @@ const usersOf = (usedBy: string[]): Agent[] => data.agents.filter((a) => usedBy.
       {/each}
     </TeamGroup>
   {/each}
+
+  <section aria-label="Limits">
+    <SectionHeader>LIMITS</SectionHeader>
+    {#each limits as { agent, limit } (agent.id)}
+      <LimitRow
+        name={agent.name}
+        logo={agent.logo}
+        session={{ pct: limit.session.pct, resets: resetIn(limit.session.resetsAt, Date.now()) }}
+        week={{ pct: limit.week.pct, resets: resetIn(limit.week.resetsAt, Date.now()) }}
+      />
+    {/each}
+  </section>
 
   <section aria-label="Machines">
     <SectionHeader>MACHINES</SectionHeader>

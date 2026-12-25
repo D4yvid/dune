@@ -10,7 +10,13 @@ import type { Thread } from '../proto/Thread.ts';
 import type { LocalStore } from './local-store.ts';
 import { clubAgents, clubMessages, clubTeams, clubThreads } from './workspace-seed.ts';
 import { chatMessages, chatThreads } from './workspace-seed-chat.ts';
-import { clubDocs, clubSkills, clubSymbols, clubViews } from './workspace-seed-extras.ts';
+import {
+  clubDocs,
+  clubSkills,
+  clubSymbols,
+  clubViews,
+  seedLimits,
+} from './workspace-seed-extras.ts';
 import {
   moreAgents,
   moreMessages,
@@ -31,6 +37,12 @@ export type DocEntry = {
   icon: IconName;
   markdown: string;
   approval: string | null;
+};
+/** An agent engine's subscription use: the rolling 5-hour window and the week. */
+export type AgentLimit = {
+  engine: string;
+  session: { pct: number; resetsAt: number };
+  week: { pct: number; resetsAt: number };
 };
 export type ViewEntry = {
   id: string;
@@ -59,6 +71,7 @@ export type WorkspaceAdapter = {
   /** Open items for the owner, newest first: one project's, or every project's. */
   inbox(projectId?: string): InboxItem[];
   machines(): Machine[];
+  limits(): AgentLimit[];
   docs(projectId: string): DocEntry[];
   views(projectId: string): ViewEntry[];
   skills(projectId: string): Skill[];
@@ -152,6 +165,7 @@ export function localWorkspace(
         .sort((a, b) => a.at - b.at),
     inbox,
     machines: () => seedMachines,
+    limits: () => seedLimits(now()),
     docs: (projectId) => byProject(clubDocs, projectId),
     views: (projectId) => byProject(clubViews, projectId),
     skills: (projectId) => (projectId === 'club-device' ? clubSkills : []),

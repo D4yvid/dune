@@ -1,4 +1,4 @@
-import type { CodeSymbol, DocEntry, Skill, ViewEntry } from './workspace.ts';
+import type { AgentLimit, CodeSymbol, DocEntry, Skill, ViewEntry } from './workspace.ts';
 
 /** club-device's docs, views, skills and codegraph symbols (v9 sidebar). */
 
@@ -113,3 +113,24 @@ export const clubSymbols: CodeSymbol[] = [
   file: String(file),
   line: Number(line),
 }));
+
+const HOUR = 3_600_000;
+
+/** Invented use until the daemon reads each engine's real limits. */
+export const seedLimits = (now: number): AgentLimit[] => [
+  {
+    engine: 'claude-code',
+    session: { pct: 42, resetsAt: now + 2 * HOUR },
+    week: { pct: 18, resetsAt: now + 72 * HOUR },
+  },
+  {
+    engine: 'codex',
+    session: { pct: 7, resetsAt: now + 4 * HOUR },
+    week: { pct: 31, resetsAt: now + 120 * HOUR },
+  },
+  {
+    engine: 'antigravity',
+    session: { pct: 88, resetsAt: now + HOUR / 2 },
+    week: { pct: 64, resetsAt: now + 48 * HOUR },
+  },
+];

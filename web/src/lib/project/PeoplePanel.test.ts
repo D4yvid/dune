@@ -34,3 +34,14 @@ test('each member opens a hover card', () => {
 
   expect(screen.getByRole('button', { name: 'Tony, reverse engineer' })).toBeInTheDocument();
 });
+
+test('limits of each agent sit above the machines', () => {
+  const { container } = render(PeoplePanel, { projectId: 'club-device' });
+  const limits = within(screen.getByRole('region', { name: 'Limits' }));
+  const regions = [...container.querySelectorAll('section[aria-label]')].map((s) =>
+    s.getAttribute('aria-label'),
+  );
+
+  expect(limits.getByRole('meter', { name: 'Claude Code 5h' })).toBeInTheDocument();
+  expect(regions.indexOf('Limits')).toBe(regions.indexOf('Machines') - 1);
+});

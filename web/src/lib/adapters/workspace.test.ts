@@ -163,3 +163,13 @@ test('every project has a Chat with the orchestrator, ahead of its channels', ()
     expect(first).toMatchObject({ title: 'Chat', kind: 'direct', parent: null });
   }
 });
+
+test('each agent engine reports its 5-hour and weekly limits', () => {
+  const limits = fresh().limits();
+
+  expect(limits.map((l) => l.engine)).toEqual(['claude-code', 'codex', 'antigravity']);
+  for (const limit of limits) {
+    expect(limit.session.pct).toBeGreaterThanOrEqual(0);
+    expect(limit.week.resetsAt).toBeGreaterThan(limit.session.resetsAt);
+  }
+});

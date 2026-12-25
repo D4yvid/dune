@@ -1,7 +1,7 @@
 <script lang="ts" module>
 import type { IconName } from '../icons/paths.ts';
 
-export type StatTone = 'cpu' | 'mem' | 'disk';
+export type StatTone = 'cpu' | 'mem' | 'disk' | 'quota';
 
 export function clampPct(n: number): number {
   if (Number.isNaN(n)) return 0;
@@ -9,7 +9,12 @@ export function clampPct(n: number): number {
   return Math.min(100, Math.max(0, Math.round(n)));
 }
 
-const ICONS: Record<StatTone, IconName> = { cpu: 'cpu', mem: 'memory-stick', disk: 'database' };
+const ICONS: Record<StatTone, IconName> = {
+  cpu: 'cpu',
+  mem: 'memory-stick',
+  disk: 'database',
+  quota: 'clock',
+};
 </script>
 
 <script lang="ts">
@@ -20,12 +25,15 @@ const ICONS: Record<StatTone, IconName> = { cpu: 'cpu', mem: 'memory-stick', dis
     value,
     tone,
     label,
+    name,
     compact = false,
     size = 'default',
   }: {
     value: number;
     tone: StatTone;
     label?: string;
+    /** The meter's accessible name, when the visible label alone is not enough. */
+    name?: string;
     compact?: boolean;
     size?: TextSize;
   } = $props();
@@ -36,7 +44,7 @@ const ICONS: Record<StatTone, IconName> = { cpu: 'cpu', mem: 'memory-stick', dis
 <div
   class={['stat', { compact }]}
   role="meter"
-  aria-label={label ?? tone}
+  aria-label={name ?? label ?? tone}
   aria-valuemin={0}
   aria-valuemax={100}
   aria-valuenow={pct}
@@ -74,6 +82,10 @@ const ICONS: Record<StatTone, IconName> = { cpu: 'cpu', mem: 'memory-stick', dis
 
   .stat[data-tone='disk'] {
     --tone: var(--green);
+  }
+
+  .stat[data-tone='quota'] {
+    --tone: var(--aqua);
   }
 
   .compact {

@@ -23,6 +23,7 @@ test('kit page has a heading and the foundation sections', () => {
     'ApprovalCard',
     'InboxCard',
     'Team and machines',
+    'LimitRow',
     'AgentHoverCard',
     'MentionComposer',
     'PaneHeader',
