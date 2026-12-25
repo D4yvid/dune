@@ -91,7 +91,7 @@ export const describeTransition = (t: Transition): string =>
         ? tr.name
         : tr.kind === 'after'
           ? `after ${tr.duration}`
-          : `${tr.machine} → ${tr.state}`,
+          : `${tr.machine} becomes ${tr.state}`,
     ),
     ...t.guards.map((g) => `if ${g.machine} = ${g.state}`),
   ].join(' · ');

@@ -1,5 +1,6 @@
 <script lang="ts">
 import { Handle, type NodeProps, Position } from '@xyflow/svelte';
+import Icon from '../components/Icon.svelte';
 import { ROLE_LABEL, type StateRole } from './machine-tone.ts';
 
 /** A state in the flow: a square box, its role in the rim and a tag under the name. */
@@ -14,7 +15,7 @@ let {
 <div class="state role-tone" data-role={data.role} data-lit={data.lit || selected} data-copy={data.copy}>
   <Handle type="target" position={Position.Left} />
   <span class="name">{data.name}</span>
-  {#if data.copy}<span class="role">↩ {data.role === 'state' ? 'again' : ROLE_LABEL[data.role]}</span>
+  {#if data.copy}<span class="role again"><Icon name="corner-up-left" />{data.role === 'state' ? 'again' : ROLE_LABEL[data.role]}</span>
   {:else if data.role !== 'state'}<span class="role">{ROLE_LABEL[data.role]}</span>{/if}
   {#if data.runs && !data.copy}<span class="runs">runs {data.runs}</span>{/if}
   <Handle type="source" position={Position.Right} />
@@ -42,6 +43,12 @@ let {
   .state[data-role='failed'] {
     outline: 2px solid var(--tone);
     outline-offset: -6px;
+  }
+
+  .again {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--space-2);
   }
 
   /* A state drawn again where a move comes back to it: dashed, quieter. */

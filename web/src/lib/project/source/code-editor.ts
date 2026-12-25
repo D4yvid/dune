@@ -12,9 +12,27 @@ import {
   lineNumbers,
 } from '@codemirror/view';
 import { indentationMarkers } from '@replit/codemirror-indentation-markers';
+import { type IconName, iconPaths } from '../../icons/paths.ts';
 import { codeTheme } from './code-theme.ts';
 import { detectIndent } from './indent.ts';
 import { languageFor } from './languages.ts';
+
+/** A pixelarticon as a DOM node, for CodeMirror's gutters (they take elements, not components). */
+const pixelIcon = (name: IconName) => {
+  const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+  svg.setAttribute('viewBox', '0 0 24 24');
+  svg.setAttribute('width', '18');
+  svg.setAttribute('height', '18');
+  svg.setAttribute('fill', 'currentColor');
+  svg.setAttribute('shape-rendering', 'crispEdges');
+  svg.setAttribute('aria-hidden', 'true');
+  svg.innerHTML = iconPaths[name];
+  const box = document.createElement('span');
+  box.className = 'cm-pixel-icon';
+  box.append(svg);
+
+  return box;
+};
 
 class TargetGutter extends GutterMarker {
   override elementClass = 'cm-target-gutter';
@@ -75,7 +93,7 @@ export function codeState({ text, path, line, label, onlinepick }: CodeStateOpti
           },
         },
       }),
-      foldGutter({ openText: '▾', closedText: '▸' }),
+      foldGutter({ markerDOM: (open) => pixelIcon(open ? 'chevron-down' : 'chevron-right') }),
       codeFolding(),
       indentUnit.of(indent.unit),
       EditorState.tabSize.of(indent.size),

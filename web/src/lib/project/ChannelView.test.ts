@@ -22,7 +22,10 @@ test('shows the six v9 messages with tool lines, the seen line and the approval 
   expect(screen.getAllByRole('article')).toHaveLength(7);
   expect(screen.getByText(/session tokens stored on disk/)).toBeInTheDocument();
   expect(screen.getByText(/a.b.c → LoginManager/)).toBeInTheDocument();
-  expect(screen.getByText('✓ seen by CEO · CTO · Tony · Saul · Mark')).toBeInTheDocument();
+  expect(
+    screen.getByText('seen by CEO · CTO · Tony · Saul · Mark', { exact: false }),
+  ).toBeInTheDocument();
+
   expect(screen.getByRole('region', { name: 'plan v2: WA login flow' })).toBeInTheDocument();
 });
 

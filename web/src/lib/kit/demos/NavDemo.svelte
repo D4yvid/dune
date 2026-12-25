@@ -36,7 +36,7 @@ const long = 'a thread title far too long to fit in the sidebar column';
 
 <KitSection title="SidebarItem">
   <div class="side">
-    <SectionHeader>club-device ▾</SectionHeader>
+    <SectionHeader>club-device</SectionHeader>
     <SidebarItem icon="inbox" badge={three} active={view === 'inbox'} onclick={() => (view = 'inbox')}>Inbox</SidebarItem>
     <SectionHeader>CHANNELS</SectionHeader>
     <SidebarItem icon="hash" active={view === 'agents'} onclick={() => (view = 'agents')}>agents</SidebarItem>
