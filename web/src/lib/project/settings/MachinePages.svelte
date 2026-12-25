@@ -30,17 +30,17 @@ const JOIN = 'curl -fsSL https://dune.local/join | sh -s -- --token <token>';
   <SettingRow label="Run this on the new machine" description="It joins as a node and shows up here once it connects." stacked>
     <pre class="command-block">{JOIN}</pre>
   </SettingRow>
-  <SettingRow label="Or over SSH" description="dune reaches the machine itself; nothing to install there.">
+  <SettingRow label="Or over SSH" description="dune reaches the machine itself; nothing to install there." compact>
     <Button><Icon name="server" />Add an SSH machine</Button>
   </SettingRow>
 {:else if machine}
-  <SettingRow label="Agents may use it" description="Off, this project's agents never run here.">
+  <SettingRow label="Agents may use it" description="Off, this project's agents never run here." compact>
     <Toggle label="Agents may use it" checked={!s.blockedMachines.includes(id)} onchange={allow} />
   </SettingRow>
-  <SettingRow label="Status"><span class={machine.online ? 'on' : 'off'}>{machine.online ? 'online' : 'offline'}</span></SettingRow>
-  <SettingRow label="Kind"><span>{machine.kind === 'ssh' ? 'SSH' : 'node'}</span></SettingRow>
-  {#if machine.version}<SettingRow label="Version"><span>{machine.version}</span></SettingRow>{/if}
-  <SettingRow label="Used by"><span>{machine.used_by.join(', ') || 'nobody right now'}</span></SettingRow>
+  <SettingRow label="Status" compact><span class={machine.online ? 'on' : 'off'}>{machine.online ? 'online' : 'offline'}</span></SettingRow>
+  <SettingRow label="Kind" compact><span>{machine.kind === 'ssh' ? 'SSH' : 'node'}</span></SettingRow>
+  {#if machine.version}<SettingRow label="Version" compact><span>{machine.version}</span></SettingRow>{/if}
+  <SettingRow label="Used by" compact><span>{machine.used_by.join(', ') || 'nobody right now'}</span></SettingRow>
 {:else}
   <p class="off">No such machine.</p>
 {/if}

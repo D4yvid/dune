@@ -21,7 +21,7 @@ let count = $state(6);
 
 <KitSection title="SettingRow">
   <div style:max-width="560px">
-    <SettingRow label="Merges need me" description="A merge waits in your inbox."><Toggle label="Merges need me" bind:checked={on} /></SettingRow>
+    <SettingRow label="Merges need me" description="A merge waits in your inbox." compact><Toggle label="Merges need me" bind:checked={on} /></SettingRow>
     <SettingRow label="Agents working at once" description="The rest wait their turn.">
       <Slider label="Agents working at once" bind:value={count} min={1} max={16} />
     </SettingRow>
@@ -61,7 +61,7 @@ let count = $state(6);
 <KitSection title="SettingsBody">
   <div style:display="flex" style:height="160px">
     <SettingsBody>
-      <SettingRow label="Merges need me" description="A merge waits in your inbox."><Toggle label="Merges need me" bind:checked={on} /></SettingRow>
+      <SettingRow label="Merges need me" description="A merge waits in your inbox." compact><Toggle label="Merges need me" bind:checked={on} /></SettingRow>
     </SettingsBody>
   </div>
 </KitSection>

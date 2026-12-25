@@ -6,17 +6,20 @@ let {
   label,
   description,
   stacked = false,
+  compact = false,
   children,
 }: {
   label: string;
   description?: string;
   /** The control under the text instead of beside it: a long text field, a list. */
   stacked?: boolean;
+  /** A small control (a toggle, a checkbox, a status) that stays beside the text on phones too. */
+  compact?: boolean;
   children?: Snippet;
 } = $props();
 </script>
 
-<div class={['row', { stacked }]}>
+<div class={['row', { stacked, compact }]}>
   <div class="text">
     <p class="label">{label}</p>
     {#if description}<p class="description">{description}</p>{/if}
@@ -32,6 +35,11 @@ let {
     min-height: 56px;
     padding: var(--space-4) 0;
     border-bottom: 1px solid var(--bg2);
+  }
+
+  /* A line between rows; none after the last. */
+  .row:last-child {
+    border-bottom: 0;
   }
 
   .stacked {
@@ -62,5 +70,22 @@ let {
 
   .stacked .control {
     flex: auto;
+  }
+
+  .stacked .control > :global(*) {
+    width: 100%;
+  }
+
+  /* Phones: a field, a select or a slider goes under the text, full width; small controls stay beside it. */
+  @media (max-width: 720px) {
+    .row:not(.compact) {
+      flex-direction: column;
+      align-items: stretch;
+      gap: var(--space-3);
+    }
+
+    .row:not(.compact) .control > :global(*) {
+      width: 100%;
+    }
   }
 </style>

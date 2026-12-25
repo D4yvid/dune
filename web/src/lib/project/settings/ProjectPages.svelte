@@ -35,7 +35,7 @@ const text = (key: TextKey) => (e: Event) => put(key, (e.currentTarget as HTMLIn
     {@render field('defaultBranch', 'Default branch')}
   </SettingRow>
 {:else if page === 'git'}
-  <SettingRow label="Agent-used trailer" description="Every agent commit names the agent that made it.">
+  <SettingRow label="Agent-used trailer" description="Every agent commit names the agent that made it." compact>
     <Toggle label="Agent-used trailer" checked={s.agentTrailer} onchange={(v) => put('agentTrailer', v)} />
   </SettingRow>
   <SettingRow label="Branch prefix" description="Agents open their branches under it.">
@@ -46,16 +46,16 @@ const text = (key: TextKey) => (e: Event) => put(key, (e.currentTarget as HTMLIn
     {@render field('nixPackages', 'Nix packages', 'git ripgrep jq')}
   </SettingRow>
 {:else if page === 'approvals/rules'}
-  <SettingRow label="Plans approve themselves" description="Agents start on a plan without waiting for you.">
+  <SettingRow label="Plans approve themselves" description="Agents start on a plan without waiting for you." compact>
     <Toggle label="Plans approve themselves" checked={s.autoApprovePlans} onchange={(v) => put('autoApprovePlans', v)} />
   </SettingRow>
-  <SettingRow label="Deploys need me" description="A deploy waits in your inbox.">
+  <SettingRow label="Deploys need me" description="A deploy waits in your inbox." compact>
     <Toggle label="Deploys need me" checked={s.approveDeploys} onchange={(v) => put('approveDeploys', v)} />
   </SettingRow>
-  <SettingRow label="Merges need me" description="A merge into the default branch waits in your inbox.">
+  <SettingRow label="Merges need me" description="A merge into the default branch waits in your inbox." compact>
     <Toggle label="Merges need me" checked={s.approveMerges} onchange={(v) => put('approveMerges', v)} />
   </SettingRow>
-  <SettingRow label="New permissions need me" description="A tool or a machine an agent never used before.">
+  <SettingRow label="New permissions need me" description="A tool or a machine an agent never used before." compact>
     <Toggle label="New permissions need me" checked={s.approvePermissions} onchange={(v) => put('approvePermissions', v)} />
   </SettingRow>
 {:else if page === 'notifications'}

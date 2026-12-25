@@ -45,7 +45,7 @@ async function signOut() {
       {#if !found.page}
         <SettingsIndex category={found.category} />
       {:else if section === 'account'}
-        <SettingRow label="This device" description="Signed in as the owner.">
+        <SettingRow label="This device" description="Signed in as the owner." compact>
           <Button variant="danger" onclick={signOut}>Sign out</Button>
         </SettingRow>
       {:else if section === 'appearance'}
@@ -53,7 +53,7 @@ async function signOut() {
           <Select label="Theme" hideLabel options={[{ value: 'gruvbox', label: 'Gruvbox dark' }]} value="gruvbox" />
         </SettingRow>
       {:else if section === 'about'}
-        <SettingRow label="dune" description="Your own AI harness."><span class="dim">Build {version}</span></SettingRow>
+        <SettingRow label="dune" description="Your own AI harness." compact><span class="dim">Build {version}</span></SettingRow>
       {:else if section === 'agents' && rest === 'default'}
         <SettingRow label="Orchestrator engine" description="The orchestrator runs on this agent in every chat." stacked>
           <RadioGroup
@@ -64,9 +64,9 @@ async function signOut() {
           />
         </SettingRow>
       {:else if section === 'agents' && engine}
-        <SettingRow label="Installed" description="On every machine that runs agents."><Icon name="check" /></SettingRow>
+        <SettingRow label="Installed" description="On every machine that runs agents." compact><Icon name="check" /></SettingRow>
         {#if limit}
-          <SettingRow label="Session" description="Use of the current window."><span>{limit.session.pct}%</span></SettingRow>
+          <SettingRow label="Session" description="Use of the current window." compact><span>{limit.session.pct}%</span></SettingRow>
         {/if}
       {:else if section === 'tools' && rest === 'languages'}
         <SettingRow label="Languages" description="Toolchains the agents can build with; coming soon." />
@@ -75,9 +75,9 @@ async function signOut() {
           <pre class="command-block">curl -fsSL https://dune.local/join | sh -s -- --token &lt;token&gt;</pre>
         </SettingRow>
       {:else if section === 'machines' && machine}
-        <SettingRow label="Status"><span class={machine.online ? 'on' : 'dim'}>{machine.online ? 'online' : 'offline'}</span></SettingRow>
-        <SettingRow label="Kind"><span>{machine.kind === 'ssh' ? 'SSH' : 'node'}</span></SettingRow>
-        <SettingRow label="Remove" description="Agents stop using it in every project."><Button variant="danger">Remove machine</Button></SettingRow>
+        <SettingRow label="Status" compact><span class={machine.online ? 'on' : 'dim'}>{machine.online ? 'online' : 'offline'}</span></SettingRow>
+        <SettingRow label="Kind" compact><span>{machine.kind === 'ssh' ? 'SSH' : 'node'}</span></SettingRow>
+        <SettingRow label="Remove" description="Agents stop using it in every project." compact><Button variant="danger">Remove machine</Button></SettingRow>
       {/if}
   </SettingsBody>
 {:else}
