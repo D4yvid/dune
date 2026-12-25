@@ -45,7 +45,7 @@ async fn an_unregistered_folder_gets_the_import_hint() {
 
 #[tokio::test]
 async fn spawner_messages_are_capped_and_hide_the_projects_root() {
-    let message = format!("cannot make /srv/projects/a: denied {}", "é".repeat(2000));
+    let message = format!("{} cannot make /srv/projects/a: denied", "é".repeat(2000));
     let mut env = with(Failing {
         error: SpawnError::Internal(message),
         root: Some(PathBuf::from("/srv/projects")),
@@ -57,7 +57,7 @@ async fn spawner_messages_are_capped_and_hide_the_projects_root() {
     assert_eq!(code, ErrorCode::Internal);
     assert!(message.len() <= 512, "{}", message.len());
     assert!(
-        message.starts_with("cannot make <projects>/a: denied"),
+        message.ends_with("cannot make <projects>/a: denied"),
         "{message}"
     );
     assert!(!message.contains("/srv/projects"));

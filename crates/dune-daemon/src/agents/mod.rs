@@ -3,6 +3,7 @@
 mod direct;
 mod direct_run;
 mod launcher;
+mod message;
 pub(crate) mod projects;
 mod spawner;
 

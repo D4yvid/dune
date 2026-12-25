@@ -17,11 +17,16 @@ const CLONE_LIMIT: Duration = Duration::from_secs(660);
 #[derive(Clone, Debug)]
 pub struct LauncherSpawner {
     socket: PathBuf,
+    projects_root: PathBuf,
 }
 
 impl LauncherSpawner {
-    pub fn new(socket: PathBuf) -> Self {
-        Self { socket }
+    /// `projects_root` is the launcher's projects folder, used to shorten paths in messages.
+    pub fn new(socket: PathBuf, projects_root: PathBuf) -> Self {
+        Self {
+            socket,
+            projects_root,
+        }
     }
 
     async fn ask(&self, request: Request, limit: Duration) -> Result<Reply, SpawnError> {
@@ -97,6 +102,6 @@ impl Spawner for LauncherSpawner {
     }
 
     fn projects_root(&self) -> Option<&Path> {
-        None
+        Some(&self.projects_root)
     }
 }

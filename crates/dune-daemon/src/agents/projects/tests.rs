@@ -20,13 +20,56 @@ fn session(id: &str, project: &str, state: &str) -> sessions::SessionRow {
 }
 
 #[test]
-fn client_messages_are_capped_on_a_char_boundary_and_hide_the_root() {
-    let long = format!("failed in /srv/p/a: {}", "é".repeat(600));
+fn client_messages_keep_the_end_cut_on_a_char_boundary_and_hide_the_root() {
+    let long = format!("failed in /srv/p/a: {}fatal: not found", "é".repeat(600));
     let shown = client_message(&long, Some(Path::new("/srv/p")));
 
     assert!(shown.len() <= 512);
-    assert!(shown.starts_with("failed in <projects>/a: é"));
+    assert!(shown.starts_with('…'));
+    assert!(shown.ends_with("fatal: not found"));
     assert_eq!(client_message("short", None), "short");
+    assert_eq!(
+        client_message("in /srv/p/a", Some(Path::new("/srv/p"))),
+        "in <projects>/a"
+    );
+}
+
+#[test]
+fn the_root_is_replaced_only_at_a_path_boundary() {
+    let root = Some(Path::new("/srv/projects"));
+
+    assert_eq!(
+        client_message("x /srv/projects-old/a y", root),
+        "x /srv/projects-old/a y"
+    );
+    assert_eq!(client_message("in /srv/projects", root), "in <projects>");
+    assert_eq!(
+        client_message("/srv/projects/a and /srv/projects", root),
+        "<projects>/a and <projects>"
+    );
+}
+
+#[tokio::test]
+async fn a_pending_project_is_not_listed() {
+    let dir = tempfile::tempdir().unwrap();
+    let store = Store::open(&dir.path().join("dune.db")).unwrap();
+
+    store
+        .write(|tx| {
+            let row = projects::ProjectRow {
+                id: "p_x".to_owned(),
+                name: "x".to_owned(),
+                path: "pending:p_x".to_owned(),
+                created_at: 1,
+                settings: "{}".to_owned(),
+            };
+
+            projects::insert_project(tx, &row)
+        })
+        .await
+        .unwrap();
+
+    assert!(with_counts(&store.reader().unwrap()).unwrap().is_empty());
 }
 
 #[tokio::test]

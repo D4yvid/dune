@@ -88,7 +88,8 @@ pub struct ServeArgs {
     /// Run agents as the daemon's own user, without a sandbox (development and tests only).
     #[arg(long, env = "DUNE_UNSANDBOXED_AGENTS", value_parser = BoolishValueParser::new())]
     pub unsandboxed_agents: bool,
-    /// Where `--unsandboxed-agents` keeps projects (default: `projects` in the data directory).
+    /// Where projects live: the launcher's folder (default `/work`) or, with
+    /// `--unsandboxed-agents`, `projects` in the data directory.
     #[arg(long, env = "DUNE_PROJECTS_ROOT")]
     pub projects_root: Option<PathBuf>,
     #[command(flatten)]
@@ -158,7 +159,9 @@ fn spawner(
     if let Some(socket) = launcher {
         tracing::info!(socket = %socket.display(), "agents run through the launcher");
 
-        return Ok(Some(Arc::new(LauncherSpawner::new(socket))));
+        let root = projects_root.unwrap_or_else(|| launcher::DEFAULT_PROJECTS_ROOT.into());
+
+        return Ok(Some(Arc::new(LauncherSpawner::new(socket, root))));
     }
 
     if !unsandboxed {
@@ -260,4 +263,18 @@ async fn shutdown_signal() {
         () = terminate => {}
     }
     tracing::info!("shutting down");
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_launcher_mode_projects_root_defaults_to_the_launchers() {
+        let spawner = spawner(Some("/run/l.sock".into()), false, None, Path::new("/d"))
+            .unwrap()
+            .unwrap();
+
+        assert_eq!(spawner.projects_root(), Some(Path::new("/work")));
+    }
 }

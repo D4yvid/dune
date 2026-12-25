@@ -23,7 +23,7 @@ pub struct LauncherArgs {
     #[arg(long, default_value = DEFAULT_SOCKET)]
     socket: PathBuf,
     /// Projects live directly inside this folder.
-    #[arg(long, env = "DUNE_PROJECTS_ROOT", default_value = "/work")]
+    #[arg(long, env = "DUNE_PROJECTS_ROOT", default_value = DEFAULT_PROJECTS_ROOT)]
     projects_root: PathBuf,
     /// The agent user's home.
     #[arg(long, default_value = "/home/dune-agent")]
@@ -51,6 +51,9 @@ pub struct PingArgs {
     #[arg(long)]
     request: Option<String>,
 }
+
+/// Where the launcher keeps projects unless told otherwise; `serve` assumes it in launcher mode.
+pub const DEFAULT_PROJECTS_ROOT: &str = "/work";
 
 pub async fn execute(args: LauncherArgs) -> anyhow::Result<()> {
     let dune_bin = match args.dune_bin {

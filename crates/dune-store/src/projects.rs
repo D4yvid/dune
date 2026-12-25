@@ -13,6 +13,10 @@ pub struct ProjectRow {
     pub settings: String,
 }
 
+/// The path of a project whose folder is still being made (`pending:<id>`). Such a project is
+/// hidden from [`list_projects`] and [`get_project`], so nothing can start on it.
+pub const PENDING_PREFIX: &str = "pending:";
+
 const COLUMNS: &str = "id, name, path, created_at, settings";
 
 fn row_to_project(row: &Row) -> Result<ProjectRow, StoreError> {
@@ -43,9 +47,11 @@ pub fn insert_project(tx: &Transaction, project: &ProjectRow) -> Result<(), Stor
     Ok(())
 }
 
-/// All projects, oldest first.
+/// All projects whose folder exists, oldest first.
 pub fn list_projects(reader: &Reader) -> Result<Vec<ProjectRow>, StoreError> {
-    let sql = format!("SELECT {COLUMNS} FROM projects ORDER BY created_at, id");
+    let sql = format!(
+        "SELECT {COLUMNS} FROM projects WHERE path NOT LIKE 'pending:%' ORDER BY created_at, id"
+    );
     let mut stmt = reader.prepare(&sql)?;
     let mut rows = stmt.query([])?;
     let mut projects = Vec::new();
@@ -57,8 +63,9 @@ pub fn list_projects(reader: &Reader) -> Result<Vec<ProjectRow>, StoreError> {
     Ok(projects)
 }
 
+/// A project whose folder exists.
 pub fn get_project(reader: &Reader, id: &str) -> Result<Option<ProjectRow>, StoreError> {
-    let sql = format!("SELECT {COLUMNS} FROM projects WHERE id = ?1");
+    let sql = format!("SELECT {COLUMNS} FROM projects WHERE id = ?1 AND path NOT LIKE 'pending:%'");
     let mut stmt = reader.prepare(&sql)?;
     let mut rows = stmt.query(params![id])?;
 
@@ -86,4 +93,9 @@ pub fn delete_project(tx: &Transaction, id: &str) -> Result<(), StoreError> {
     tx.execute("DELETE FROM projects WHERE id = ?1", params![id])?;
 
     Ok(())
+}
+
+/// Deletes every reservation left by a daemon that died while making a folder; returns how many.
+pub fn delete_pending_projects(tx: &Transaction) -> Result<usize, StoreError> {
+    Ok(tx.execute("DELETE FROM projects WHERE path LIKE 'pending:%'", [])?)
 }

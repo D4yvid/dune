@@ -171,6 +171,8 @@ async fn open_state(config: &ServerConfig) -> anyhow::Result<SharedState> {
     })
     .await??;
 
+    release_reservations(&store).await?;
+
     let has_owner = settle_owner(&store, config.owner_password.as_deref()).await?;
 
     if !has_owner {
@@ -207,6 +209,19 @@ async fn open_state(config: &ServerConfig) -> anyhow::Result<SharedState> {
         insecure_http: config.insecure_http,
         spawner: config.spawner.clone(),
     }))
+}
+
+/// Deletes project names reserved by a run that died before making their folders.
+async fn release_reservations(store: &Store) -> anyhow::Result<()> {
+    let swept = store
+        .write(dune_store::projects::delete_pending_projects)
+        .await?;
+
+    if swept > 0 {
+        tracing::warn!(swept, "released project names reserved by an earlier run");
+    }
+
+    Ok(())
 }
 
 /// Applies the environment password, if any, then reports whether an owner

@@ -7,6 +7,7 @@ use dune_proto::model::project::Project;
 use dune_proto::{Command, ErrorCode, Reply};
 use dune_store::{Reader, StoreError, projects, sessions};
 
+use super::message::client_message;
 use super::{SpawnError, Spawner};
 use crate::hub::now_ms;
 use crate::server::{Failure, SharedState};
@@ -111,30 +112,6 @@ fn spawner(state: &SharedState) -> Result<&dyn Spawner, Failure> {
 /// The error an agent command gives when no spawner is configured.
 pub(crate) fn unavailable() -> Failure {
     Failure::new(ErrorCode::NotAvailable, NO_AGENTS)
-}
-
-/// How much of a spawner's message a client sees.
-const CLIENT_MESSAGE_BYTES: usize = 512;
-
-/// A spawner's message as shown to the client: the projects root hidden, cut to
-/// [`CLIENT_MESSAGE_BYTES`] on a char boundary.
-fn client_message(message: &str, root: Option<&Path>) -> String {
-    let mut shown = match root {
-        Some(root) => message.replace(&root.display().to_string(), "<projects>"),
-        None => message.to_owned(),
-    };
-
-    if shown.len() > CLIENT_MESSAGE_BYTES {
-        let mut end = CLIENT_MESSAGE_BYTES;
-
-        while !shown.is_char_boundary(end) {
-            end -= 1;
-        }
-
-        shown.truncate(end);
-    }
-
-    shown
 }
 
 /// Unlike [`Failure::internal`], which hides the cause, this gives the client the spawner's

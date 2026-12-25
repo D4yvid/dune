@@ -63,7 +63,7 @@ async fn the_launcher_spawner_sends_the_request_and_returns_the_socket() {
     let dir = tempfile::tempdir().unwrap();
     let socket = dir.path().join("launcher.sock");
     let sent = fake_launcher(&socket, r#"{"ok":true,"socket":"/run/h.sock","pid":7}"#);
-    let handle = LauncherSpawner::new(socket)
+    let handle = LauncherSpawner::new(socket, "/work".into())
         .spawn_holder(request("s_0123456789abcdef"))
         .await
         .unwrap();
@@ -93,7 +93,7 @@ async fn launcher_errors_map_to_wire_codes() {
             format!(r#"{{"ok":false,"error":"{name}","message":"no"}}"#).into_boxed_str(),
         );
         let _sent = fake_launcher(&socket, reply);
-        let error = LauncherSpawner::new(socket)
+        let error = LauncherSpawner::new(socket, "/work".into())
             .create_project("alpha")
             .await
             .unwrap_err();
@@ -105,7 +105,7 @@ async fn launcher_errors_map_to_wire_codes() {
 #[tokio::test]
 async fn an_unreachable_launcher_is_an_internal_error() {
     let dir = tempfile::tempdir().unwrap();
-    let spawner = LauncherSpawner::new(dir.path().join("missing.sock"));
+    let spawner = LauncherSpawner::new(dir.path().join("missing.sock"), "/work".into());
 
     assert!(matches!(
         spawner.import_project(Path::new("/work/x")).await,
@@ -216,4 +216,11 @@ async fn a_cancelled_spawn_does_not_leave_the_holder_running() {
     }
 
     panic!("the holder {pid} is still running");
+}
+
+#[test]
+fn the_launcher_spawner_knows_the_projects_root() {
+    let spawner = LauncherSpawner::new("/run/l.sock".into(), "/work".into());
+
+    assert_eq!(spawner.projects_root(), Some(Path::new("/work")));
 }

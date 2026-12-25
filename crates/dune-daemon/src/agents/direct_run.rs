@@ -16,6 +16,8 @@ const READY_LIMIT: Duration = Duration::from_secs(10);
 const POLL: Duration = Duration::from_millis(50);
 const TAIL_LINES: usize = 20;
 /// How much of a command's stderr is kept in memory.
+/// How long stderr gets to reach EOF once the command's group has been killed.
+const DRAIN_GRACE: Duration = Duration::from_secs(1);
 const CAPTURE_BYTES: usize = 64 << 10;
 
 /// How much of a failed command's output is shown.
@@ -56,22 +58,24 @@ pub async fn run(argv: &[&OsStr], limit: Duration) -> Result<(), RunFailure> {
 
     let pid = child.id();
     let stderr = tokio::spawn(read_capped(child.stderr.take(), CAPTURE_BYTES));
+    let waited = tokio::time::timeout(limit, child.wait()).await;
 
-    match tokio::time::timeout(limit, child.wait()).await {
+    // Whatever ended the command, its group goes too: a background helper (an ssh control
+    // master, say) must not outlive it or keep stderr open.
+    if let Some(pid) = pid {
+        let _ = dune_acp::process::kill_group(pid);
+    }
+
+    let kept = match tokio::time::timeout(DRAIN_GRACE, stderr).await {
+        Ok(kept) => kept.unwrap_or_default(),
+        Err(_) => Vec::new(),
+    };
+
+    match waited {
         Ok(Ok(status)) if status.success() => Ok(()),
-        Ok(Ok(status)) => {
-            let kept = stderr.await.unwrap_or_default();
-
-            Err(RunFailure::Other(format!("{status}: {}", tail(&kept))))
-        }
+        Ok(Ok(status)) => Err(RunFailure::Other(format!("{status}: {}", tail(&kept)))),
         Ok(Err(error)) => Err(RunFailure::Other(error.to_string())),
-        Err(_) => {
-            if let Some(pid) = pid {
-                let _ = dune_acp::process::kill_group(pid);
-            }
-
-            Err(RunFailure::TimedOut(limit))
-        }
+        Err(_) => Err(RunFailure::TimedOut(limit)),
     }
 }
 
@@ -215,5 +219,19 @@ mod tests {
 
         assert_eq!(kept.len(), 1000);
         assert_eq!(kept, data[data.len() - 1000..]);
+    }
+
+    #[tokio::test]
+    async fn a_grandchild_holding_stderr_does_not_hang_the_command() {
+        let argv = [
+            OsStr::new("sh"),
+            "-c".as_ref(),
+            "sleep 30 & exit 1".as_ref(),
+        ];
+        let ran = tokio::time::timeout(Duration::from_secs(5), run(&argv, Duration::from_secs(20)))
+            .await
+            .unwrap();
+
+        assert!(matches!(ran, Err(RunFailure::Other(_))));
     }
 }
