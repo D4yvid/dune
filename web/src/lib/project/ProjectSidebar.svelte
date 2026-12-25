@@ -8,6 +8,7 @@ import SidebarItem from '../components/SidebarItem.svelte';
 import DocFolderList from './DocFolderList.svelte';
 import { docTree, folderOf } from './doc-tree.ts';
 import { liveWorkspace, pendingIn } from './live.svelte.ts';
+import { sidebarFolds } from './sidebar-folds.svelte.ts';
 import { terminalsOf } from './terminal/sessions.svelte.ts';
 import { CODEBASE, PROJECT } from './tools.ts';
 
@@ -84,7 +85,8 @@ const toggle = (path: string) => {
     </a>
   {/each}
 
-  <SectionHeader>CHANNELS</SectionHeader>
+  <SectionHeader bind:open={() => sidebarFolds.isOpen('channels'), (open) => sidebarFolds.set('channels', open)}>CHANNELS</SectionHeader>
+  {#if sidebarFolds.isOpen('channels')}
   {#each data.channels as channel (channel.id)}
     <SidebarItem icon="hash" href="{base}/c/{channel.id}" active={activePath === `${base}/c/${channel.id}`}>
       {channel.title}
@@ -102,35 +104,44 @@ const toggle = (path: string) => {
       <p class="closed"><span class="tree-branch" data-last="true" aria-hidden="true"></span>{data.closed[channel.id]} closed</p>
     {/if}
   {/each}
+  {/if}
 
   {#if data.views.length > 0}
-    <SectionHeader>VIEWS</SectionHeader>
+    <SectionHeader bind:open={() => sidebarFolds.isOpen('views'), (open) => sidebarFolds.set('views', open)}>VIEWS</SectionHeader>
+    {#if sidebarFolds.isOpen('views')}
     {#each data.views as view (view.id)}
       <SidebarItem icon={view.icon} href="{base}/v/{view.id}" active={activePath === `${base}/v/${view.id}`}>
         {view.title}
       </SidebarItem>
     {/each}
+    {/if}
   {/if}
 
   {#if data.docs.length > 0}
-    <SectionHeader href="{base}/d">DOCS</SectionHeader>
-    <DocFolderList folder={docTree(data.docs)} {base} {activePath} pending={data.pendingDocs} {isOpen} {toggle} />
+    <SectionHeader href="{base}/d" bind:open={() => sidebarFolds.isOpen('docs'), (open) => sidebarFolds.set('docs', open)}>DOCS</SectionHeader>
+    {#if sidebarFolds.isOpen('docs')}
+      <DocFolderList folder={docTree(data.docs)} {base} {activePath} pending={data.pendingDocs} {isOpen} {toggle} />
+    {/if}
   {/if}
 
-  <SectionHeader>CODEBASE</SectionHeader>
+  <SectionHeader bind:open={() => sidebarFolds.isOpen('codebase'), (open) => sidebarFolds.set('codebase', open)}>CODEBASE</SectionHeader>
+  {#if sidebarFolds.isOpen('codebase')}
   {#each CODEBASE as tool (tool.id)}
     <SidebarItem icon={tool.icon} href="{base}/t/{tool.id}" active={activePath === `${base}/t/${tool.id}`}>
       {tool.label}
       {#snippet badge()}{#if tool.id === 'terminal' && openTerminals > 0}<Badge>{openTerminals}</Badge>{/if}{/snippet}
     </SidebarItem>
   {/each}
+  {/if}
 
-  <SectionHeader>PROJECT</SectionHeader>
+  <SectionHeader bind:open={() => sidebarFolds.isOpen('project'), (open) => sidebarFolds.set('project', open)}>PROJECT</SectionHeader>
+  {#if sidebarFolds.isOpen('project')}
   {#each PROJECT as tool (tool.id)}
     <SidebarItem icon={tool.icon} href="{base}/t/{tool.id}" active={activePath === `${base}/t/${tool.id}`}>
       {tool.id === 'skills' ? `${tool.label} · ${data.skills}` : tool.label}
     </SidebarItem>
   {/each}
+  {/if}
 </nav>
 
 <style>
