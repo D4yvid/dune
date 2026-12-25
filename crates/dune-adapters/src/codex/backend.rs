@@ -49,6 +49,8 @@ impl Codex {
                 Err(error) => {
                     tracing::error!(%error, "codex turn/start failed");
 
+                    me.show_held_quota();
+
                     let done = locked(&me.turn).take_failed();
 
                     if let Some(done) = done {

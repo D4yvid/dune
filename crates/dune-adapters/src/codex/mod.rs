@@ -185,6 +185,19 @@ impl Codex {
         );
     }
 
+    /// Shows the held usage-limit error as a chat line: nothing will carry it to the daemon.
+    pub(super) fn show_held_quota(&self) {
+        let held = locked(&self.turn).take_quota();
+
+        if let Some(message) = held {
+            self.acp.update(
+                &self.session,
+                json!({"sessionUpdate": "agent_message_chunk", "content": {"type": "text",
+                    "text": format!("\n\n**Codex:** {message}\n")}}),
+            );
+        }
+    }
+
     /// When stdout closes: fail every waiting request and the running prompt, then, unless the
     /// adapter stopped the app-server itself, report its exit status.
     fn on_end(self: &Arc<Self>, on_exit: Option<EngineExit>) -> OnEnd {
@@ -200,19 +213,9 @@ impl Codex {
             me.rpc.close();
 
             // A held usage limit gets no completion now: show it, the prompt fails with the exit.
-            let (done, held) = {
-                let mut turn = locked(&me.turn);
+            me.show_held_quota();
 
-                (turn.take_failed(), turn.take_quota())
-            };
-
-            if let Some(message) = held {
-                me.acp.update(
-                    &me.session,
-                    json!({"sessionUpdate": "agent_message_chunk", "content": {"type": "text",
-                        "text": format!("\n\n**Codex:** {message}\n")}}),
-                );
-            }
+            let done = locked(&me.turn).take_failed();
 
             if let Some(done) = done {
                 done(Err(EXITED.to_owned()));

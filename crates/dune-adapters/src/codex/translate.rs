@@ -125,6 +125,7 @@ impl Translate {
         let done = locked(&me.turn).take_unstarted();
 
         if let Some(done) = done {
+            me.show_held_quota();
             tracing::warn!("codex rejected the turn: usage limit");
             done(Ok(json!({
                 "stopReason": "end_turn",
@@ -206,6 +207,8 @@ impl Translate {
         self.shown_errors.clear();
 
         let Some((done, cancelled)) = finished else {
+            // Another turn's end answers nobody, and nothing else will carry its quota.
+            self.show_quota(quota);
             tracing::debug!(status, "a codex turn ended with no prompt waiting");
 
             return;

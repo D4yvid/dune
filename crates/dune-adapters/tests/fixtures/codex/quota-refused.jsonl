@@ -1,0 +1,2 @@
+{"method":"error","params":{"threadId":"019b4f5e-3a2c-7d81-b6e0-2f9a8c1d4e57","willRetry":false,"error":{"message":"You've hit your usage limit.","codexErrorInfo":"usageLimitExceeded"}}}
+{"id":@ID@,"error":{"code":-32603,"message":"model gone"}}

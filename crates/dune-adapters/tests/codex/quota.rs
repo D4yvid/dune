@@ -131,3 +131,62 @@ fn a_quota_error_answering_no_turn_start_is_not_a_rejection() {
     assert_eq!(reply["result"]["stopReason"], "end_turn");
     assert!(reply["result"]["_meta"].is_null());
 }
+
+fn chunks(updates: &[Value]) -> Vec<String> {
+    texts(updates, "agent_message_chunk")
+}
+
+#[test]
+fn a_held_quota_is_shown_when_another_turn_completes() {
+    let (updates, reply) = turn("quota-foreign");
+
+    assert!(reply["result"]["_meta"].is_null());
+    assert!(
+        chunks(&updates)
+            .iter()
+            .any(|text| text.contains("**Codex:** You've hit your usage limit"))
+    );
+}
+
+#[test]
+fn a_held_quota_is_shown_when_turn_start_fails_and_not_at_the_next_prompt() {
+    let mut bench = Bench::open(
+        &[
+            ("turn-start-1", "quota-refused"),
+            ("turn-start-2", "failed"),
+        ],
+        &json!({}),
+    );
+    let (updates, first) = bench.turn("hi");
+
+    assert_eq!(first["error"]["message"], "model gone");
+    assert!(
+        chunks(&updates)
+            .iter()
+            .any(|text| text.contains("**Codex:** You've hit your usage limit"))
+    );
+
+    let (updates, second) = bench.turn("again");
+
+    assert!(second["result"]["_meta"]["dune"]["quotaError"].is_null());
+    assert!(
+        !chunks(&updates)
+            .iter()
+            .any(|text| text.contains("usage limit"))
+    );
+}
+
+#[test]
+fn a_held_quota_is_shown_when_turn_start_is_refused_for_quota() {
+    let (updates, reply) = turn("quota-refused-quota");
+
+    assert_eq!(
+        reply["result"]["_meta"]["dune"]["quotaError"]["message"],
+        "Codex usage limit: Plan exhausted"
+    );
+    assert!(
+        chunks(&updates)
+            .iter()
+            .any(|text| text.contains("**Codex:** You've hit your usage limit"))
+    );
+}

@@ -207,6 +207,7 @@ fn a_failed_claude_result_carries_the_turn_error() {
     assert_eq!(error["status"], 429);
     assert_eq!(error["noStopReason"], false);
     assert!(error["message"].as_str().unwrap().contains("resets"));
+    assert!(dune_core::quota::turn_sleep(&reply["result"], None, 1_796_240_100).is_some());
 }
 
 #[test]
