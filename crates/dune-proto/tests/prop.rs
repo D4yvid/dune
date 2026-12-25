@@ -115,16 +115,18 @@ fn arb_item() -> impl Strategy<Value = SessionItem> {
             arb_text(),
             arb_text(),
             vec(arb_option(), 0..3),
-            proptest::option::of(arb_text())
+            proptest::option::of(arb_text()),
+            any::<bool>()
         )
-            .prop_map(
-                |(request_id, title, options, answer)| SessionItem::Permission {
+            .prop_map(|(request_id, title, options, answer, expired)| {
+                SessionItem::Permission {
                     request_id,
                     title,
                     options,
-                    answer
+                    answer,
+                    expired,
                 }
-            ),
+            }),
         arb_text().prop_map(|text| SessionItem::Error { text }),
         (arb_text(), any::<u32>())
             .prop_map(|(stop_reason, secs)| SessionItem::TurnEnd { stop_reason, secs }),

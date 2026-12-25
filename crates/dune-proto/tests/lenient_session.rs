@@ -78,3 +78,14 @@ fn an_unknown_engine_in_a_profile_add_decodes_to_unknown() {
         other => panic!("expected command, got {other:?}"),
     }
 }
+
+#[test]
+fn a_permission_item_without_expired_is_not_expired() {
+    let text = r#"{"kind":"permission","request_id":"1","title":"t","options":[],"answer":null}"#;
+    let item: SessionItem = serde_json::from_str(text).unwrap();
+
+    assert!(matches!(
+        item,
+        SessionItem::Permission { expired: false, .. }
+    ));
+}

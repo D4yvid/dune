@@ -196,7 +196,9 @@ fn a_permission_request_is_stored_with_its_json_id_and_options() {
         title: "Run rm".into(),
         options,
         answer: None,
+        expired: false,
     };
+
     assert_eq!(t.items[0], want);
 }
 
@@ -208,4 +210,29 @@ fn answering_a_permission_records_the_option() {
     assert_eq!(t.answer_permission("\"abc\"", "deny"), vec![0]);
     assert!(matches!(&t.items[0], SessionItem::Permission { answer: Some(a), .. } if a == "deny"));
     assert!(t.answer_permission("missing", "deny").is_empty());
+}
+
+#[test]
+fn expiring_marks_only_the_unanswered_permissions() {
+    let mut t = Transcript::default();
+    let ask = json!({"toolCall": {"title": "Run rm"}, "options": []});
+
+    t.push_permission(&json!(1), &ask);
+    t.push_permission(&json!(2), &ask);
+    t.answer_permission("1", "allow");
+
+    assert_eq!(t.expire_permissions(), vec![1]);
+    assert!(matches!(
+        &t.items[0],
+        SessionItem::Permission { expired: false, .. }
+    ));
+    assert!(matches!(
+        &t.items[1],
+        SessionItem::Permission {
+            expired: true,
+            answer: None,
+            ..
+        }
+    ));
+    assert!(t.expire_permissions().is_empty());
 }

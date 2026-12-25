@@ -8,4 +8,9 @@ import type { ToolStatus } from "./ToolStatus";
 /**
  * One entry of a session transcript, tagged by `kind`.
  */
-export type SessionItem = { "kind": "user", text: string, at: number, pending: boolean, } | { "kind": "agent", text: string, } | { "kind": "thought", text: string, } | { "kind": "tool", id: string, title: string, tool_kind: ToolKind, status: ToolStatus, command: string | null, output: string | null, diffs: Array<Diff>, } | { "kind": "plan", steps: Array<PlanStep>, } | { "kind": "permission", request_id: string, title: string, options: Array<PermissionOption>, answer: string | null, } | { "kind": "error", text: string, } | { "kind": "turn_end", stop_reason: string, secs: number, } | { "kind": "compaction", done: boolean, };
+export type SessionItem = { "kind": "user", text: string, at: number, pending: boolean, } | { "kind": "agent", text: string, } | { "kind": "thought", text: string, } | { "kind": "tool", id: string, title: string, tool_kind: ToolKind, status: ToolStatus, command: string | null, output: string | null, diffs: Array<Diff>, } | { "kind": "plan", steps: Array<PlanStep>, } | { "kind": "permission", request_id: string, title: string, options: Array<PermissionOption>, answer: string | null, 
+/**
+ * The request can no longer be answered: the agent's connection ended first. Absent in
+ * older messages, which means `false`.
+ */
+expired: boolean, } | { "kind": "error", text: string, } | { "kind": "turn_end", stop_reason: string, secs: number, } | { "kind": "compaction", done: boolean, };

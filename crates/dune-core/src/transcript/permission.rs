@@ -29,6 +29,7 @@ impl Transcript {
                 .to_string(),
             options,
             answer: None,
+            expired: false,
         })
     }
 
@@ -40,10 +41,31 @@ impl Transcript {
         let Some(index) = found else {
             return Vec::new();
         };
+
         if let SessionItem::Permission { answer, .. } = &mut self.items[index] {
             *answer = Some(option_id.to_string());
         }
 
         vec![index]
+    }
+
+    /// Marks every unanswered permission request as expired (its connection ended, so no answer
+    /// can reach the agent); returns their indices.
+    pub fn expire_permissions(&mut self) -> Changes {
+        let mut changes = Changes::new();
+
+        for (index, item) in self.items.iter_mut().enumerate() {
+            if let SessionItem::Permission {
+                answer: None,
+                expired: expired @ false,
+                ..
+            } = item
+            {
+                *expired = true;
+                changes.push(index);
+            }
+        }
+
+        changes
     }
 }

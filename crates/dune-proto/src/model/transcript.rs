@@ -92,6 +92,10 @@ pub enum SessionItem {
         title: String,
         options: Vec<PermissionOption>,
         answer: Option<String>,
+        /// The request can no longer be answered: the agent's connection ended first. Absent in
+        /// older messages, which means `false`.
+        #[serde(default)]
+        expired: bool,
     },
     Error {
         text: String,
