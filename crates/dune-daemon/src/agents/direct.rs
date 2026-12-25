@@ -24,6 +24,7 @@ pub struct DirectSpawner {
     dune_bin: PathBuf,
     git: OsString,
     clone_limit: Duration,
+    idle_ttl: Option<Duration>,
 }
 
 impl DirectSpawner {
@@ -39,6 +40,7 @@ impl DirectSpawner {
             dune_bin,
             git: "git".into(),
             clone_limit: CLONE_LIMIT,
+            idle_ttl: None,
         }
     }
 
@@ -47,6 +49,14 @@ impl DirectSpawner {
     pub fn with_git(mut self, git: impl Into<OsString>, clone_limit: Duration) -> Self {
         self.git = git.into();
         self.clone_limit = clone_limit;
+
+        self
+    }
+
+    /// Holders stop after `ttl` without a client, unless a request sets its own; for tests.
+    #[must_use]
+    pub fn with_idle_ttl(mut self, ttl: Duration) -> Self {
+        self.idle_ttl = Some(ttl);
 
         self
     }
@@ -145,6 +155,13 @@ impl DirectSpawner {
             env.push((var.into(), self.account_dir(account).await?.into()));
         }
 
+        if let Some(ttl) = self.idle_ttl {
+            env.push((
+                "DUNE_HOLD_IDLE_TTL".into(),
+                ttl.as_secs().to_string().into(),
+            ));
+        }
+
         env.extend(
             request
                 .env
@@ -159,7 +176,9 @@ impl DirectSpawner {
         };
         let argv = self.holder_argv(&request.session, &session_dir, &cwd, &program, args);
 
-        start_holder(&argv, env, &session_dir).await
+        let socket = start_holder(&argv, env, &session_dir).await?;
+
+        Ok(HolderHandle { socket, cwd })
     }
 
     fn holder_argv(

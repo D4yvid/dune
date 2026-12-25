@@ -22,6 +22,7 @@ use tokio::net::TcpListener;
 use tokio::task::JoinHandle;
 
 use crate::agents::Spawner;
+use crate::agents::manager::SessionManager;
 use crate::auth;
 use crate::config::{ServerConfig, create_data_dir, database_path};
 use crate::fixtures::{Fixtures, spawn_script};
@@ -54,10 +55,11 @@ pub(crate) struct AppState {
     pub allowed_origins: Vec<String>,
     pub insecure_http: bool,
     pub spawner: Option<Arc<dyn Spawner>>,
+    pub sessions: SessionManager,
 }
 
 pub(crate) type SharedState = Arc<AppState>;
-pub(crate) use commands::Failure;
+pub(crate) use commands::{Failure, NOT_YET};
 
 impl AppState {
     /// Runs `f` on a new read connection on the blocking pool, so SQLite
@@ -208,6 +210,7 @@ async fn open_state(config: &ServerConfig) -> anyhow::Result<SharedState> {
         allowed_origins: config.allowed_origins.clone(),
         insecure_http: config.insecure_http,
         spawner: config.spawner.clone(),
+        sessions: SessionManager::default(),
     }))
 }
 

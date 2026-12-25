@@ -7,6 +7,7 @@ use dune_proto::model::project::Project;
 use dune_proto::{Command, ErrorCode, Reply};
 use dune_store::{Reader, StoreError, projects, sessions};
 
+use super::ids::new_id;
 use super::message::client_message;
 use super::{SpawnError, Spawner};
 use crate::hub::now_ms;
@@ -117,7 +118,7 @@ pub(crate) fn unavailable() -> Failure {
 /// Unlike [`Failure::internal`], which hides the cause, this gives the client the spawner's
 /// message (the server has one owner, who needs git's stderr), capped and without the root path.
 /// The full message goes to the log.
-fn spawn_failure(state: &SharedState, error: SpawnError) -> Failure {
+pub(crate) fn spawn_failure(state: &SharedState, error: SpawnError) -> Failure {
     if matches!(error, SpawnError::Internal(_)) {
         tracing::error!(%error, "spawner failed");
     }
@@ -133,7 +134,7 @@ async fn insert_row(
     name: String,
     path: String,
 ) -> Result<projects::ProjectRow, Failure> {
-    let id = new_id().map_err(|error| Failure::internal(&error))?;
+    let id = new_id("p_").map_err(|error| Failure::internal(&error))?;
     let row = projects::ProjectRow {
         // A reservation has no folder yet; the id keeps its placeholder unique.
         path: if path.is_empty() {
@@ -191,18 +192,6 @@ async fn release(state: &SharedState, id: &str) {
     if let Err(error) = deleted {
         tracing::error!(%error, "cannot release a reserved project name");
     }
-}
-
-/// `p_` and 16 hex digits.
-fn new_id() -> Result<String, getrandom::Error> {
-    let mut bytes = [0u8; 8];
-
-    getrandom::fill(&mut bytes)?;
-
-    Ok(bytes.iter().fold(String::from("p_"), |mut id, byte| {
-        id.push_str(&format!("{byte:02x}"));
-        id
-    }))
 }
 
 fn wire(row: projects::ProjectRow, working: u32, waiting: u32) -> Project {

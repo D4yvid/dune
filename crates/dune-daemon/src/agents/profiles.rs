@@ -7,6 +7,7 @@ use dune_proto::{Command, ErrorCode, Reply};
 use dune_store::StoreError;
 use dune_store::profiles::{self, ProfileRow};
 
+use super::ids::new_id;
 use crate::hub::now_ms;
 use crate::server::{Failure, SharedState};
 
@@ -114,7 +115,7 @@ async fn add(
     )?;
 
     let row = ProfileRow {
-        id: new_id().map_err(|error| Failure::internal(&error))?,
+        id: new_id("e_").map_err(|error| Failure::internal(&error))?,
         name,
         engine: engine.to_owned(),
         account,
@@ -215,7 +216,7 @@ fn bad(message: &str) -> Failure {
 }
 
 /// The wire engine kind of a stored profile; an unknown stored engine is a `CorruptProfile`.
-fn proto_kind(row: &ProfileRow) -> Result<EngineKind, CorruptProfile> {
+pub(crate) fn proto_kind(row: &ProfileRow) -> Result<EngineKind, CorruptProfile> {
     match row.engine.as_str() {
         CLAUDE => Ok(EngineKind::ClaudeCode),
         CODEX => Ok(EngineKind::Codex),
@@ -242,16 +243,4 @@ fn wire(row: ProfileRow) -> Result<EngineProfile, Failure> {
         model: row.model,
         command,
     })
-}
-
-/// `e_` and 16 hex digits.
-fn new_id() -> Result<String, getrandom::Error> {
-    let mut bytes = [0u8; 8];
-
-    getrandom::fill(&mut bytes)?;
-
-    Ok(bytes.iter().fold(String::from("e_"), |mut id, byte| {
-        id.push_str(&format!("{byte:02x}"));
-        id
-    }))
 }

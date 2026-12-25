@@ -5,6 +5,7 @@ use std::time::Duration;
 
 use dune_launcher::client::send;
 use dune_launcher::protocol::{ErrorCode, Reply, Request};
+use dune_launcher::sandbox::sandbox_work_dir;
 
 use super::{HolderHandle, HolderRequest, SpawnError, SpawnFuture, Spawner};
 
@@ -68,9 +69,11 @@ fn unexpected(reply: &Reply) -> SpawnError {
 
 impl Spawner for LauncherSpawner {
     fn spawn_holder(&self, request: HolderRequest) -> SpawnFuture<'_, HolderHandle> {
+        let cwd = sandbox_work_dir(request.project.as_deref());
+
         Box::pin(async move {
             match self.ask(Request::SpawnHolder(request), SPAWN_LIMIT).await? {
-                Reply::Holder { socket, .. } => Ok(HolderHandle { socket }),
+                Reply::Holder { socket, .. } => Ok(HolderHandle { socket, cwd }),
                 other => Err(unexpected(&other)),
             }
         })

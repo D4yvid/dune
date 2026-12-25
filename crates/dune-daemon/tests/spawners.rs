@@ -69,6 +69,7 @@ async fn the_launcher_spawner_sends_the_request_and_returns_the_socket() {
         .unwrap();
 
     assert_eq!(handle.socket, Path::new("/run/h.sock"));
+    assert_eq!(handle.cwd, Path::new("/work/scratch"));
 
     let sent = sent.await.unwrap();
 
@@ -155,6 +156,9 @@ async fn a_real_client_can_attach_right_after_the_readiness_probe() {
     fake.engine_argv = vec!["dune".into(), "acp".into(), "fake".into()];
 
     let handle = spawner.spawn_holder(fake).await.unwrap();
+
+    assert_eq!(handle.cwd, state.path().join("scratch/s_00000000000000aa"));
+
     let stream = tokio::net::UnixStream::connect(&handle.socket)
         .await
         .unwrap();

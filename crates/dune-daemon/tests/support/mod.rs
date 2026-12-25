@@ -23,6 +23,7 @@ use tokio_tungstenite::tungstenite::http::{HeaderValue, Request};
 
 pub mod fixtures;
 pub mod projects_env;
+pub mod sessions_env;
 mod ws_client;
 
 pub use ws_client::WsClient;
@@ -93,7 +94,11 @@ pub async fn start_with_limits(limits: Limits) -> TestServer {
 }
 
 pub async fn start_with(setup: Setup) -> TestServer {
-    let dir = tempfile::tempdir().unwrap();
+    start_in(tempfile::tempdir().unwrap(), setup).await
+}
+
+/// A server on the data directory `dir` (a fresh one, or one an earlier server used).
+pub async fn start_in(dir: TempDir, setup: Setup) -> TestServer {
     let data_dir: PathBuf = dir.path().to_owned();
     let store = Store::open(&data_dir.join("dune.db")).unwrap();
 

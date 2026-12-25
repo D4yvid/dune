@@ -16,6 +16,9 @@ pub type HolderRequest = dune_launcher::protocol::SpawnHolder;
 pub struct HolderHandle {
     /// The holder's Unix socket.
     pub socket: PathBuf,
+    /// The agent's working directory as the agent sees it (inside the sandbox, `/work/…`): the
+    /// `cwd` of its ACP session.
+    pub cwd: PathBuf,
 }
 
 /// Why a spawner call failed; each kind maps to an [`ErrorCode`].

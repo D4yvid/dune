@@ -500,6 +500,7 @@ dependencies = [
  "directories",
  "dune-acp",
  "dune-adapters",
+ "dune-core",
  "dune-launcher",
  "dune-proto",
  "dune-store",

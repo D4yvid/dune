@@ -20,6 +20,7 @@ clap = { version = "4.6.10", features = ["derive", "env"] }
 directories = "6.0.0"
 dune-acp = { version = "0.1.0", path = "../dune-acp" }
 dune-adapters = { version = "0.1.0", path = "../dune-adapters" }
+dune-core = { version = "0.1.0", path = "../dune-core" }
 dune-launcher = { version = "0.1.0", path = "../dune-launcher" }
 dune-proto = { version = "0.1.0", path = "../dune-proto" }
 dune-store = { version = "0.1.0", path = "../dune-store" }

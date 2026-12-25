@@ -1,0 +1,209 @@
+//! What the agent sends, folded into the session: transcript updates, permission requests, the
+//! replay point, and the end of the connection.
+
+use dune_acp::client::AcpEvent;
+use dune_proto::model::session::SessionState;
+use dune_store::sessions;
+use tokio::sync::mpsc::error::TryRecvError;
+
+use super::session::{Actor, Flow, Link};
+use crate::hub::now_ms;
+use crate::server::SharedState;
+
+/// The adapter's stderr line when its engine binary is missing: `dune-adapter: not found: <engine>`.
+const NOT_FOUND: &str = "dune-adapter: not found:";
+const LOST: &str = "lost the connection to the agent holder";
+
+impl Actor {
+    pub(super) async fn on_event(&mut self, app: &SharedState, event: AcpEvent) -> Flow {
+        match event {
+            AcpEvent::Update(params) => {
+                let changes = self.transcript.apply(&params);
+
+                self.persist.folded();
+                self.publish_items(app, &changes);
+                self.sync_meta(app).await;
+            }
+            AcpEvent::Permission { id, params } => {
+                let changes = self.transcript.push_permission(&id, &params);
+
+                self.permissions.insert(id.to_string(), id);
+                self.persist.folded();
+                self.publish_items(app, &changes);
+                self.set_state(app, SessionState::WaitingOwner, None).await;
+            }
+            AcpEvent::Orphan(message) => {
+                tracing::debug!(session = %self.row.id, %message, "response to no pending request");
+            }
+            AcpEvent::Seq(seq) => {
+                if self.persist.seq(seq) {
+                    self.save(app, false).await;
+                }
+            }
+            AcpEvent::Oversized { bytes } => {
+                let text = format!("an agent message of {bytes} bytes was too large and is lost");
+                let changes = self.transcript.push_error(text);
+
+                self.persist.folded();
+                self.publish_items(app, &changes);
+            }
+            AcpEvent::Exited(tail) => return self.on_exited(app, &tail).await,
+            AcpEvent::Disconnected => return self.on_lost(app).await,
+        }
+
+        Flow::Stay
+    }
+
+    /// Handles every event already queued: those of the lines before a prompt response, which
+    /// must be folded before the turn ends.
+    pub(super) async fn drain(&mut self, app: &SharedState) -> Flow {
+        loop {
+            let next = match self.events.as_mut() {
+                Some(events) => events.try_recv(),
+                None => return Flow::Stay,
+            };
+
+            let event = match next {
+                Ok(event) => event,
+                Err(TryRecvError::Empty) => return Flow::Stay,
+                Err(TryRecvError::Disconnected) => AcpEvent::Disconnected,
+            };
+
+            if self.on_event(app, event).await == Flow::Exit {
+                return Flow::Exit;
+            }
+        }
+    }
+
+    /// Keeps the title and the resume token the agent reported.
+    async fn sync_meta(&mut self, app: &SharedState) {
+        if self.transcript.resume_token != self.row.resume_token {
+            self.row.resume_token = self.transcript.resume_token.clone();
+            self.persist.touch();
+        }
+
+        let Some(title) = self.transcript.title.clone() else {
+            return;
+        };
+
+        if title == self.row.title {
+            return;
+        }
+
+        self.row.title = title.clone();
+        self.row.updated_at = now_ms();
+
+        let (id, now) = (self.row.id.clone(), self.row.updated_at);
+        let written = app
+            .store
+            .write(move |tx| sessions::set_title(tx, &id, &title, now))
+            .await;
+
+        if let Err(error) = written {
+            tracing::error!(%error, session = %self.row.id, "cannot store the session title");
+        }
+
+        self.announce(app);
+    }
+
+    /// Forgets the connection and everything that lived on it.
+    pub(super) fn drop_link(&mut self) {
+        self.link = Link::Down;
+        self.events = None;
+        self.turn = None;
+        self.permissions.clear();
+    }
+
+    async fn on_exited(&mut self, app: &SharedState, tail: &str) -> Flow {
+        self.drop_link();
+
+        if self.closing.is_some() {
+            return self.finish_close(app).await;
+        }
+
+        let (item, error) = exit_report(tail, &self.profile.engine);
+
+        self.fail(app, item, error).await;
+
+        Flow::Stay
+    }
+
+    /// The connection ended without the holder's exit frame, so the agent may still run. Task 12
+    /// re-attaches here (from the saved seq); until then the session goes to `error`, and the next
+    /// prompt spawns a new holder.
+    async fn on_lost(&mut self, app: &SharedState) -> Flow {
+        self.drop_link();
+
+        if self.closing.is_some() {
+            return self.finish_close(app).await;
+        }
+
+        self.fail(app, LOST.to_owned(), LOST.to_owned()).await;
+
+        Flow::Stay
+    }
+
+    /// Adds the `Error` item `item`, saves, and puts the session in `error` with `error`.
+    pub(super) async fn fail(&mut self, app: &SharedState, item: String, error: String) {
+        let changes = self.transcript.push_error(item);
+
+        self.publish_items(app, &changes);
+        self.persist.touch();
+        self.save(app, true).await;
+        self.set_state(app, SessionState::Error, Some(error)).await;
+    }
+}
+
+/// The `Error` item and the session error for an agent that exited with the stderr `tail`;
+/// `engine` names the engine when the adapter's not-found line does not.
+pub(super) fn exit_report(tail: &str, engine: &str) -> (String, String) {
+    let missing = tail
+        .lines()
+        .find_map(|line| line.trim().strip_prefix(NOT_FOUND));
+
+    if let Some(missing) = missing {
+        let name = Some(missing.trim())
+            .filter(|name| !name.is_empty())
+            .unwrap_or(engine);
+
+        let text = format!("{name} is not installed for the agent user");
+
+        return (text.clone(), text);
+    }
+
+    match tail.lines().map(str::trim).rfind(|line| !line.is_empty()) {
+        Some(line) => (format!("agent exited: {line}"), line.to_owned()),
+        None => ("agent exited".to_owned(), "the agent exited".to_owned()),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn an_exit_reports_the_last_stderr_line() {
+        assert_eq!(
+            exit_report("warming up\nboom\n\n", "acp-command"),
+            ("agent exited: boom".to_owned(), "boom".to_owned())
+        );
+        assert_eq!(
+            exit_report("  \n", "acp-command"),
+            ("agent exited".to_owned(), "the agent exited".to_owned())
+        );
+    }
+
+    #[test]
+    fn a_missing_engine_is_not_installed() {
+        let expected = "claude-code is not installed for the agent user".to_owned();
+
+        assert_eq!(
+            exit_report("dune-adapter: not found: claude-code\n", "codex"),
+            (expected.clone(), expected)
+        );
+        assert_eq!(
+            exit_report("dune-adapter: not found:\n", "codex").1,
+            "codex is not installed for the agent user"
+        );
+    }
+}

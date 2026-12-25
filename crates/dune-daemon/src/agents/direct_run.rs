@@ -2,13 +2,13 @@
 //! holder, each in its own process group.
 
 use std::ffi::{OsStr, OsString};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::process::Stdio;
 use std::time::{Duration, Instant};
 
 pub use dune_launcher::projects::read_capped;
 
-use super::{HolderHandle, SpawnError};
+use super::SpawnError;
 
 pub const SOCKET: &str = "hold.sock";
 const LOG: &str = "hold.log";
@@ -141,7 +141,7 @@ pub async fn start_holder(
     argv: &[OsString],
     env: Vec<(OsString, OsString)>,
     session_dir: &Path,
-) -> Result<HolderHandle, SpawnError> {
+) -> Result<PathBuf, SpawnError> {
     let internal =
         |what: &str, error: std::io::Error| SpawnError::Internal(format!("{what}: {error}"));
     let log_path = session_dir.join(LOG);
@@ -195,7 +195,7 @@ pub async fn start_holder(
                 let _ = child.wait().await;
             });
 
-            return Ok(HolderHandle { socket });
+            return Ok(socket);
         }
 
         if Instant::now() >= deadline {

@@ -19,6 +19,11 @@ const ETC_FILES: [&str; 6] = [
     "/etc/ssl",
 ];
 
+/// The work dir the sandbox shows for `project`, or for a projectless session.
+pub fn sandbox_work_dir(project: Option<&str>) -> PathBuf {
+    Path::new(SANDBOX_WORK).join(project.unwrap_or("scratch"))
+}
+
 /// What the session works in.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum WorkDir {
@@ -50,8 +55,8 @@ impl SandboxSpec {
     /// The work dir as the sandbox sees it.
     pub fn work_dir(&self) -> PathBuf {
         match &self.work {
-            WorkDir::Project { name, .. } => Path::new(SANDBOX_WORK).join(name),
-            WorkDir::Scratch { .. } => Path::new(SANDBOX_WORK).join("scratch"),
+            WorkDir::Project { name, .. } => sandbox_work_dir(Some(name)),
+            WorkDir::Scratch { .. } => sandbox_work_dir(None),
         }
     }
 

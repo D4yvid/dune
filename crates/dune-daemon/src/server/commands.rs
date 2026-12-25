@@ -5,7 +5,7 @@ use dune_proto::{Command, CommandFrame, Device, ErrorCode, ErrorData, Event, Rep
 use dune_store::{StoreError, devices};
 
 use super::SharedState;
-use crate::agents::{profiles, projects};
+use crate::agents::{manager, profiles, projects};
 use crate::hub::now_ms;
 
 pub(crate) const NOT_YET: &str = "this command is not available yet";
@@ -27,6 +27,11 @@ impl Failure {
         tracing::error!(error = %err, "command failed");
 
         Failure::new(ErrorCode::Internal, "internal error")
+    }
+
+    /// What the client is told.
+    pub(crate) fn message(&self) -> &str {
+        &self.message
     }
 }
 
@@ -78,11 +83,10 @@ async fn execute(state: &SharedState, command: Command) -> Result<Reply, Failure
         | Command::SessionClose { .. }
         | Command::SessionList { .. }
         | Command::SessionTranscript { .. }
-        | Command::PermissionAnswer { .. } => Err(if state.spawner.is_none() {
-            projects::unavailable()
-        } else {
-            Failure::new(ErrorCode::NotAvailable, NOT_YET)
-        }),
+        | Command::PermissionAnswer { .. } => match state.spawner {
+            Some(_) => manager::handle(state, command).await,
+            None => Err(projects::unavailable()),
+        },
         Command::Unknown => Err(Failure::new(ErrorCode::UnknownCommand, "unknown command")),
     }
 }
