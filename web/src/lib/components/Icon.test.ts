@@ -17,10 +17,19 @@ test('is an image named by its label when labelled', () => {
   expect(screen.getByRole('img', { name: 'Inbox' })).toBeInTheDocument();
 });
 
-test('defaults to 12px, which is 24px at 1x (one device pixel per icon pixel)', () => {
+test('the normal size, the default, is 18px', () => {
   const { container } = render(Icon, { name: 'server' });
 
-  expect(container.querySelector('svg')).toHaveAttribute('width', '24');
+  expect(container.querySelector('svg')).toHaveAttribute('width', '18');
+});
+
+test('the large size is 22px', () => {
+  const { container } = render(Icon, { name: 'server', size: 'large' });
+
+  expect(container.querySelector('svg')).toHaveAttribute('width', '22');
+});
+
+test('12px at 2x snaps to itself', () => {
   expect(snapIconSize(12, 2)).toBe(12);
 });
 

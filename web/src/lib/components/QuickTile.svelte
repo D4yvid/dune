@@ -11,7 +11,7 @@ let {
 </script>
 
 <a class="tile" {href}>
-  <span class="glyph"><Icon name={icon} size={24} /></span>
+  <span class="glyph"><Icon name={icon} size="large" /></span>
   <span class="text">
     <span class="name">{title}</span>
     <span class="desc">{description}</span>

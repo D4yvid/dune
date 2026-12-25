@@ -45,7 +45,7 @@ const groups: { key: string; title: string; icon: IconName; what: string; items:
     {#each groups as group (group.key)}
       <section class="group" aria-labelledby="{id}-{group.key}">
         <header class="head">
-          <span class="glyph"><Icon name={group.icon} size={24} /></span>
+          <span class="glyph"><Icon name={group.icon} size="large" /></span>
           <span class="text">
             <span class="name-row">
               <h2 class="name" id="{id}-{group.key}">{group.title}</h2>

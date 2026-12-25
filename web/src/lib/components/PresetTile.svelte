@@ -21,7 +21,7 @@ const pressed = $derived(state === 'mixed' ? 'mixed' : state === 'on');
 </script>
 
 <button type="button" class="tile" data-state={state} aria-pressed={pressed} {onclick}>
-  <span class="glyph"><Icon name={icon} size={24} /></span>
+  <span class="glyph"><Icon name={icon} size="large" /></span>
   <span class="text">
     <span class="name">{name}</span>
     <span class="desc">{description}</span>

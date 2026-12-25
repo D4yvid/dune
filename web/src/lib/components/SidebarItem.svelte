@@ -33,7 +33,7 @@ const current = $derived(active ? 'page' : undefined);
 
 {#snippet body()}
   {#if sub}<span class="branch" aria-hidden="true"><Icon name="indent-branch" /></span>{/if}
-  {#if icon}<Icon name={icon} size={18} snap={false} />{/if}
+  {#if icon}<Icon name={icon} />{/if}
   <span class="label">{@render children()}</span>
   {#if badge}<span class="badge">{@render badge()}</span>{/if}
 {/snippet}

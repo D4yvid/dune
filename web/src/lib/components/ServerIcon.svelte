@@ -40,7 +40,7 @@ const pip = $derived(pending > 99 ? '99+' : String(pending));
   {#if variant === 'project'}
     <Avatar name={label} {src} size={44} fit />
   {:else}
-    <Icon name={ICONS[variant]} size={24} />
+    <Icon name={ICONS[variant]} size="large" />
   {/if}
   {#if pending > 0}<span class="pip">{pip}</span>{/if}
   {#if working}<span class="dot" aria-hidden="true"></span>{/if}

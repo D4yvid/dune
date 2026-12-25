@@ -18,7 +18,7 @@ const sizes: TextSize[] = ['default', 'small', 'tiny'];
       <Badge tone="warn" {size}>plan</Badge>
       <Badge tone="red" {size}>3</Badge>
       <span class="text-{size}">text with <Mention agent="Tony" {size} /> inside</span>
-      <Icon name="server" {size} />
+      <Icon name="server" />
     </div>
   {/each}
 </KitSection>

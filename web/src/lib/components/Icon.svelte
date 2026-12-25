@@ -1,24 +1,29 @@
 <script lang="ts">
 import { type IconName, iconPaths } from '../icons/paths.ts';
-import { devicePixels, snapIconSize, TEXT_PX } from './pixel-grid.svelte.ts';
-import type { TextSize } from './text-size.ts';
+import { devicePixels, snapIconSize } from './pixel-grid.svelte.ts';
+
+/** The named icon sizes, in CSS pixels, drawn at exactly that size. */
+const NAMED = { normal: 18, large: 22 } as const;
 
 let {
   name,
-  size = 12,
+  size = 'normal',
   snap = true,
   label,
 }: {
   name: IconName;
-  /** A text size to sit beside, or a pixel target; snapped to whole device pixels. */
-  size?: TextSize | number;
+  /** 'normal' (18px) or 'large' (22px), exact; or a pixel target, snapped to whole device pixels. */
+  size?: keyof typeof NAMED | number;
   /** Off: keep the exact size, for a size chosen by eye that the grid would round away. */
   snap?: boolean;
   label?: string;
 } = $props();
 
-const target = $derived(typeof size === 'number' ? size : TEXT_PX[size]);
-const px = $derived(snap ? snapIconSize(target, devicePixels.ratio) : target);
+const px = $derived.by(() => {
+  if (typeof size === 'string') return NAMED[size];
+
+  return snap ? snapIconSize(size, devicePixels.ratio) : size;
+});
 </script>
 
 <svg
