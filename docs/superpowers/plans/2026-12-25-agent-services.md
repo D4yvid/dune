@@ -19,7 +19,7 @@
   - engine install;
   - project env build;
   - I/O sampling.
-- Every git command dune runs on a project, `git clone` included, runs as `dune-agent` inside that project's bubblewrap sandbox, with hooks off.
+- With the launcher, every git command dune runs on a project, `git clone` included, runs as the agent user inside that project's bubblewrap sandbox, with hooks off. The direct spawner (`--unsandboxed-agents`, dev only) runs the same git logic unsandboxed, with the same hardening flags.
 - `dune mcp` is a new role (crate `dune-mcp`). The engine starts it inside the sandbox as a stdio MCP server, so the file tools see exactly what the agent sees. Tools that need the daemon go over a token-checked Unix socket that the sandbox mounts read-only.
 - The daemon gains:
   - a process registry (a 10 s `/proc` walk under each registered holder);
@@ -68,10 +68,30 @@ The moe ADRs these follow:
   - work on `feature/agent-services`, branched from `master`;
   - merge into `master` by pull request only, with the owner's permission;
   - never commit to `main` or `master`.
-- Every source file ≤ 300 lines. Function cognitive complexity ≤ 15. Several daemon files are close to the limit (`agents/lifecycle.rs` 284, `agents/direct.rs` 284, `agents/turn.rs` 269, `server/session/mod.rs` 266). New behavior goes into new files, named in each task.
+- Every source file ≤ 300 lines. Function cognitive complexity ≤ 15. New behavior goes into new files, named in each task. Files near the limit are split by the first task that would push them over, into the file named here *(plan call)*:
+
+  | File (lines today) | Grown by Tasks | Split by | Extraction |
+  |---|---|---|---|
+  | `dune-daemon/src/agents/lifecycle.rs` (284) | 8, 11, 16, 18 | 8 | `agents/plan.rs` takes `Actor::plan` |
+  | `dune-daemon/src/agents/direct.rs` (284) | 7, 8, 14, 17 | 7 | `agents/direct_impl.rs` takes `impl Spawner for DirectSpawner` (fields become `pub(super)`) |
+  | `dune-daemon/src/agents/turn.rs` (269) | 12, 18 | 12 | `agents/turn_end.rs` takes `end_turn` and its helpers |
+  | `dune-daemon/src/server/mod.rs` (242) | 11, 12, 16, 17 | 11 | `server/state.rs` takes `AppState` and `open_state`; `server/services.rs` starts the background services (MCP listener, quota clock, registry, usage hub) |
+  | `dune-daemon/src/server/session/mod.rs` (266) | 17 | 17 | `session/frames.rs` takes `direct` and `error_event`; the usage handling is the new `session/usage.rs` |
+  | `dune-daemon/src/cli.rs` (238) | 9, 11, 13 | 9 | `cli/serve.rs` takes `ServeArgs` and its conversion to `ServerConfig` |
+  | `dune-adapters/src/serve.rs` (281) | 10, 18 | 10 | `serve.rs` becomes `serve/mod.rs`; `serve/session.rs` takes `new_session` and `start` |
+  | `dune-adapters/src/fake.rs` (256) | 8, 10, 16, 18 | 8 | `fake/dispatch.rs` takes the prompt dispatch out of `Backend::prompt`; each new prompt word is one arm there |
+  | `dune-launcher/src/holder.rs` (247) | 6, 11, 14 | 6 | `holder.rs` becomes `holder/mod.rs`; `holder/spec.rs` takes `holder_spec` |
+
+- **Every commit compiles and passes `scripts/verify.sh`.** A task that changes a shared type (a new enum variant, a new struct field, a new trait method) updates every user in every crate in the same commit, and its Files list names them. New struct fields that callers need not set get a default; new commands get a stub until the task that implements them.
+- Every new module is declared in its parent (`lib.rs`, `mod.rs`), and the task's Files list names that parent.
+- Every new `Spawner` method has a default body that returns `Err(SpawnError::NotAvailable(..))`, so test doubles and the other spawner keep compiling.
+- New daemon settings go into `ServerConfig::services: ServiceConfig`, a struct with a `Default` (created in Task 11). Later tasks add fields to `ServiceConfig` only, so no `ServerConfig { … }` literal changes after Task 11.
+- **Floats** are `f64` on the wire and in the store, never `f32`. Integer-to-float conversions avoid `as`: `f64::from(u32::try_from(x).unwrap_or(u32::MAX))`.
 - No `unwrap()`/`expect()` outside tests. Lock with `lock().unwrap_or_else(PoisonError::into_inner)`.
 - No `as` casts (use `From`/`TryFrom`; moe's `i as i8` becomes `i8::try_from`). `unsafe` is forbidden: use `rustix` and the `setpriv`/`bwrap` binaries.
 - Readability: a blank line before `return`, before and after `if` blocks, and after multi-line `let` statements.
+- **The dune binary path** is injectable everywhere it is used: serve takes `--dune-bin` (env `DUNE_BIN`, default `current_exe()`), like `dune launcher` already does, and the launcher passes its own `dune_bin` to serve as `DUNE_BIN`. In-process tests pass `env!("CARGO_BIN_EXE_dune")`, never the test binary.
+- **The agent user is configured, never hard-coded.** Every agent path (`/nix/var/nix/profiles/per-user/<agent>/profile`, `/home/<agent>`) is derived from the configured agent user: in the launcher from `Context::agent`, in the daemon from `ServiceConfig::agent_user` (serve's `--agent-user`, env `DUNE_AGENT_USER`, default `dune-agent`, passed by the launcher to serve). `dune-agent` below is that default.
 - TDD: every behavior starts with a failing test. The report shows the RED run.
 - Wire: additive only.
   - Add new commands, replies, events and fields; never rename.
@@ -88,8 +108,10 @@ The moe ADRs these follow:
   - one tokio task per session;
   - never hold a lock across an `.await` or a blocking wait, and never run a callback under a lock;
   - every buffer, channel and output is bounded.
-- **Git on projects:** every git command dune runs on a project repo runs as `dune-agent` inside that project's sandbox (`bwrap`), never as root and never unsandboxed. This covers `clone`, `worktree`, `merge-tree`, `commit-tree`, `update-ref`, `merge`, `branch` and `status`. Commands on an existing repo add `-c core.hooksPath=/dev/null -c core.fsmonitor=false`. Commits dune makes use `-c user.name=dune -c user.email=dune@localhost`.
-- **Engine installs** go only through the launcher, only for catalog ids, into the per-user profile `/nix/var/nix/profiles/per-user/dune-agent/profile`. The command is the one the plan 2 smoke proved: `nix profile add --profile /nix/var/nix/profiles/per-user/dune-agent/profile nixpkgs#<attr>`, run as `dune-agent` with `HOME=/home/dune-agent`. The launcher first creates the profile folder `/nix/var/nix/profiles/per-user/dune-agent` (owner `dune-agent`).
+- **Git on projects:** with the launcher, every git command dune runs on a project repo runs as the agent user inside that project's sandbox (`bwrap`), never as root and never unsandboxed. This covers `init`, the first commit, `clone`, `worktree`, `merge-tree`, `commit-tree`, `update-ref`, `merge`, `branch` and `status`. Every command gets `GIT_BASE_ARGS`: `-c core.hooksPath=/dev/null -c core.fsmonitor=false -c user.name=dune -c user.email=dune@localhost`.
+  - The direct spawner runs the same git logic (the shared `GitRun` code) unsandboxed, as the daemon user. That is acceptable only because the direct spawner is dev-only (`--unsandboxed-agents`, which already runs agents unsandboxed); its git still gets `GIT_BASE_ARGS` *(controller ruling)*.
+- **Engine installs** go only through the launcher, only for catalog ids, into the agent's per-user profile `/nix/var/nix/profiles/per-user/<agent>/profile`. The command is the one the plan 2 smoke proved, with the pinned nixpkgs: `nix profile add --impure --profile <profile> <nixpkgs pin>#<attr>`, run as the agent with `HOME=/home/<agent>` and `NIXPKGS_ALLOW_UNFREE=1` (`--impure` lets that variable reach the flake). The launcher first creates the profile folder `/nix/var/nix/profiles/per-user/<agent>` (owner the agent).
+- **Pinned nixpkgs** *(controller ruling)*: dune records one nixpkgs revision in its config and passes it to every Nix command it runs. The launcher's `--nixpkgs` (env `DUNE_NIXPKGS`) and serve's `ServiceConfig::nixpkgs` default to `DEFAULT_NIXPKGS = "github:NixOS/nixpkgs/<40-hex revision>"` in `dune_launcher::engines`. The implementer sets the revision to the commit of the nixpkgs channel the image ships, and records it in the report. A pure `check_nixpkgs(ref)` accepts only `^github:NixOS/nixpkgs/[0-9a-f]{40}$`. No Nix command uses the bare `nixpkgs` registry entry or an unpinned `getFlake`.
 - **MCP tokens:**
   - 32 random bytes, hex, new for every agent connection;
   - only the SHA-256 hex is stored;
@@ -123,10 +145,14 @@ The moe ADRs these follow:
 **Files:**
 - Create: `crates/dune-proto/src/model/engine.rs`, `crates/dune-proto/src/model/process.rs`
 - Modify: `crates/dune-proto/src/model/{mod.rs,session.rs}`, `command.rs`, `reply.rs`, `event.rs` (move the lenient decode helpers to `event/decode.rs` to stay ≤ 300 lines), `crates/dune-proto/tests/{export_ts.rs,golden.rs,lenient_session.rs,prop.rs}`, `web/src/lib/proto/*` (generated)
+- Modify in the daemon, so the commit compiles:
+  - `crates/dune-daemon/src/agents/profiles.rs`: `engine_name` maps `Antigravity` to `"antigravity"`; creating an `antigravity` profile answers `bad_request` `antigravity profiles arrive later` until Task 18;
+  - `crates/dune-daemon/src/agents/report.rs`: `state_name`, `wire` and `parse_state` know `sleeping`; the `Session` it builds sets the new fields (`mode` from the row once Task 2 lands, `ProjectRoot` and `None`s until then);
+  - `crates/dune-daemon/src/server/commands.rs`: `execute` answers every new command with `not_available` (the existing `NOT_YET` message) until the task that implements it replaces the arm.
 - Create goldens `crates/dune-proto/tests/golden/v1/`:
-  - `command-session-start-worktree.json`, `command-session-delete.json`, `command-project-init.json`, `command-usage-subscribe.json`;
-  - `result-session-merged.json`, `result-engine-available.json`, `result-process-list.json`, `result-usage-history.json`;
-  - `event-session-deleted.json`, `event-engine-progress.json`, `event-usage-sample.json`.
+  - commands: `command-session-start-worktree.json`, `command-session-delete.json`, `command-session-merge.json`, `command-session-switch-profile.json`, `command-project-init.json`, `command-project-env-build.json`, `command-engine-available.json`, `command-engine-install.json`, `command-engine-update.json`, `command-engine-remove.json`, `command-process-list.json`, `command-usage-subscribe.json`, `command-usage-unsubscribe.json`, `command-usage-history.json`;
+  - replies: `result-session-merged.json`, `result-project-env.json`, `result-engine-available.json`, `result-engine.json`, `result-process-list.json`, `result-usage-subscribed.json`, `result-usage-history.json`;
+  - events: `event-session-deleted.json`, `event-engine-updated.json`, `event-engine-progress.json`, `event-usage-sample.json`.
   
   Existing goldens that carry a `Session` gain the new fields.
 
@@ -139,16 +165,16 @@ The moe ADRs these follow:
     - `Session` gains, each `#[serde(default)]`: `mode: WorkMode`, `workdir: Option<String>`, `branch: Option<String>`, `base: Option<String>`, `sleep_until: Option<u64>` (unix ms).
     - `MergeResult { commit: Option<String>, conflicts: Vec<String>, uncommitted: u32 }`.
   - `model::engine`:
-    - `EngineState`, snake_case: `Absent`, `Installing`, `Installed`, `Failed`, `Manual` (no Nix: detected only).
-    - `EngineInfo { engine: EngineKind, name: String, package: Option<String>, state: EngineState, version: Option<String>, message: Option<String> }`.
+    - `EngineState`, snake_case: `Absent`, `Installing`, `Removing`, `Installed`, `Failed`, `Manual` (no Nix: detected only).
+    - `EngineInfo { engine: EngineKind, name: String, package: Option<String> /* the nixpkgs attribute */, state: EngineState, version: Option<String>, message: Option<String> }`.
   - `model::process`:
     - `ProcessRole`, kebab-case: `Serve`, `Hold`, `Agent`, `AcpAdapter`, `Mcp`, `TaskRun`, `Index`, `Ingest`, `Relay`, `Child`.
     - `ProcessView`, snake_case: `Live`, `History`.
     - `ProcessInfo { pid: u32, start_time: u64, role: ProcessRole, unix_user: String, parent: Option<u32>, session_id: Option<String>, project_id: Option<String>, command: String, started_at: u64, exited_at: Option<u64>, exit_status: Option<i32>, children: Vec<ProcessInfo> }`.
     - `UsageScope`, snake_case: `Total`, `Project`, `Agent`, `Session`, `Process`.
-    - `UsageNumbers { cpu_percent: f32, rss_bytes: u64, read_bytes_per_sec: Option<u64>, write_bytes_per_sec: Option<u64>, open_files: Option<u32> }`.
+    - `UsageNumbers { cpu_percent: f64, rss_bytes: u64, read_bytes_per_sec: Option<u64>, write_bytes_per_sec: Option<u64>, open_files: Option<u32> }`.
     - `ProcessUsage { pid: u32, role: ProcessRole, session_id: Option<String>, uptime_secs: u64, usage: UsageNumbers }`.
-    - `UsagePoint { minute: u64, cpu_avg: f32, rss_avg: u64, rss_max: u64, read_bytes: Option<u64>, write_bytes: Option<u64> }`.
+    - `UsagePoint { minute: u64, cpu_avg: f64, rss_avg: u64, rss_max: u64, read_bytes: Option<u64>, write_bytes: Option<u64> }`.
   - `Command` additions:
     - `session.start` gains `mode: Option<WorkMode>` and `base: Option<String>`;
     - `session.delete {session_id}`;
@@ -174,13 +200,13 @@ The moe ADRs these follow:
   - `Event` additions:
     - `session.deleted {session_id}`;
     - `engine.updated` (payload `EngineInfo`);
-    - `engine.progress {engine: EngineKind, line: String}`;
+    - `engine.progress {engine: EngineKind, line: String, skipped: u32}` (`skipped`: lines dropped since the previous progress event);
     - `usage.sample {subscription_id: String, at: u64, total: UsageNumbers, processes: Vec<ProcessUsage>}`.
 
     Each one goes through the lenient decoder.
 
 - [ ] **Step 1: Write the failing tests.**
-  - Round-trip every new golden through `decode_server`/`decode_client` and `try_encode_envelope`.
+  - Round-trip every new golden through `decode_server`/`decode_client` and `try_encode_envelope`. `golden.rs` also checks that every new command, reply and event kind has a golden.
   - In `lenient_session.rs`:
     - `"state":"sleeping"` decodes to `SessionState::Sleeping`;
     - `"mode":"hologram"` decodes to `WorkMode::Unknown`;
@@ -199,11 +225,14 @@ The moe ADRs these follow:
 **Files:**
 - Create: `crates/dune-store/migrations/0004_agent_services.sql`, `crates/dune-store/src/{sleeps.rs,processes.rs,usage.rs,sessions_more.rs}`
 - Modify: `crates/dune-store/src/{lib.rs,migrate.rs,sessions.rs}`
+- Modify, so the commit compiles (every `SessionRow { … }` literal sets the new fields: `mode: "project-root".into()`, `None`s, `cut: false`):
+  - `crates/dune-daemon/src/agents/{seed.rs,projects/tests.rs,reattach/tests.rs,persist/tests.rs}`;
+  - `crates/dune-store/tests/{chunk_slices.rs,chunks.rs,agents.rs}`.
 - Test: `crates/dune-store/tests/{services.rs,processes.rs}`, `crates/dune-store/tests/migrate.rs`
 
 **Interfaces:**
 - Produces:
-  - `SCHEMA_VERSION = 4`. The migration from v3 backs up to `.bak-v3`, as before.
+  - `SCHEMA_VERSION = 4`. The migration from v3 backs up to `.bak-v3`, as before. (Task 15 adds v5, `init_runs`.)
   - SQL:
     ```sql
     ALTER TABLE sessions ADD COLUMN mode TEXT NOT NULL DEFAULT 'project-root';
@@ -282,7 +311,8 @@ The moe ADRs these follow:
   - `choose_until(exact: Option<i64>, parsed: Option<i64>, now: i64) -> i64`: the parsed text first, then `exact`, else `now + FALLBACK_SLEEP_SECS`. Only values `> now` count.
   - `is_plan_limit(text) -> bool`, `is_context_limit(text) -> bool`, `is_codex_plan_limit(text) -> bool`, as in moe.
   - `turn_sleep(result: &serde_json::Value, limits: Option<&serde_json::Value>, now: i64) -> Option<i64>`. It reads the prompt response of a finished turn:
-    - With `_meta.dune.turnError {message, status}` (Claude): `None` when `is_context_limit(message)`. A sleep happens when `is_plan_limit(message)`, or when `status == 429` and `limits.status == "rejected"`. `exact` is `limits.resetsAt` when `limits.status == "rejected"`; the result is `choose_until(exact, parse_reset(message, now, None), now)`.
+    - With `_meta.dune.turnError {source: "codex", message, code}` (Codex): always `None`. Codex quota failures always arrive as `quotaError` (Task 4), so a Codex turn error never sleeps, whatever its message says *(controller ruling: Codex gets Codex's rules, not Claude's)*.
+    - With `_meta.dune.turnError {message, status}` and `source` `"claude"` or absent (Claude, and test agents): `None` when `is_context_limit(message)`. A sleep happens when `is_plan_limit(message)`, or when `status == 429` and `limits.status == "rejected"`. `exact` is `limits.resetsAt` when `limits.status == "rejected"`; the result is `choose_until(exact, parse_reset(message, now, None), now)`.
     - With `_meta.dune.quotaError {message, reportedAt}` (Codex): always a sleep. `exact` is the latest `resetsAt` of a `limits` window (`primary`/`secondary`) with `usedPercent >= 100`. The result is `exact`, else `parse_reset(message, min(reportedAt, now), None)`, else `reportedAt + FALLBACK_SLEEP_SECS`.
     - Anything else: `None`.
 
@@ -308,6 +338,7 @@ The moe ADRs these follow:
   - `a_codex_quota_error_uses_the_exhausted_window_reset`;
   - `a_replayed_codex_error_resolves_against_its_report_time`;
   - `a_result_without_dune_meta_never_sleeps`;
+  - `a_codex_turn_error_never_sleeps_even_with_a_plan_limit_message` (`turnError {"source":"codex","message":"You've hit your usage limit","code":"x"}` → `None`);
   - `wake_sends_the_queue_then_continues_a_cut_turn`.
 
   Run: `cargo nextest run -p dune-core --test quota`. Expected: FAIL.
@@ -324,7 +355,7 @@ The moe ADRs these follow:
 
 **Interfaces:**
 - Produces the carry-over from plan 2: restore `_meta.dune.turnError`, which was dropped in the Claude port.
-  - Claude: a `result` with `is_error: true` whose stop reason is `end_turn` gets `_meta.dune.turnError = {"message": <result text>, "status": <api_error_status or null>, "noStopReason": <stop_reason is null and the result text is blank>}` in its prompt response. Build the response with the meta before `turn.record`. The existing `error` update stays. A cancelled turn has no `turnError`.
+  - Claude: a `result` with `is_error: true` whose stop reason is `end_turn` gets `_meta.dune.turnError = {"source": "claude", "message": <result text>, "status": <api_error_status or null>, "noStopReason": <stop_reason is null and the result text is blank>}` in its prompt response. Build the response with the meta before `turn.record`. The existing `error` update stays. A cancelled turn has no `turnError`.
   - Codex (`codex/quota.rs`, ported):
     - `codex_quota_error(error: &Value) -> Option<String>`;
     - `quota_metadata(message: String, reported_at: Option<i64>) -> Value` gives `{"message","reportedAt"}`.
@@ -333,15 +364,15 @@ The moe ADRs these follow:
     - a failed `turn/completed` with a quota error answers `{"stopReason":"end_turn","_meta":{"dune":{"quotaError":…}}}`;
     - an `error` notification with `usageLimitExceeded` is held until the turn completes;
     - a `turn/start` refused with `usageLimitExceeded` answers the prompt with `quotaError`, not an RPC error;
-    - a failed non-quota turn gets `_meta.dune.turnError {"message","code"}`.
+    - a failed non-quota turn gets `_meta.dune.turnError {"source":"codex","message","code"}`.
 
 - [ ] **Step 1: Write the failing tests.**
-  - `a_failed_claude_result_carries_the_turn_error`: plan-limit fixture with `api_error_status: 429` → `turnError.status == 429`, the message contains `resets`.
+  - `a_failed_claude_result_carries_the_turn_error`: plan-limit fixture with `api_error_status: 429` → `turnError.source == "claude"`, `turnError.status == 429`, the message contains `resets`.
   - `a_cancelled_claude_turn_has_no_turn_error`.
   - Port moe's:
     - `a_codex_quota_rejection_at_turn_start_is_replayable`;
     - `a_codex_quota_notification_is_reported_on_the_failed_turn`;
-    - `a_failed_codex_turn_without_quota_carries_the_turn_error`;
+    - `a_failed_codex_turn_without_quota_carries_the_turn_error` (with `source: "codex"`);
     - `a_rate_limited_codex_error_is_not_a_quota_error` (`rateLimitExceeded` → `None`).
 
   Run: `cargo nextest run -p dune-adapters --test claude --test codex`. Expected: FAIL.
@@ -360,26 +391,28 @@ The moe ADRs these follow:
 - Produces the carry-over from plan 2: `git clone` no longer runs unsandboxed.
   - `sandbox::WorkDir` gains `Repo { source: PathBuf, name: String, worktrees: Option<PathBuf> }`. It binds `source` at `/work/<name>` and, when set, `worktrees` at `/work/.dune-worktrees/<name>`, read-write. The chdir is `/work/<name>`. It is for launcher git commands, never for agents.
   - `sandboxed::sandboxed_command(ctx: &Context, spec: &SandboxSpec, argv: &[OsString]) -> Vec<OsString>` returns `agent_command(ctx, [bwrap, sandbox_argv(spec)…, "--", argv…])`.
-  - `sandboxed::run_sandboxed(ctx, spec, argv, limit: Duration) -> Result<Output, Failure>`, where `Output { stdout: String, status: i32 }`:
-    - stdout is capped at 1 MiB and stderr at 64 KiB;
-    - the process group is killed at `limit`;
-    - `Failure` moves here from `projects.rs`.
-  - `pub const GIT_HARDENING: [&str; 4] = ["-c", "core.hooksPath=/dev/null", "-c", "core.fsmonitor=false"];` for commands on existing repos.
+  - `sandboxed::run_sandboxed(ctx, spec, argv, limit: Duration) -> Result<Output, Failure>`, where `Output { stdout: String, stderr_tail: String, status: i32 }`:
+    - stdout is capped at 1 MiB and stderr at 64 KiB; `stderr_tail` is its last 4 KiB;
+    - a process that ran and exited, with any status, is `Ok(Output)`: callers read `status` (git uses exit 1 for answers such as "not an ancestor" or "conflicts");
+    - `Err(Failure)` only when it could not start, or when it hit `limit` (the process group is then killed).
+  - `Failure` moves here from `projects.rs` and becomes `pub struct Failure { pub kind: FailureKind, pub message: String }`, where `FailureKind` is `BadRequest`, `Failed` or `TimedOut` *(plan call)*. Public constructors `Failure::bad_request(msg)`, `Failure::failed(msg)`, `Failure::timed_out(msg)` and `Output::new(stdout, stderr_tail, status)` let the daemon's direct runner (Task 7) build them. The server maps the kinds to `bad_request`, `failed` and `failed` (`<what> timed out`).
+  - `pub const GIT_BASE_ARGS: [&str; 8] = ["-c", "core.hooksPath=/dev/null", "-c", "core.fsmonitor=false", "-c", "user.name=dune", "-c", "user.email=dune@localhost"];`, put before every git subcommand dune runs.
   - `projects::clone` now runs these steps:
     1. `mkdir` `<root>/<name>` as the agent (unchanged).
-    2. `run_sandboxed` with `WorkDir::Repo { source: <root>/<name>, worktrees: None }`, no account, and `git clone --quiet -- <url> /work/<name>` (cloning into the empty folder).
-    3. On any failure (not only a timeout), remove the folder it made. The reply stays `failed` with git's stderr tail.
+    2. `run_sandboxed` with `WorkDir::Repo { source: <root>/<name>, worktrees: None }`, no account, and `git <GIT_BASE_ARGS> clone --quiet -- <url> /work/<name>` (cloning into the empty folder).
+    3. On any failure (a non-zero status, a start failure or a timeout), remove the folder it made. The reply stays `failed` with `stderr_tail`.
   - The sandbox keeps the network (core spec §7).
   - Tests run with a `bwrap` stand-in, `fake-bwrap.sh`. It applies each `--bind SRC DST`/`--ro-bind SRC DST` by rewriting a `DST` prefix in the later arguments and in `--chdir`. It ignores every other option and execs the command after `--`. The real argv is pinned by the golden tests and the Docker smoke.
 
 - [ ] **Step 1: Write the failing tests.**
   - `sandbox.rs`:
-    - `the_clone_runs_git_inside_bwrap_as_the_agent`, an exact vector: `setpriv … sh -c 'umask 022 && exec "$@"' sh <bwrap> --die-with-parent … --bind <root>/<name> /work/<name> --chdir /work/<name> … -- <git> clone --quiet -- <url> /work/<name>`;
+    - `the_clone_runs_git_inside_bwrap_as_the_agent`, an exact vector: `setpriv … sh -c 'umask 022 && exec "$@"' sh <bwrap> --die-with-parent … --bind <root>/<name> /work/<name> --chdir /work/<name> … -- <git> <GIT_BASE_ARGS> clone --quiet -- <url> /work/<name>`;
     - `the_clone_sandbox_binds_no_account_and_no_other_project`.
   - `projects.rs` (fake setpriv and fake bwrap, real git, a local bare repo served through a `file://` stand-in made with `GIT_ALLOW_PROTOCOL` set only in the test):
     - `a_clone_lands_in_the_project_folder`;
     - `a_failed_clone_removes_the_folder_it_made`;
-    - `a_timed_out_clone_removes_the_folder_it_made`.
+    - `a_timed_out_clone_removes_the_folder_it_made`;
+    - `a_non_zero_exit_is_an_output_not_a_failure` (`run_sandboxed` of `sh -c 'echo x >&2; exit 3'` → `Ok`, `status == 3`, `stderr_tail == "x\n"`).
 
   Run: `cargo nextest run -p dune-launcher`. Expected: FAIL.
 - [ ] **Step 2: Implement it.**
@@ -389,12 +422,13 @@ The moe ADRs these follow:
 ### Task 6: Worktree and delete ops in the launcher
 
 **Files:**
-- Create: `crates/dune-launcher/src/worktrees/{mod.rs,merge.rs,parse.rs}`, `crates/dune-launcher/src/delete.rs`, `crates/dune-launcher/src/protocol/reply.rs` (move `Reply` and `RawReply` out of `protocol.rs`, which becomes `protocol/mod.rs`)
-- Modify: `crates/dune-launcher/src/{policy.rs,sandbox.rs,holder.rs,server.rs,projects.rs}`
-- Test: `crates/dune-launcher/tests/{worktrees.rs,merge.rs,delete.rs,policy.rs,sandbox.rs,protocol.rs}`
+- Create: `crates/dune-launcher/src/worktrees/{mod.rs,merge.rs,parse.rs}`, `crates/dune-launcher/src/delete.rs`, `crates/dune-launcher/src/protocol/reply.rs` (move `Reply` and `RawReply` out of `protocol.rs`, which becomes `protocol/mod.rs`), `crates/dune-launcher/src/holder/spec.rs` (`holder.rs` becomes `holder/mod.rs`; `holder_spec` moves to `spec.rs`)
+- Modify: `crates/dune-launcher/src/{lib.rs (pub mod worktrees; pub mod delete),policy.rs,sandbox.rs,server.rs,projects.rs}`
+- Modify, so the commit compiles (every `SpawnHolder { … }` literal sets `worktree: false`): `crates/dune-daemon/src/agents/lifecycle.rs`, `crates/dune-daemon/tests/support/spawner_env.rs`, `crates/dune-daemon/tests/launcher_support/mod.rs`, `crates/dune-launcher/tests/{protocol.rs,server.rs}`
+- Test: `crates/dune-launcher/tests/{worktrees.rs,merge.rs,delete.rs,policy.rs,sandbox.rs,protocol.rs,projects.rs}`
 
 **Interfaces:**
-- Consumes: Task 5 `run_sandboxed`, `GIT_HARDENING`, `WorkDir::Repo`.
+- Consumes: Task 5 `run_sandboxed`, `Output`, `Failure`, `GIT_BASE_ARGS`, `WorkDir::Repo`.
 - Produces:
   - **Layout** *(plan call: outside the project folder, so project-root sessions and tools never see other sessions' trees, and `git worktree --relative-paths` stays valid both on the host and in the sandbox)*:
     - worktrees live at `<root>/.dune-worktrees/<name>/<session>`;
@@ -412,42 +446,44 @@ The moe ADRs these follow:
     - `SpawnHolder` gains `#[serde(default)] worktree: bool`. With it, `holder_spec` builds `WorkDir::Worktree` from `project_dir` and `worktree_dir`.
   - **Protocol** (`Request`):
     - `CreateWorktree {project, session, base}` → `Reply::Worktree { workdir: PathBuf, branch: String }` (`{"ok":true,"workdir":…,"branch":…}`). `workdir` is the sandbox path.
-    - `MergeWorktree {project, session, base}` → `Reply::Merged(MergeOutcome)`, where `MergeOutcome { commit: Option<String>, conflicts: Vec<String>, uncommitted: u32, packages_changed: bool }` (`{"ok":true,"merge":{…}}`).
-    - `DeleteSession {session, project: Option<String>}` → `Reply::Deleted { kept_branch: bool }` (`{"ok":true,"deleted":true,"kept_branch":…}`).
+    - `MergeWorktree {project, session, base, #[serde(default)] into: Option<String>}` → `Reply::Merged(MergeOutcome)`, where `MergeOutcome { commit: Option<String>, conflicts: Vec<String>, uncommitted: u32, packages_changed: bool }` (`{"ok":true,"merge":{…}}`). `into` names a worktree session whose branch is `base`; only `/init` (Task 15) sets it.
+    - `DeleteSession {session, project: Option<String>, #[serde(default)] worktree_base: Option<String>}` → `Reply::Deleted { kept_branch: bool }` (`{"ok":true,"deleted":true,"kept_branch":…}`). `worktree_base` is set only for a worktree session, and is its base *(plan call: a project-root session runs no worktree or branch commands)*.
   - **Git runner seam,** so the direct spawner (Task 8) runs the same logic:
-    - `trait GitRun: Send + Sync { fn git<'a>(&'a self, args: Vec<OsString>, limit: Duration) -> BoxFuture<'a, Result<Output, Failure>>; }`;
+    - `trait GitRun: Send + Sync { fn git<'a>(&'a self, args: Vec<OsString>, limit: Duration) -> BoxFuture<'a, Result<Output, Failure>>; fn prepare<'a>(&'a self) -> BoxFuture<'a, Result<(), Failure>>; }`. `prepare` makes `<root>/.dune-worktrees/<name>` (and `<root>/.dune-worktrees`) exist before anything binds it;
     - `RepoPaths { repo: PathBuf, worktrees: PathBuf }`: the paths as the runner sees them;
-    - the launcher runner prepends `GIT_HARDENING` and runs in `WorkDir::Repo`.
+    - the launcher runner prepends `GIT_BASE_ARGS` and runs in `WorkDir::Repo`. Its `prepare` runs `mkdir -p` as the agent (the same agent `mkdir` the clone uses), outside bwrap, on the host paths checked by `worktree_dir`'s rules.
   - **Worktree functions:**
-    - `worktrees::create(run: &dyn GitRun, paths: &RepoPaths, session, base) -> Result<String, Failure>`: `rev-parse --verify refs/heads/<base>^{commit}`, then `worktree add --relative-paths -b dune/<s> <worktrees>/<s> <base>`.
-    - `worktrees::merge(run, paths, session, base) -> Result<MergeOutcome, MergeRefusal>` (`merge.rs`):
+    - `worktrees::create(run: &dyn GitRun, paths: &RepoPaths, session, base) -> Result<String, Failure>`: `run.prepare()`, then `rev-parse --verify refs/heads/<base>^{commit}` (a non-zero status is `Failure::bad_request("unknown base <base>")`), then `worktree add --relative-paths -b dune/<s> <worktrees>/<s> <base>` (non-zero: `Failure::failed(stderr_tail)`).
+    - `worktrees::merge(run, paths, session, base, into: Option<&str>) -> Result<MergeOutcome, MergeRefusal>` (`merge.rs`). `MergeRefusal` is `Dirty`, `CheckedOut` or `Failed(Failure)` (a git step that failed unexpectedly, or a timeout):
       1. If `merge-base --is-ancestor dune/<s> <base>`, stop: `commit: None`.
       2. Run `merge-tree --write-tree --name-only --no-messages <base> dune/<s>`. Exit 1 means conflicts: return them, change nothing.
       3. Run `commit-tree <tree> -p <base> -p dune/<s> -m "Merge branch 'dune/<s>' into <base>"`.
       4. Advance the base:
          - checked out in the project folder: `status --porcelain --untracked-files=no` must be empty (else `MergeRefusal::Dirty`), then `merge --ff-only <commit>` there;
+         - checked out in the worktree of `into`: the same clean check there (else `Dirty`), then `merge --ff-only <commit>` in that worktree;
          - checked out in another worktree (`worktree list --porcelain`): `MergeRefusal::CheckedOut`;
          - else `update-ref refs/heads/<base> <commit> <old>`.
       5. `uncommitted` = the lines of `status --porcelain` in the session's worktree.
       6. `packages_changed` = `diff --name-only <old> <commit> -- .dune/packages.nix` is not empty.
 
-      The server maps `MergeRefusal` to `conflict` with these messages:
-      - `the project folder has uncommitted changes on <base>`;
+      The server maps `MergeRefusal` to `conflict` with these messages, and `Failed(f)` to `f`'s kind:
+      - `the project folder has uncommitted changes on <base>` (or `the worktree of <into> has uncommitted changes`);
       - `<base> is checked out in another worktree`.
-    - `worktrees::remove(run, paths, session) -> Result<bool /* kept_branch */, Failure>`:
-      1. `worktree remove --force`;
+    - `worktrees::remove(run, paths, session, base) -> Result<bool /* kept_branch */, Failure>`:
+      1. `worktree remove --force` (a missing worktree is not an error);
       2. `remove_tree` of what is left;
       3. `worktree prune`;
-      4. `branch -d dune/<s>`: refused when unmerged, which keeps the branch and returns `true`.
+      4. `rev-parse --verify --quiet refs/heads/dune/<s>`: no branch returns `false`;
+      5. `merge-base --is-ancestor dune/<s> <base>`: merged runs `branch -D dune/<s>` and returns `false`; unmerged (or a missing base) keeps the branch and returns `true` *(plan call: `branch -d` checks against HEAD, not the base)*.
     - `parse.rs` holds the pure output parsers: the merge-tree output, porcelain counts, worktree list.
   - **Delete** (`delete.rs`):
     1. kill the holder group (as `KillHolder` does);
     2. remove the session dir;
     3. `remove_tree(agent_home, ["scratch"], session)`;
-    4. with a project, `worktrees::remove`.
+    4. with a project and a `worktree_base`, `worktrees::remove(…, worktree_base)`.
 
     *(Plan call: delete keeps an unmerged branch, so no committed work is lost; the reply says so.)*
-  - `projects::create` also makes a first commit, `git -c user.name=dune -c user.email=dune@localhost commit --allow-empty -m "chore: start the project"`, on `main` (`git init -b main`). Worktrees need a base commit.
+  - `projects::create` runs `git init -b main` and a first commit, `git <GIT_BASE_ARGS> commit --allow-empty -m "chore: start the project"`, through the launcher `GitRun` (sandboxed, `WorkDir::Repo`), after the agent `mkdir` *(controller ruling)*. Worktrees need a base commit. A failed step removes the folder, as a failed clone does.
 
 - [ ] **Step 1: Write the failing tests.** Use fake setpriv and fake bwrap with a real git, as in Task 5.
   - `policy.rs`:
@@ -458,7 +494,8 @@ The moe ADRs these follow:
   - `protocol.rs`: the three new requests and replies round-trip, and `worktree` defaults to `false`.
   - `worktrees.rs`:
     - `a_worktree_is_made_on_its_own_branch_from_the_base`;
-    - `a_missing_base_is_a_bad_request`;
+    - `the_first_worktree_of_a_project_creates_its_folder` (no `<root>/.dune-worktrees` before; the agent `mkdir` comes before the bwrap argv);
+    - `a_missing_base_is_a_bad_request` (`FailureKind::BadRequest`);
     - `the_worktree_git_file_is_relative`.
   - `merge.rs`:
     - `a_clean_branch_merges_into_a_base_nobody_has_checked_out`;
@@ -469,12 +506,17 @@ The moe ADRs these follow:
     - `an_already_merged_branch_reports_no_commit`;
     - `uncommitted_worktree_files_are_counted`;
     - `a_merge_reports_a_changed_package_set`;
+    - `a_merge_into_the_worktree_named_by_into_fast_forwards_it`;
     - `git_runs_with_hooks_off`: the repo's `.git/config` sets `core.hooksPath` to a dir with a `post-merge` hook that writes a marker; after a merge the marker is absent.
   - `delete.rs`:
-    - `delete_removes_the_scratch_the_worktree_and_a_merged_branch`;
+    - `delete_removes_the_scratch_the_worktree_and_a_merged_branch` (merged into the base while HEAD is elsewhere);
     - `delete_keeps_an_unmerged_branch`;
+    - `deleting_a_project_root_session_runs_no_git` (no `worktree_base`: the fake git logs nothing);
+    - `a_missing_branch_is_not_reported_as_kept`;
     - `deleting_a_session_with_nothing_left_is_ok`.
-  - `projects.rs`: `a_created_project_has_a_first_commit_on_main`.
+  - `projects.rs`:
+    - `a_created_project_has_a_first_commit_on_main`;
+    - `the_init_and_first_commit_run_inside_bwrap` (exact vectors).
 
   Run: `cargo nextest run -p dune-launcher`. Expected: FAIL.
 - [ ] **Step 2: Implement it.** Each git step is one `GitRun` call whose output a `parse.rs` function reads. No function over complexity 15.
@@ -484,19 +526,22 @@ The moe ADRs these follow:
 ### Task 7: Session delete in the daemon
 
 **Files:**
-- Create: `crates/dune-daemon/src/agents/delete.rs`
-- Modify: `crates/dune-daemon/src/agents/{spawner.rs,launcher.rs,manager.rs,routes.rs,mod.rs}`, `crates/dune-daemon/src/agents/direct_fs.rs` (scratch and worktree removal for the direct spawner), `crates/dune-daemon/src/server/commands.rs`
+- Create:
+  - `crates/dune-daemon/src/agents/delete.rs`;
+  - `crates/dune-daemon/src/agents/direct_git.rs`: the direct spawner's `GitRun` (runs git on host paths with `GIT_BASE_ARGS`, unsandboxed: dev only, see Global Constraints; `prepare` is `create_dir_all`), built with the public `Output`/`Failure` constructors. Task 8 reuses it;
+  - `crates/dune-daemon/src/agents/direct_impl.rs`: `impl Spawner for DirectSpawner` moves here from `direct.rs` (extraction).
+- Modify: `crates/dune-daemon/src/agents/{spawner.rs,launcher.rs,manager.rs,routes.rs,mod.rs (mod delete, direct_git, direct_impl),direct.rs}`, `crates/dune-daemon/src/agents/direct_fs.rs` (scratch removal, and worktree removal through `worktrees::remove` with `direct_git`), `crates/dune-daemon/src/server/commands.rs`
 - Test: `crates/dune-daemon/tests/sessions_delete.rs`
 
 **Interfaces:**
-- Consumes: Task 6 `DeleteSession`, Task 2 `delete_session`.
+- Consumes: Task 6 `DeleteSession`, `worktrees::remove`, `GitRun`; Task 5 `Output`/`Failure` constructors; Task 2 `delete_session`.
 - Produces the carry-over from plan 2: `session.delete`.
-  - `Spawner::delete_session<'a>(&'a self, session: &'a str, project: Option<&'a str>) -> SpawnFuture<'a, bool>` returns `kept_branch`. The default is `Err(SpawnError::NotAvailable(..))`, from the new variant `SpawnError::NotAvailable(String)`, which maps to `ErrorCode::NotAvailable`. `LauncherSpawner` and `DirectSpawner` implement it.
+  - `Spawner::delete_session<'a>(&'a self, session: &'a str, project: Option<&'a str>, worktree_base: Option<&'a str>) -> SpawnFuture<'a, bool>` returns `kept_branch`. The daemon passes `worktree_base` only for a `worktree` row (its `base_branch`). The default is `Err(SpawnError::NotAvailable(..))`, from the new variant `SpawnError::NotAvailable(String)`, which maps to `ErrorCode::NotAvailable`. `LauncherSpawner` and `DirectSpawner` implement it.
   - `SessionManager` gains `deleting: Mutex<HashSet<String>>`. While an id is listed, `revive` and re-attach refuse it with `conflict` `the session is being deleted`.
   - `session.delete {session_id}` runs these steps:
     1. mark it as deleting;
     2. close it through its task, as `session.close` does (a working turn is cancelled by the kill);
-    3. `spawner.delete_session(id, project folder)`;
+    3. `spawner.delete_session(id, project folder, base_branch of a worktree row)`;
     4. `sessions::delete_session`;
     5. publish `session.deleted {session_id}`;
     6. unmark;
@@ -507,6 +552,7 @@ The moe ADRs these follow:
 
 - [ ] **Step 1: Write the failing tests.** Use the direct spawner and `dune acp fake`.
   - `delete_removes_the_row_the_transcript_and_the_scratch_dir`;
+  - `delete_of_a_project_session_leaves_the_project_folder_alone`;
   - `close_keeps_the_scratch_dir_and_delete_removes_it`;
   - `deleting_a_working_session_stops_its_agent_first` (`sleep 30`, then delete: the holder socket is gone and the agent pid is dead);
   - `a_prompt_during_a_delete_is_refused_and_does_not_revive_it`: a spawner double that holds `delete_session` until released, a prompt in between gets `conflict`, and after release `session.list` lacks the id;
@@ -522,21 +568,29 @@ The moe ADRs these follow:
 ### Task 8: Worktree sessions and merge back
 
 **Files:**
-- Create: `crates/dune-daemon/src/agents/{worktree.rs,direct_work.rs}` (`direct_work.rs` also gives the direct spawner's `create_project` the first commit of Task 6), `crates/dune-adapters/src/fake/pwd.rs`
-- Modify: `crates/dune-daemon/src/agents/{seed.rs,lifecycle.rs (plan(): `worktree`),report.rs (wire: mode, workdir, branch, base),spawner.rs,launcher.rs,direct.rs,routes.rs}`, `crates/dune-adapters/src/fake.rs`, `crates/dune-daemon/src/server/commands.rs`
+- Create:
+  - `crates/dune-daemon/src/agents/{worktree.rs,direct_work.rs}` (`direct_work.rs` also gives the direct spawner's `create_project` the init and first commit of Task 6, through `direct_git`);
+  - `crates/dune-daemon/src/agents/plan.rs`: `Actor::plan` moves here from `lifecycle.rs` (extraction), and gains `worktree`;
+  - `crates/dune-adapters/src/fake/pwd.rs`;
+  - `crates/dune-adapters/src/fake/dispatch.rs`: the prompt dispatch moves here from `fake.rs` (extraction).
+- Modify:
+  - `crates/dune-daemon/src/agents/{mod.rs (mod worktree, direct_work, plan),seed.rs,lifecycle.rs,report.rs (wire: mode, workdir, branch, base),spawner.rs,launcher.rs,direct_impl.rs,routes.rs}`;
+  - `crates/dune-adapters/src/{fake.rs (mod dispatch, pwd),fake_script.rs (Script::Pwd)}`;
+  - `crates/dune-daemon/src/server/commands.rs`.
 - Test: `crates/dune-daemon/tests/sessions_worktree.rs`
 
 **Interfaces:**
-- Consumes: Task 6 (`worktrees::{create, merge}`, `GitRun`, `RepoPaths`, protocol), Task 2 columns.
+- Consumes: Task 6 (`worktrees::{create, merge}`, `GitRun`, `RepoPaths`, protocol), Task 7 `direct_git`, Task 2 columns.
 - Produces:
   - `Spawner::create_worktree<'a>(&'a self, project: &'a str, session: &'a str, base: &'a str) -> SpawnFuture<'a, WorktreeHandle>`, where `WorktreeHandle { workdir: PathBuf, branch: String }`.
-  - `Spawner::merge_worktree<'a>(&'a self, project, session, base) -> SpawnFuture<'a, MergeOutcome>`.
-  - `DirectSpawner` implements both in `direct_work.rs`, with a `GitRun` that runs git directly and `RepoPaths` on host paths.
+  - `Spawner::merge_worktree<'a>(&'a self, project, session, base, into: Option<&'a str>) -> SpawnFuture<'a, MergeOutcome>`.
+  - Both default to `NotAvailable`. `DirectSpawner` implements both in `direct_work.rs`, with `direct_git` and `RepoPaths` on host paths.
+  - `worktree::merge_session(state, session_id, into: Option<&str>) -> Result<MergeResult, Failure>`: the in-process merge that `session.merge` calls (with `into: None`) and Task 15 calls.
   - `session.start` with `mode: worktree`:
     - it needs a project, else `bad_request` `a worktree session needs a project`;
     - `base` defaults to the project's current branch, read from `<project path>/.git/HEAD`; a detached HEAD is `bad_request` `the project has no current branch; pass base`;
     - the worktree is created before the row is inserted, and the row stores `mode = 'worktree'`, `workdir`, `branch` and `base_branch`;
-    - if the insert fails, it calls `delete_session` to clean up;
+    - if the insert fails, it calls `delete_session(id, project, Some(base))` to clean up;
     - the holder request sets `worktree: true`.
   - A project-root session records `workdir` (the holder's `cwd`) at its first connect.
   - `session.merge {session_id}` → `Reply::SessionMerged { result: MergeResult }`:
@@ -544,7 +598,7 @@ The moe ADRs these follow:
     - refusals keep the launcher's `conflict` message;
     - it runs whatever the session's state is (only committed work merges);
     - `waits()` includes it.
-  - `packages_changed` is handed to Task 14 through `worktree::after_merge(state, project)`, which is a no-op until Task 14.
+  - After every successful merge, `merge_session` calls `worktree::after_merge(state, project, &MergeOutcome)`, which is a no-op until Task 14. Task 14 reads `packages_changed` from the outcome there.
   - No notice to the other sessions on the same base in milestone 1 *(plan call: "the agents of the feature" arrive with work items in milestone 2; the sync tool works without it)*.
   - Fake agent: the prompt `pwd` answers `cwd: <current dir>`.
 
@@ -552,7 +606,7 @@ The moe ADRs these follow:
   - `a_worktree_session_runs_in_its_own_worktree_on_its_branch`: the `pwd` echo ends with `.dune-worktrees/<project>/<session>`, and `git branch --show-current` there is `dune/<session>`.
   - `the_base_defaults_to_the_projects_current_branch`.
   - `a_worktree_session_needs_a_project`.
-  - `a_bad_base_is_a_bad_request`.
+  - `a_bad_base_is_a_bad_request` (the launcher's `FailureKind::BadRequest` reaches the client as `bad_request`).
   - `merge_brings_the_sessions_commits_into_the_base`: the test commits in the worktree with git, merges, then `git log main` shows the commit.
   - `merging_a_project_root_session_is_a_bad_request`.
   - `close_keeps_the_worktree_and_a_reopened_session_works_in_it`.
@@ -567,8 +621,8 @@ The moe ADRs these follow:
 ### Task 9: The dune MCP server (`dune mcp`) and its file tools
 
 **Files:**
-- Create: `crates/dune-mcp/{Cargo.toml,src/lib.rs,src/protocol.rs,src/server.rs,src/paths.rs,src/bridge.rs,src/tools/mod.rs,src/tools/search.rs,src/tools/find.rs,src/tools/read.rs,src/tools/sync.rs}`, `crates/dune-daemon/src/cli/mcp.rs`
-- Modify: `crates/dune-daemon/{Cargo.toml,src/cli.rs}` (subcommand `mcp`)
+- Create: `crates/dune-mcp/{Cargo.toml,src/lib.rs,src/protocol.rs,src/server.rs,src/paths.rs,src/bridge.rs,src/tools/mod.rs,src/tools/walk.rs,src/tools/search.rs,src/tools/find.rs,src/tools/read.rs,src/tools/sync.rs}`, `crates/dune-daemon/src/cli/mcp.rs`, `crates/dune-daemon/src/cli/serve.rs` (`ServeArgs` moves here from `cli.rs`, extraction)
+- Modify: `Cargo.toml` (workspace member), `crates/dune-daemon/{Cargo.toml,src/cli.rs}` (subcommand `mcp`; `mod mcp; mod serve;`)
 - Test: `crates/dune-mcp/tests/{protocol.rs,search.rs,files.rs,sync.rs,bridge.rs}`
 
 **Interfaces:**
@@ -591,21 +645,22 @@ The moe ADRs these follow:
   - **Paths** (`paths.rs`): `resolve(root, path: &str) -> Result<PathBuf, String>`.
     - The path is relative to the work dir.
     - Absolute paths, `..` that leaves it, and symlinks that resolve outside it are refused with `<path> is outside the work dir`.
-  - **Constants:** `SEARCH_DEFAULT = 100`, `SEARCH_MAX = 500`, `FIND_DEFAULT = 200`, `FIND_MAX = 1000`, `READ_DEFAULT = 200`, `READ_MAX = 2000`, `LINE_CHARS = 300`, `CONTEXT_MAX = 5`.
+  - **Constants:** `SEARCH_DEFAULT = 100`, `SEARCH_MAX = 500`, `SEARCH_BYTES = 256 KiB`, `FIND_DEFAULT = 200`, `FIND_MAX = 1000`, `FIND_BYTES = 256 KiB`, `READ_DEFAULT = 200`, `READ_MAX = 2000`, `LINE_CHARS = 300`, `CONTEXT_MAX = 5`.
+  - **The walker** (`tools/walk.rs`, shared by `search` and `find_files`) *(controller ruling)*: `ignore::WalkBuilder` with `.gitignore`, `.ignore` and `.git/info/exclude` honored (`require_git(false)`), `hidden(false)` so dot-paths such as `.dune` and `.github` are searched, and a `filter_entry` that skips every directory named `.git`.
   - **`search {pattern, path?, glob?, fixed?: bool, ignore_case?: bool, context?: u32, max_results?: u32}`:**
-    - It uses `ignore::WalkBuilder` (`.gitignore`, `.ignore`, `.git/info/exclude`, hidden files skipped) with `grep-searcher` and `grep-regex`.
+    - It uses the walker with `grep-searcher` and `grep-regex`.
     - Each match is a line `<path>:<line>:<text>`; context lines are `<path>-<line>-<text>`.
     - Text is cut to `LINE_CHARS` chars on a char boundary, followed by `…`.
-    - At the cap, it stops and adds `[N more matches not shown; narrow the pattern or path]`, where N is counted up to 10 000 (`[10000+ more …]` beyond).
+    - At the match cap, or when the output would pass `SEARCH_BYTES`, it stops and adds `[N more matches not shown; narrow the pattern or path]`, where N is counted up to 10 000 (`[10000+ more …]` beyond). Counting the rest reads no more output into memory.
     - A bad regex is `isError` with the regex error.
     - Binary files are skipped.
-  - **`find_files {pattern (glob), path?, max_results?}`:** sorted relative paths, the same walker, and a cap note like `search`.
+  - **`find_files {pattern (glob), path?, max_results?}`:** sorted relative paths, the same walker, and a cap note like `search` (the count cap or `FIND_BYTES`).
   - **`read_range {path, start?: u32 (1-based, default 1), end?: u32, max_lines?: u32}`:**
     - lines as `<n>\t<text>` (text cut to `LINE_CHARS`);
     - then `[lines <a>-<b> of <total>]`, with the total counted by streaming;
     - the file is never loaded whole;
     - a NUL in the first 8 KiB is `isError` `<path> is a binary file`.
-  - **`work_sync {}`:** runs `git merge --no-edit <base>` in the work dir.
+  - **`work_sync {}`:** runs `git -c user.name=dune -c user.email=dune@localhost -c core.hooksPath=/dev/null -c core.fsmonitor=false merge --no-edit <base>` in the work dir (`GIT_BASE_ARGS`; the sandbox has no git identity).
     - Answers: `merged <base> into the worktree`, or `already up to date`.
     - On conflict: `conflicts in: <files>; resolve them in your worktree, then commit`. The files come from `git diff --name-only --diff-filter=U`.
     - Without `base`: `isError` `this session has no worktree`.
@@ -624,15 +679,16 @@ The moe ADRs these follow:
     - `a_tool_error_is_is_error_not_an_rpc_error`.
   - `search.rs`:
     - `search_returns_file_line_and_match`;
-    - `search_respects_gitignore_and_skips_hidden`;
+    - `search_respects_gitignore_and_skips_dot_git_only`: matches in `.dune/rules.md` and `.github/ci.yml` are found; matches in `.git/config` and in an ignored file are not;
     - `context_lines_are_marked_with_dashes`;
     - `results_stop_at_the_cap_and_say_how_many_were_left_out` (600 matches, cap 100 → note `[500 more matches not shown`);
+    - `output_stops_at_256_kib_and_says_how_many_were_left_out` (400 matches of 1 KiB lines, cap 500 → the answer is ≤ 256 KiB plus the note);
     - `a_long_line_is_cut_to_300_chars`;
     - `a_bad_regex_is_a_tool_error`;
     - `fixed_strings_are_not_regexes`.
   - `files.rs`:
     - `find_files_matches_a_glob_sorted`;
-    - `find_files_respects_gitignore`;
+    - `find_files_respects_gitignore_and_lists_dot_dirs_but_not_dot_git`;
     - `read_range_numbers_lines_and_reports_the_total`;
     - `read_range_stops_at_max_lines`;
     - `a_binary_file_is_refused`;
@@ -640,6 +696,7 @@ The moe ADRs these follow:
     - `a_huge_file_is_read_by_range` (100 MiB of short lines, `start: 5, end: 7` → exactly lines 5 to 7 and the total).
   - `sync.rs`:
     - `work_sync_merges_the_base_into_the_worktree`;
+    - `work_sync_makes_a_merge_commit_when_both_sides_moved` (no git identity in the environment: `HOME` points at an empty dir);
     - `work_sync_reports_conflicted_files`;
     - `work_sync_without_a_base_says_there_is_no_worktree`.
   - `bridge.rs` (a test socket server):
@@ -655,8 +712,8 @@ The moe ADRs these follow:
 ### Task 10: MCP servers and lean agents in the adapters
 
 **Files:**
-- Create: `crates/dune-adapters/src/mcp_config.rs`, `crates/dune-adapters/src/fake/mcp.rs`
-- Modify: `crates/dune-adapters/src/{backend.rs,serve.rs,claude/args.rs,claude/mod.rs,codex/mod.rs,fake.rs}`, `crates/dune-adapters/Cargo.toml` (`tempfile` as a dependency)
+- Create: `crates/dune-adapters/src/mcp_config.rs`, `crates/dune-adapters/src/fake/mcp.rs`, `crates/dune-adapters/src/serve/session.rs` (`serve.rs` becomes `serve/mod.rs`; `new_session` and `start` move to `session.rs`, extraction)
+- Modify: `crates/dune-adapters/src/{lib.rs (mod mcp_config),backend.rs,claude/args.rs,claude/mod.rs,codex/mod.rs,fake.rs (mod mcp),fake/dispatch.rs,fake_script.rs (Script::McpServers, Script::McpEnv, Script::Mcp)}`, `crates/dune-adapters/Cargo.toml` (`tempfile` as a dependency)
 - Test: `crates/dune-adapters/tests/{frame.rs,fake.rs}`, `crates/dune-adapters/tests/claude/choice.rs`, `crates/dune-adapters/tests/codex/main.rs`
 
 **Interfaces:**
@@ -671,6 +728,7 @@ The moe ADRs these follow:
   - The token travels only in the file or the JSON-RPC pipe, never in argv.
   - Fake agent (`fake/mcp.rs`):
     - `mcp-servers` echoes `mcp: <name> <command> <args joined by spaces>` for each server it got;
+    - `mcp-env` echoes `mcp-env: <name>=<value>` for each env entry of the first server (test-only: it lets a test learn the token it was given);
     - `mcp <tool> <json args>` starts the first server, runs `initialize`, `notifications/initialized` and `tools/call`, then echoes `mcp: <text>` (or `mcp error: <text>` when `isError`).
 
 - [ ] **Step 1: Write the failing tests.**
@@ -678,7 +736,7 @@ The moe ADRs these follow:
   - `claude_args_are_lean_and_name_the_mcp_config_file`: exact tail, the file content checked, no token in argv;
   - `the_projects_mcp_json_is_merged_and_dune_wins`;
   - `codex_thread_start_carries_the_mcp_servers`;
-  - `the_fake_echoes_its_mcp_servers`;
+  - `the_fake_echoes_its_mcp_servers` and `the_fake_echoes_its_mcp_env`;
   - `the_fake_calls_an_mcp_tool` (the server is a `/bin/sh` script that speaks the three MCP messages).
 
   Run: `cargo nextest run -p dune-adapters`. Expected: FAIL.
@@ -689,11 +747,16 @@ The moe ADRs these follow:
 ### Task 11: The daemon's MCP socket and per-session tokens
 
 **Files:**
-- Create: `crates/dune-daemon/src/mcp/{mod.rs,listener.rs,tools.rs,token.rs}`, `crates/dune-daemon/src/agents/mcp_server.rs`
+- Create:
+  - `crates/dune-daemon/src/mcp/{mod.rs,listener.rs,tools.rs,token.rs}`, `crates/dune-daemon/src/agents/mcp_server.rs`;
+  - `crates/dune-daemon/src/server/{state.rs,services.rs}` (extraction from `server/mod.rs`, see Global Constraints).
 - Modify:
-  - `crates/dune-daemon/src/{lib.rs,config.rs,cli.rs,server/mod.rs}`;
-  - `crates/dune-daemon/src/agents/{lifecycle.rs,connect.rs}`: `open_session` gets the MCP server list;
-  - `crates/dune-launcher/src/{lib.rs,start.rs,sandbox.rs,holder.rs}`;
+  - `crates/dune-daemon/src/{lib.rs (mod mcp),config.rs (ServiceConfig with Default: mcp_socket, dune_bin, agent_user),server/mod.rs}`;
+  - `crates/dune-daemon/src/cli/{serve.rs (--mcp-socket, --dune-bin, --agent-user),spawner.rs (DirectSpawner gets ServiceConfig::dune_bin instead of current_exe())}`;
+  - every `ServerConfig { … }` literal gets `services: ServiceConfig::default()` (tests override fields): `crates/dune-daemon/src/cli/serve.rs`, `crates/dune-daemon/tests/{cli.rs,owner_password.rs,support/mod.rs}`;
+  - `crates/dune-daemon/src/agents/{mod.rs (mod mcp_server),plan.rs,connect.rs}`: `open_session` gets the MCP server list;
+  - `crates/dune-launcher/src/{lib.rs,start.rs (create the MCP dir; pass DUNE_BIN and DUNE_AGENT_USER to serve),sandbox.rs,holder/spec.rs,users.rs}`;
+  - every `SandboxSpec { … }` literal gets `mcp_dir`: `crates/dune-launcher/src/{holder/spec.rs,sandboxed.rs callers in projects.rs and worktrees/mod.rs}`, `crates/dune-launcher/tests/{sandbox.rs,spawn.rs}` (`None` where no agent runs);
   - `crates/dune-daemon/src/cli/launcher.rs` (`--mcp-dir`).
 - Test: `crates/dune-daemon/tests/mcp.rs`, `crates/dune-launcher/tests/{sandbox.rs,users.rs}`
 
@@ -705,7 +768,7 @@ The moe ADRs these follow:
     - At start the launcher creates it as `<serve user>:<agent group>` mode `02750`. With setgid, the socket the daemon makes there gets the agent's group.
     - `SandboxSpec::mcp_dir: Option<PathBuf>` adds `--ro-bind-try <dir> <dir>`. Connecting to a socket on a read-only mount works.
   - **Daemon:**
-    - `--mcp-socket` (env `DUNE_MCP_SOCKET`) defaults to `/run/dune-mcp/mcp.sock` with `--launcher` and to `<data dir>/mcp.sock` with `--unsandboxed-agents`.
+    - `ServiceConfig::mcp_socket`, from `--mcp-socket` (env `DUNE_MCP_SOCKET`), defaults to `/run/dune-mcp/mcp.sock` with `--launcher` and to `<data dir>/mcp.sock` with `--unsandboxed-agents`.
     - `mcp::listener::bind(path) -> io::Result<UnixListener>` removes a stale socket, binds, and sets mode `0660`.
     - One task per connection.
     - A bad or unknown token answers `forbidden` and closes.
@@ -717,7 +780,7 @@ The moe ADRs these follow:
     - A re-attach keeps the stored hash: the running agent still holds that token.
     - Close and delete clear it.
   - `agents/mcp_server.rs`: `dune_mcp_server(dune_bin: &Path, socket: &Path, token: &str, base: Option<&str>) -> Value` builds the ACP entry `{"name":"dune","command":<dune_bin>,"args":["mcp"],"env":[{"name":"DUNE_MCP_SOCKET",…},{"name":"DUNE_MCP_TOKEN",…},{"name":"DUNE_BASE_BRANCH",…}?]}`.
-    - `dune_bin` is the daemon's `current_exe()`. The launcher binds the same binary, since it starts serve from it.
+    - `dune_bin` is `ServiceConfig::dune_bin` (Global Constraints: `--dune-bin`/`DUNE_BIN`, default `current_exe()`). The launcher binds the same binary into the sandbox and passes its path to serve. Tests set it to `CARGO_BIN_EXE_dune`.
     - `connect` passes `vec![dune_mcp_server(…)]` to `open_session`, instead of `Vec::new()`.
 
 - [ ] **Step 1: Write the failing tests.**
@@ -725,11 +788,11 @@ The moe ADRs these follow:
     - `the_session_new_carries_the_dune_mcp_server` (fake `mcp-servers` → `mcp: dune <dune bin> mcp`);
     - `an_agent_searches_its_project_through_dune_mcp`: README.md has `hello`; prompt `mcp search {"pattern":"hello"}` → the agent item contains `README.md:1:hello`;
     - `an_mcp_connection_with_a_bad_token_is_refused`;
-    - `a_reopened_session_gets_a_new_token_and_the_old_one_is_refused`;
+    - `a_reopened_session_gets_a_new_token_and_the_old_one_is_refused`: the test reads the first token with the fake's `mcp-env` prompt, reopens the session, then connects to the socket itself with that token and gets `forbidden` (the second `mcp-env` shows a different token);
     - `work_sync_reaches_the_worktree_base` (worktree session, `mcp work_sync {}` → `already up to date`).
   - Launcher:
     - `sandbox.rs`: `the_mcp_dir_is_bound_read_only`;
-    - `users.rs`: `the_mcp_dir_is_owned_by_serve_with_the_agent_group_setgid`, using a pure function `mcp_dir_owner(serve: &Identity, agent: &Identity) -> Owner`.
+    - `users.rs`: `the_mcp_dir_is_owned_by_serve_with_the_agent_group_setgid`, using a pure function in `src/users.rs`, `pub fn mcp_dir_owner(serve: &Identity, agent: &Identity) -> DirOwner`, where `pub struct DirOwner { pub uid: u32, pub gid: u32, pub mode: u32 }` is public *(plan call: `fsdirs::Owner` stays private)*. `start.rs` applies it.
 
   Run: `cargo nextest run -p dune-daemon --test mcp && cargo nextest run -p dune-launcher`. Expected: FAIL.
 - [ ] **Step 2: Implement it.**
@@ -739,10 +802,11 @@ The moe ADRs these follow:
 ### Task 12: Quota sleep and wake
 
 **Files:**
-- Create: `crates/dune-daemon/src/quota/{mod.rs,clock.rs,book.rs}`, `crates/dune-daemon/src/agents/sleep.rs`
+- Create: `crates/dune-daemon/src/quota/{mod.rs,clock.rs,book.rs}`, `crates/dune-daemon/src/agents/sleep.rs`, `crates/dune-daemon/src/agents/turn_end.rs` (`end_turn` and its helpers move here from `turn.rs`, extraction)
 - Modify:
-  - `crates/dune-daemon/src/agents/{ops.rs (Op::Sleep, Op::Wake),session.rs,events.rs (rate limit meta),turn.rs (end_turn calls sleep::after_turn),queue.rs,report.rs (sleep_until),manager.rs (SessionTimings::wake_grace)}`;
-  - `crates/dune-daemon/src/server/mod.rs` (AppState `quota`, clock start).
+  - `crates/dune-daemon/src/lib.rs` (`mod quota`);
+  - `crates/dune-daemon/src/agents/{mod.rs (mod sleep, turn_end),ops.rs (Op::Sleep, Op::Wake),session.rs,events.rs (rate limit meta),turn.rs,queue.rs,report.rs (sleep_until),manager.rs (SessionTimings::wake_grace)}`;
+  - `crates/dune-daemon/src/server/{state.rs (AppState `quota`),services.rs (clock start)}`.
 - Test: `crates/dune-daemon/tests/sessions_quota.rs`
 
 **Interfaces:**
@@ -752,7 +816,7 @@ The moe ADRs these follow:
     - `_meta.dune.rateLimit` from a `session_info_update` and `_meta.dune.codexRateLimits` are recorded by the session task before the update is folded.
     - Calls: `note_limits(engine, account, Value)`, `limits(engine, account) -> Option<Value>`.
     - The sleep key is `(profile.engine wire name, profile.account)` *(plan call: per account, as moe does, since every session on an exhausted account would fail the same way)*.
-  - **After a turn** (`agents/sleep.rs`): `after_turn(&mut Actor, app, result)`. When `turn_sleep` returns `until`:
+  - **After a turn** (`agents/sleep.rs`): `after_turn(&mut Actor, app, result) -> bool`. `end_turn` calls it first, before its `set_state(Idle)` and `pump()`. When it returns `true` (the session went to sleep), `end_turn` skips both: the state stays `sleeping` and the queue is not drained. When `turn_sleep` returns `until`, `after_turn` does:
     - `put_sleep {engine, account, until (ms), reason: <message>, started_at}`;
     - `set_cut(true)`;
     - state `sleeping`;
@@ -765,7 +829,9 @@ The moe ADRs these follow:
     - `Session.sleep_until` is set from the sleep.
   - **Clock** (`quota/clock.rs`): `QuotaClock::start(state) -> QuotaClock` loads `list_sleeps` at daemon start and sleeps until the earliest `until + wake_grace`.
     - `SessionTimings::wake_grace` defaults to `WAKE_GRACE_SECS` (60 s); tests use 0.
-    - When a sleep is due: `clear_sleep`, then for each session of the key in state `sleeping` (from the store), `revive` it and send `Op::Wake`.
+    - When a sleep is due: `clear_sleep`, then for each session of the key in state `sleeping` (from the store):
+      - if it has queued prompts or `cut` (`wake_action` would be `Queued` or `Continue`), `revive` it and send `Op::Wake`;
+      - else, set its state to `idle` in the store and publish `session.updated`, without reviving it *(plan call: no agent starts only to sit idle)*.
     - `Op::Wake` sets the state to `idle`, clears `cut`, then follows `wake_action`:
       - `Queued` drains the queue as usual;
       - `Continue` sends `CONTINUE_PROMPT` as a user prompt;
@@ -776,6 +842,8 @@ The moe ADRs these follow:
 - [ ] **Step 1: Write the failing tests.** Use `shell_profile` scripted agents (plan 2 test doubles) that answer prompts with chosen results.
   - `a_plan_limit_puts_the_session_to_sleep_until_the_reset`: the agent sends `rateLimit {"status":"rejected","resetsAt":<now+2>}`, then a result with `turnError {"status":429,"message":"rate limited"}`. Check: state `sleeping`, `sleep_until` ≈ now+2 s, the item text names the account.
   - `a_woken_session_continues_its_cut_turn`: the next prompt the agent gets is `continue`, and the state ends `idle`.
+  - `a_sleeping_turn_does_not_drain_the_queue_before_the_wake`.
+  - `a_closed_sleeping_session_with_nothing_to_do_wakes_idle_without_an_agent` (no holder starts).
   - `a_prompt_while_sleeping_is_queued_and_sent_at_wake`: the queued text, not `continue`, is sent first.
   - `an_overloaded_error_does_not_sleep` (`turnError {"status":529,"message":"Overloaded"}`): an `Error` item, the state `idle`.
   - `a_context_limit_does_not_sleep`.
@@ -792,59 +860,68 @@ The moe ADRs these follow:
 ### Task 13: Engine installation through Nix
 
 **Files:**
-- Create: `crates/dune-launcher/src/engines/{mod.rs,install.rs,manifest.rs}`, `crates/dune-daemon/src/agents/engines.rs`
+- Create: `crates/dune-launcher/src/engines/{mod.rs,install.rs,manifest.rs,slot.rs}`, `crates/dune-daemon/src/agents/engines.rs`
 - Modify:
-  - `crates/dune-launcher/src/{lib.rs,start.rs (resolve `nix`; `Context::nix`, `Context::engine_slot`),protocol/mod.rs,protocol/reply.rs,client.rs (`send_streaming`),server.rs}`;
-  - `crates/dune-daemon/src/agents/{spawner.rs,launcher.rs}`;
-  - `crates/dune-daemon/src/{config.rs,cli.rs}` (`--agent-profile`);
-  - `crates/dune-daemon/src/server/commands.rs`.
+  - `crates/dune-launcher/src/{lib.rs (pub mod engines),start.rs (resolve `nix`; `--nixpkgs`; `Context::nix`, `Context::nixpkgs`, `Context::engine_slot`),protocol/mod.rs,protocol/reply.rs,client.rs (`send_streaming`),server.rs}`, plus the test context builders (Global Constraints);
+  - `crates/dune-daemon/src/cli/launcher.rs` (`--nixpkgs`, env `DUNE_NIXPKGS`);
+  - `crates/dune-daemon/src/agents/{mod.rs (mod engines),spawner.rs,launcher.rs}`;
+  - `crates/dune-daemon/src/config.rs` (`ServiceConfig::agent_profile()`, derived from `agent_user`);
+  - `crates/dune-daemon/src/server/{commands.rs,state.rs (the daemon's engine slot)}`.
 - Test: `crates/dune-launcher/tests/engines.rs`, `crates/dune-daemon/tests/engines.rs`
 
 **Interfaces:**
 - Produces:
-  - **Catalog** (`dune_launcher::engines`, pure, shared): `EngineSpec { id: &'static str, name: &'static str, package: Option<&'static str>, element: &'static str, binary: &'static str, acp_args: &'static [&'static str] }`, `CATALOG: [EngineSpec; 3]` and `spec(id) -> Option<&'static EngineSpec>`.
+  - **Catalog** (`dune_launcher::engines`, pure, shared): `EngineSpec { id: &'static str, name: &'static str, attr: Option<&'static str>, element: &'static str, binary: &'static str, acp_args: &'static [&'static str] }`, `CATALOG: [EngineSpec; 3]` and `spec(id) -> Option<&'static EngineSpec>`. `attr` is the nixpkgs attribute; the installable is `<nixpkgs pin>#<attr>`.
 
-    | id | name | package | element | binary | acp_args |
+    | id | name | attr | element | binary | acp_args |
     |---|---|---|---|---|---|
-    | `claude-code` | Claude Code | `nixpkgs#claude-code` | `claude-code` | `claude` | none |
-    | `codex` | Codex | `nixpkgs#codex` | `codex` | `codex` | none |
+    | `claude-code` | Claude Code | `claude-code` | `claude-code` | `claude` | none |
+    | `codex` | Codex | `codex` | `codex` | `codex` | none |
     | `antigravity` | Antigravity | from Task 18 (`None` until then: manual) | | `agy` | `["acp"]` |
 
-  - `pub const AGENT_PROFILE: &str = "/nix/var/nix/profiles/per-user/dune-agent/profile";`
+  - `pub fn agent_profile(agent_user: &str) -> PathBuf` gives `/nix/var/nix/profiles/per-user/<agent_user>/profile` *(controller ruling: no hard-coded agent user)*. The launcher uses `agent_profile(&ctx.agent.name)`; the daemon uses `ServiceConfig::agent_profile()`, which calls it with `agent_user`. `sandbox::agent_path` uses it too.
+  - `pub const DEFAULT_NIXPKGS: &str` and `check_nixpkgs` (Global Constraints).
   - **Launcher op** `Engine {engine: String, action: EngineAction}`, where `EngineAction` (snake_case) is `Install`, `Update` or `Remove`.
-    - Policy: the engine must be a catalog id with a package, else `bad_request`.
-    - Only one engine op runs at a time: a second one gets `conflict` `an engine install is running`.
-    - It ensures `/nix/var/nix/profiles/per-user/<agent>` (`ensure_dir`, owner agent, 0755), then runs `agent_command(ctx, [nix, "profile", <verb>, "--profile", <AGENT_PROFILE>, <arg>])` with `agent_env`:
-      - install: `add <package>`;
-      - update: `upgrade <element>`;
-      - remove: `remove <element>`.
+    - Policy: the engine must be a catalog id with an `attr`, else `bad_request`.
+    - Only one engine op runs at a time. `engines/slot.rs`: `EngineSlot` (an `Arc<AtomicBool>` in `Context`) with `try_claim(&self) -> Option<SlotGuard>`; the guard frees the slot on drop *(plan call: a try-claim RAII guard, as `Pending::claim` does, never a mutex held across an await)*. A second op gets `conflict` `an engine install is running`.
+    - It ensures `/nix/var/nix/profiles/per-user/<agent>` (`ensure_dir`, owner agent, 0755), then runs `agent_command(ctx, [nix, "profile", <verb>, …])` with `agent_env` plus `NIXPKGS_ALLOW_UNFREE=1`, where `<profile>` is `agent_profile(&ctx.agent.name)`:
+      - install: `add --impure --profile <profile> <ctx.nixpkgs>#<attr>`;
+      - update: `remove --profile <profile> <element>`, then the install command, under the same slot *(plan call: `nix profile upgrade` would stay on the locked revision; an update moves an engine to dune's current pin)*;
+      - remove: `remove --profile <profile> <element>`.
     - The limit is 30 minutes.
-    - Each stderr line (cut to 500 chars) goes out as `{"progress":"<line>"}` before the final `{"ok":true,"done":true}` or the error.
-    - `client::send_streaming(socket, request, on_progress: impl FnMut(String)) -> io::Result<Reply>`.
+    - Each stderr line (cut to 500 chars) goes out as `{"progress":"<line>"}` before the final `{"ok":true,"done":true}` (`Reply::Done`) or the error.
+    - `client::send_streaming(socket, request, on_progress: impl FnMut(String)) -> io::Result<Reply>`. It caps each line it reads at 4 KiB (a longer line is an `InvalidData` error), not the stream: an install may print many lines over its 30 minutes.
   - **Manifest** (`manifest.rs`, pure): `installed(manifest_json: &str) -> Vec<Installed>`, where `Installed { element: String, version: Option<String> }`.
     - It reads `elements` (an object keyed by element name, or the older array form with `attrPath`).
     - The version is the store path name after `<element>-`.
   - **Daemon** (`agents/engines.rs`):
     - `engine.available` reads `<agent profile>/manifest.json` and maps the catalog to `EngineInfo`. A missing file means every engine is `absent`.
     - `engine.install|update|remove` (in `waits()`):
-      1. set `installing` and publish `engine.updated`;
-      2. stream each progress line as `engine.progress`;
-      3. at the end, re-read the manifest, publish `engine.updated` (`installed`/`absent`, or `failed` with `message`) and reply `engine {engine}`.
-    - `Spawner::engine_action<'a>(&'a self, engine: &'a str, action: EngineAction, progress: mpsc::Sender<String>) -> SpawnFuture<'a, ()>`. The channel has capacity 64; when it is full, lines are dropped and counted, then reported as `… <n> lines skipped`.
-    - The direct spawner answers `NotAvailable` `engine install needs the launcher`. With it, `engine.available` reports `manual`, and `installed` when the binary is on the daemon's `PATH`.
+      1. claim the daemon's own engine slot (the same try-claim guard, in `AppState`); a second op gets `conflict` `an engine install is running` and publishes nothing;
+      2. publish `engine.updated` with `installing` (install, update) or `removing` (remove);
+      3. forward progress as `engine.progress`, at most one event per 500 ms per engine: the latest line wins, and `skipped` counts the lines dropped in between *(plan call: progress goes through the hub, so it is rate-limited to keep the ring for real events)*;
+      4. at the end, re-read the manifest, publish `engine.updated` (`installed`/`absent`, or `failed` with `message`) and reply `engine {engine}`.
+    - `Spawner::engine_action<'a>(&'a self, engine: &'a str, action: EngineAction, progress: mpsc::Sender<String>) -> SpawnFuture<'a, ()>`, default `NotAvailable`. The channel has capacity 64; when it is full, lines are dropped and counted into the next event's `skipped`.
+    - The direct spawner keeps the default, `NotAvailable` `engine install needs the launcher`. With it, `engine.available` reports `manual`, and `installed` when the binary is on the daemon's `PATH`.
 
 - [ ] **Step 1: Write the failing tests.**
   - Launcher:
-    - `the_catalog_maps_each_engine_to_its_package_and_binary`;
-    - `an_engine_outside_the_catalog_is_refused`;
-    - `install_runs_nix_profile_add_as_the_agent_with_its_home`: the exact argv `setpriv --reuid <agent> --regid <agent> --clear-groups <sh> -c 'umask 022 && exec "$@"' sh <nix> profile add --profile /nix/var/nix/profiles/per-user/dune-agent/profile nixpkgs#claude-code` and env `HOME=<agent home>`;
-    - `update_and_remove_use_the_element_name`;
-    - `a_second_engine_op_while_one_runs_is_a_conflict`;
+    - `spec_finds_catalog_ids_and_nothing_else` (`spec("codex")` has binary `codex`; `spec("vim")` is `None`);
+    - `an_engine_without_an_attr_is_refused` (`antigravity` while its `attr` is `None` → `bad_request`), and `an_engine_outside_the_catalog_is_refused`;
+    - `install_runs_nix_profile_add_as_the_agent_with_its_home`: the exact argv `setpriv --reuid <agent> --regid <agent> --clear-groups <sh> -c 'umask 022 && exec "$@"' sh <nix> profile add --impure --profile /nix/var/nix/profiles/per-user/<agent>/profile <pin>#claude-code` and env `HOME=<agent home>`, `NIXPKGS_ALLOW_UNFREE=1`;
+    - `the_profile_path_follows_the_agent_user` (a context whose agent is `other` uses `per-user/other`);
+    - `update_removes_then_adds_from_the_pin_and_remove_uses_the_element_name`;
+    - `a_bad_nixpkgs_ref_is_refused_at_start` (`nixpkgs`, `github:NixOS/nixpkgs/nixos-unstable`);
+    - `a_second_engine_op_while_one_runs_is_a_conflict`, and `the_slot_frees_when_the_op_ends_or_fails`;
+    - `send_streaming_refuses_a_progress_line_over_4_kib`;
     - `progress_lines_come_before_the_reply` (a fake `nix` script printing three lines);
     - `the_manifest_lists_installed_engines_with_versions` (fixtures for the object and array forms).
   - Daemon (spawner double):
     - `engine_available_lists_the_catalog_with_installed_state`;
     - `install_streams_progress_and_ends_installed`;
+    - `fast_progress_is_coalesced_with_a_skipped_count` (100 lines at once → few events, the counts add up);
+    - `a_second_install_is_a_conflict_and_publishes_nothing`;
+    - `remove_publishes_removing_then_absent`;
     - `a_failed_install_ends_failed_with_its_message`;
     - `without_the_launcher_engines_are_manual`.
 
@@ -858,37 +935,40 @@ The moe ADRs these follow:
 **Files:**
 - Create: `crates/dune-launcher/src/envs.rs`, `crates/dune-daemon/src/agents/envs.rs`
 - Modify:
-  - `crates/dune-launcher/src/{lib.rs,start.rs (`Context::envs_dir`),sandbox.rs (agent PATH),holder.rs,protocol/*,server.rs,delete.rs}`;
-  - `crates/dune-daemon/src/agents/{spawner.rs,launcher.rs,direct.rs (`with_nix`),worktree.rs (`after_merge`)}`;
+  - `crates/dune-launcher/src/{lib.rs (pub mod envs),start.rs (`Context::envs_dir`, created at start),sandbox.rs (agent PATH),holder/spec.rs,protocol/*,server.rs,delete.rs}`, plus the test context builders;
+  - `crates/dune-daemon/src/agents/{mod.rs (mod envs),spawner.rs,launcher.rs,direct.rs (`with_nix`),direct_impl.rs,worktree.rs (`after_merge`)}`;
+  - `crates/dune-daemon/src/{config.rs (`ServiceConfig::nixpkgs`),cli/serve.rs (`--nixpkgs`, env `DUNE_NIXPKGS`)}`, and `crates/dune-launcher/src/start.rs` passes its pin to serve as `DUNE_NIXPKGS`;
   - `crates/dune-daemon/src/mcp/tools.rs` (`env_build`);
   - `crates/dune-daemon/src/server/commands.rs`.
 - Test: `crates/dune-launcher/tests/envs.rs`, `crates/dune-daemon/tests/envs.rs`
 
 **Interfaces:**
 - Produces:
-  - **The contract** *(plan call: a function of `pkgs`, so dune pins nixpkgs and the file stays plain Nix)*: `.dune/packages.nix` evaluates to a function `{ pkgs }: <derivation>`, normally `pkgs.buildEnv { name = "dune-project-env"; paths = with pkgs; [ … ]; }`.
+  - **The contract** *(plan call: a function of `pkgs`, so dune passes its pinned nixpkgs and the file stays plain Nix)*: `.dune/packages.nix` evaluates to a function `{ pkgs }: <derivation>`, normally `pkgs.buildEnv { name = "dune-project-env"; paths = with pkgs; [ … ]; }`.
   - **Launcher op** `BuildEnv {project, session: Option<String>}`. A `session` means that session's worktree.
     - Policy: the file `<work>/.dune/packages.nix` must exist, else `bad_request` `<project> has no .dune/packages.nix`.
-    - It runs in the project's sandbox (`WorkDir::Repo`, or the session's `WorkDir::Worktree`) as the agent, with a 30-minute limit: `nix build --no-link --print-out-paths --impure --expr 'let pkgs = (builtins.getFlake "nixpkgs").legacyPackages.${builtins.currentSystem}; in import <work>/.dune/packages.nix { inherit pkgs; }'`.
+    - It runs in the project's sandbox (`WorkDir::Repo`, or the session's `WorkDir::Worktree`) as the agent, with a 30-minute limit and `NIXPKGS_ALLOW_UNFREE=1`, the argv from the pure `envs::build_argv(nix: &Path, nixpkgs: &str, work: &Path) -> Vec<OsString>`: `nix build --no-link --print-out-paths --impure --expr 'let pkgs = (builtins.getFlake "<nixpkgs pin>").legacyPackages.${builtins.currentSystem}; in import <work>/.dune/packages.nix { inherit pkgs; }'`. The pin has passed `check_nixpkgs`, so it cannot break out of the string.
     - The last stdout line must match `^/nix/store/[0-9a-z]{32}-[^/\s]+$` (pure `check_store_path`), else `failed` with the tail.
-    - Root then points `<envs_dir>/<name>` (or `<name>@<session>`) at it: a temp symlink, then `rename`.
-    - `envs_dir` is `/nix/var/nix/profiles/per-user/<agent>/envs`, `root:root 0755`. Being under the profiles tree makes it a GC root; the smoke checks it with `nix-store --gc --print-roots`.
+    - Root then points `<envs_dir>/<name>` (or `<name>@<session>`) at it with the shared `envs::link_env(dir, link_name, target) -> io::Result<()>`: a temp symlink, then `rename`, in a directory only root can write.
+    - `envs_dir` (`--envs-dir`, default `/nix/var/nix/gcroots/dune/envs`) is created at start as `root:root 0755` *(plan call: under `gcroots` it is a GC root, and it sits in no agent-owned folder, so the agent cannot swap a link or a parent; the smoke checks it with `nix-store --gc --print-roots`)*.
     - Reply `{"ok":true,"env":"<store path>"}`, read into `Reply::Env { path }`.
   - **Agent PATH:** `agent_path(agent_user, env: Option<&Path>) -> String` puts `<env>/bin` first.
-    - `holder_spec` uses `envs/<name>@<session>` for a worktree session when it exists, else `envs/<name>` when it exists.
+    - `holder_spec` reads the link `envs/<name>@<session>` for a worktree session when it exists, else `envs/<name>` when it exists, and checks the target with `check_store_path`. The PATH entry is `<store path>/bin`, so the sandbox needs only `/nix/store`, which it already binds.
     - A projectless session has none.
   - **Daemon:**
     - `Spawner::build_env<'a>(&'a self, project: &'a str, session: Option<&'a str>) -> SpawnFuture<'a, PathBuf>`.
-    - `DirectSpawner::with_nix(program)` runs the same `nix build` on host paths and links under `<state dir>/envs/`.
+    - `DirectSpawner::with_nix(program)` runs the same `envs::build_argv` (with `ServiceConfig::nixpkgs`) on host paths, checks the result with `check_store_path`, and links with `envs::link_env` under `<state dir>/envs/` *(controller ruling: the pure functions are shared, not copied; in dev mode the links are not GC roots, which is acceptable for a dev-only spawner)*.
     - `project.env.build {project_id}` (in `waits()`) builds from the project folder and replies `project.env {path}`.
     - The MCP tool `env_build` builds for the calling session: its worktree when it has one, else its project; a projectless session gets an error. It answers `built <path>; new sessions get <path>/bin on PATH; in this session prefix your commands with PATH=<path>/bin:$PATH`.
-    - `worktree::after_merge` starts `build_env(project, None)` in the background when `packages_changed`, and logs the result.
+    - `worktree::after_merge(state, project, outcome)` starts `build_env(project, None)` in the background when `outcome.packages_changed`, and logs the result.
+    - `Spawner::build_env` defaults to `NotAvailable`.
 
 - [ ] **Step 1: Write the failing tests.**
   - Launcher:
-    - `the_env_build_runs_nix_build_in_the_project_sandbox` (exact argv with the exact expression);
+    - `the_env_build_runs_nix_build_in_the_project_sandbox` (exact argv with the exact expression and the pin);
     - `only_a_store_path_is_linked`: `check_store_path` refuses `/tmp/x`, `/nix/store/short-x` and a path with a newline;
     - `the_env_link_points_at_the_built_path` (fake `nix` prints a path, temp `envs_dir`);
+    - `a_link_whose_target_is_not_a_store_path_is_not_put_on_path`;
     - `a_project_without_a_package_set_is_a_bad_request`;
     - `a_session_path_starts_with_its_project_env`;
     - `a_worktree_session_prefers_its_own_env`;
@@ -913,17 +993,20 @@ The moe ADRs these follow:
   - `crates/dune-daemon/src/agents/init/pipeline.rs`: the phase machine;
   - `crates/dune-daemon/src/agents/init/specialists.rs`: parsing the list and the role catalog;
   - `crates/dune-daemon/src/agents/init/briefs/{coordinator,finish,architect,designer,quality,security,developer}.md`;
-  - `crates/dune-store/migrations/0005_init_runs.sql`.
+  - `crates/dune-store/migrations/0005_init_runs.sql`, `crates/dune-store/src/init_runs.rs`;
+  - `crates/dune-proto/src/model/init.rs` (`InitRun`, `InitPhase`, `SpecialistState`, `Specialist`);
+  - goldens `crates/dune-proto/tests/golden/v1/{command-project-init-roles.json,result-init.json,event-init-updated.json}`.
 - Modify:
-  - `crates/dune-daemon/src/agents/{projects.rs,routes.rs}`;
-  - `crates/dune-daemon/src/server/commands.rs`;
-  - `crates/dune-store/src/` (the `init_runs` queries);
-  - `crates/dune-proto` (the `project.init` fields, and `init.updated`), with the TS types regenerated.
-- Test: `crates/dune-daemon/tests/init.rs`, `crates/dune-daemon/tests/init_pipeline.rs`
+  - `crates/dune-daemon/src/agents/{mod.rs (mod init),projects.rs,routes.rs}`;
+  - `crates/dune-daemon/src/server/{commands.rs (replaces the Task 1 stub of project.init),services.rs (resume runs at start)}`;
+  - `crates/dune-store/src/{lib.rs (mod init_runs),migrate.rs (SCHEMA_VERSION = 5; the migration from v4 backs up to `.bak-v4`)}`;
+  - `crates/dune-proto/src/{model/mod.rs,command.rs (`project.init` gains `role_profiles`),reply.rs (`init`),event.rs (`init.updated`)}`, `crates/dune-proto/tests/{export_ts.rs,golden.rs}`, with the TS types regenerated into `web/src/lib/proto/`.
+- Test: `crates/dune-daemon/tests/init.rs`, `crates/dune-daemon/tests/init_pipeline.rs`, `crates/dune-store/tests/{init_runs.rs,migrate.rs}`
 
 **Interfaces:**
 - Consumes:
-  - Task 8: worktree sessions with a base branch, and `session.merge`'s merge machinery, called in-process;
+  - Task 8: worktree sessions with a base branch (the `session.start` path with `mode: worktree` and `base`), and `worktree::merge_session(state, session_id, into)`, called in-process;
+  - Task 2: `SessionRow` with `mode`, `workdir`, `branch` and `base_branch`;
   - Task 11: MCP;
   - Task 14: `env_build`.
 - Produces:
@@ -943,12 +1026,12 @@ The moe ADRs these follow:
     2. `specialists`.
        - One worktree session per role, all running in parallel. Each one's **base is the coordinator's branch**, its title is `/init <role>`, and its prompt is `briefs/<role>.md`. Its profile is `role_profiles[role]`, or else `profile_id`.
        - A specialist is `done` when its turn ends, and `failed` when its session goes to error or closes.
-    3. When every specialist is `done` or `failed`, dune merges each `done` branch into the coordinator's branch, one at a time, in catalog order.
+    3. When every specialist is `done` or `failed`, dune merges each `done` branch into the coordinator's branch, one at a time, in catalog order, with `merge_session(state, specialist, into: Some(coordinator))`. The base is checked out in the coordinator's worktree, so `into` lets the merge fast-forward it there (Task 6); a dirty coordinator worktree marks the specialist `conflict` with that reason.
        - A clean merge marks it `merged`.
        - A conflict marks it `conflict`, with the paths. That branch is kept, and nothing of it is merged.
     4. `finishing`. dune prompts the coordinator session with `briefs/finish.md`, followed by a generated block listing each specialist's final state, its note, and the last answer of its session.
     5. `done` when the coordinator's turn ends. The run goes to `failed` if the coordinator session goes to error or closes. The owner merges the coordinator's branch into the base with `session.merge`, as with any worktree session.
-  - **The briefs** (DESIGN §25). Each tells its agent to commit on its own branch with the Agent-used trailer, to never delete, move or rewrite existing project content, and, where its area has nothing, to say so instead of inventing it.
+  - **The briefs** (DESIGN §25). Each tells its agent to commit on its own branch with the `Agent-used:` trailer of the harness rule every agent already gets (`agents/instructions.rs`: `Agent-used: <profile name> <<project id>:<session id>>`, appended to an existing trailer line), to never delete, move or rewrite existing project content, and, where its area has nothing, to say so instead of inventing it.
     - **`coordinator.md`**, in this order:
       1. **Progress file.** Keep `.dune/init-progress.md` up to date after every item. On a re-run, continue from it.
       2. **Survey.** Read the whole repo:
@@ -1008,6 +1091,10 @@ The moe ADRs these follow:
   - `a_second_init_while_one_runs_is_a_conflict`;
   - `the_specialists_list_is_parsed_and_unknown_roles_are_dropped` (unit).
 
+  In the store: `a_v4_database_migrates_to_v5` (`.bak-v4` exists), `an_init_run_is_stored_updated_and_listed_unfinished`.
+
+  In `dune-proto`: the three new goldens round-trip, and an unknown `phase` decodes to `InitPhase::Unknown`.
+
   In `init_pipeline.rs`, with fake agents, where the test writes `.dune/init-progress.md` into the coordinator's worktree before the turn ends:
   - `the_listed_specialists_start_on_the_coordinators_branch` (bases and titles asserted);
   - `no_specialists_section_uses_the_default_list`;
@@ -1016,7 +1103,7 @@ The moe ADRs these follow:
   - `an_init_run_resumes_its_phase_after_a_restart`;
   - `role_profiles_override_the_profile_per_role`.
 
-  Run: `cargo nextest run -p dune-daemon --test init --test init_pipeline`. Expected: FAIL.
+  Run: `cargo nextest run -p dune-proto && cargo nextest run -p dune-store --test init_runs --test migrate && cargo nextest run -p dune-daemon --test init --test init_pipeline`. Expected: FAIL.
 - [ ] **Step 2: Implement it.**
 - [ ] **Step 3: Run the tests.** Expected: PASS.
 - [ ] **Step 4: Commit.** Message: `feat(daemon): /init with a coordinator and specialists`.
@@ -1026,9 +1113,11 @@ The moe ADRs these follow:
 **Files:**
 - Create: `crates/dune-core/src/procfs/{mod.rs,tree.rs}`, `crates/dune-daemon/src/processes/{mod.rs,scan.rs,registry.rs,list.rs}`, `crates/dune-adapters/src/fake/child.rs`
 - Modify:
-  - `crates/dune-daemon/src/agents/{spawner.rs (`HolderHandle::pid`),launcher.rs,direct_run.rs,lifecycle.rs (register the holder)}`;
-  - `crates/dune-daemon/src/server/{mod.rs (start the registry, record serve),commands.rs}`;
-  - `crates/dune-adapters/src/fake.rs`.
+  - `crates/dune-core/src/lib.rs` (`pub mod procfs`), `crates/dune-daemon/src/lib.rs` (`mod processes`);
+  - `crates/dune-daemon/src/agents/{spawner.rs (`HolderHandle::pid`),launcher.rs,direct.rs,direct_run.rs,lifecycle.rs (register the holder)}`, and the `HolderHandle { … }` literal in `crates/dune-daemon/tests/support/sessions_doubles.rs` (the pid of the test process);
+  - `crates/dune-daemon/src/config.rs` (`ServiceConfig::registry_tick`);
+  - `crates/dune-daemon/src/server/{state.rs (AppState `registry`),services.rs (start the registry, record serve),commands.rs}`;
+  - `crates/dune-adapters/src/{fake.rs (mod child),fake/dispatch.rs,fake_script.rs (Script::Child)}`.
 - Test: `crates/dune-core/tests/procfs.rs`, `crates/dune-daemon/tests/processes.rs`
 
 **Interfaces:**
@@ -1042,12 +1131,14 @@ The moe ADRs these follow:
   - **Tree** (`procfs/tree.rs`):
     - `Root { pid: u32, start_time: u64, session_id: Option<String>, project_id: Option<String> }`.
     - `attribute(snapshot: &[ProcStat], roots: &[Root]) -> HashMap<u32, usize /* root index */>` walks children by `ppid` from each root. A root whose `start_time` differs from the snapshot's is not matched (pid reuse).
-    - `classify(argv: &[String], parent: Option<ProcessRole>) -> ProcessRole`:
+    - `classify(argv: &[String], parent: Option<ProcessRole>) -> ProcessRole`, first match wins *(controller ruling: a process the agent engine spawns is a `child`)*:
       - `dune hold` → `Hold`;
-      - `dune acp …` → `AcpAdapter`;
       - `dune mcp` → `Mcp`;
-      - `bwrap` → the parent's role, made transparent;
-      - the first other process under `Hold` or `AcpAdapter` → `Agent`;
+      - `bwrap` → transparent: it takes no role, and its children are classified against its parent's role;
+      - under `Agent` or `Child` → `Child`;
+      - `dune acp fake` → `Agent` (the fake agent is the agent itself);
+      - `dune acp <other>` → `AcpAdapter`;
+      - under `Hold` or `AcpAdapter` → `Agent` (a native engine such as `agy acp` under the holder, or the engine an adapter starts);
       - else `Child`.
   - **Registry** (`processes/registry.rs`), a daemon task:
     - At start it records `serve`: its own pid, start time, user and argv.
@@ -1056,7 +1147,7 @@ The moe ADRs these follow:
     - `register_holder(pid, session, project)` is called when a holder starts and records it at once.
     - `exit_status` stays NULL: the launcher, not the daemon, reaps holders.
     - Plain children (shells, builds) are not rows *(plan call: they would flood the table)*. They appear in the live tree and in usage.
-  - The tick is `ServerConfig::registry_tick` (default 10 s; tests use 200 ms).
+  - The tick is `ServiceConfig::registry_tick` (default 10 s; tests use 200 ms).
   - **`process.list`:**
     - `live` gives one forest: `serve`, then each holder with its descendants (children included, from a fresh scan), with session and project.
     - `history` gives `list_history(500)` rows, without children.
@@ -1069,10 +1160,10 @@ The moe ADRs these follow:
     - `status_gives_the_real_uid`;
     - `attribution_follows_children_of_each_root`;
     - `a_reused_pid_with_another_start_time_is_not_the_root`;
-    - `classify_names_hold_adapter_mcp_agent_and_children`;
+    - `classify_names_hold_adapter_mcp_agent_and_children`: `hold → bwrap → dune acp claude → claude → bash` gives `Hold`, `AcpAdapter`, `Agent`, `Child`; `hold → bwrap → agy acp → sh` gives `Hold`, `Agent`, `Child`; `hold → bwrap → dune acp fake → sleep` gives `Hold`, `Agent`, `Child`; `dune mcp` under an engine is `Mcp`;
     - `redact_hides_the_mcp_token_and_cuts_long_commands`.
   - Daemon (direct spawner):
-    - `the_live_list_shows_serve_and_each_holder_with_its_session`: a fake session plus `child 30` → holder (`hold`, session id), under it `dune acp fake` (`acp-adapter`), under that `sleep` (`child`);
+    - `the_live_list_shows_serve_and_each_holder_with_its_session`: a fake session plus `child 30` → holder (`hold`, session id), under it `dune acp fake` (`agent`), under that `sleep` (`child`);
     - `a_holder_that_exits_is_marked_exited` (close, then within 2 s `history` shows `exited_at`);
     - `the_registry_survives_a_restart`: the restarted daemon lists the same holder live, and a holder killed while down is marked exited;
     - `history_is_newest_first`.
@@ -1091,29 +1182,32 @@ The moe ADRs these follow:
   - `crates/dune-daemon/src/usage/{mod.rs,sampler.rs,minutes.rs,history.rs}`;
   - `crates/dune-daemon/src/server/session/usage.rs`.
 - Modify:
+  - `crates/dune-core/src/lib.rs` (`pub mod usage`), `crates/dune-launcher/src/lib.rs` (`pub mod procio`), `crates/dune-daemon/src/lib.rs` (`mod usage`);
   - `crates/dune-launcher/src/{protocol/*,server.rs}`;
-  - `crates/dune-daemon/src/agents/{spawner.rs,launcher.rs,direct.rs}`;
+  - `crates/dune-daemon/src/agents/{spawner.rs,launcher.rs,direct_impl.rs}`;
   - `crates/dune-daemon/src/processes/registry.rs` (feeds minutes);
-  - `crates/dune-daemon/src/server/{mod.rs (AppState `usage`, `Bound::usage`),commands.rs,session/mod.rs,session/frames.rs}`.
+  - `crates/dune-daemon/src/config.rs` (`ServiceConfig::{usage_minute, usage_retention}`);
+  - `crates/dune-daemon/src/server/{mod.rs (`Bound::usage`),state.rs (AppState `usage`),commands.rs,session/mod.rs,session/frames.rs (takes `direct` and `error_event`, extraction)}`.
 - Test: `crates/dune-core/tests/usage.rs`, `crates/dune-launcher/tests/procio.rs`, `crates/dune-daemon/tests/usage.rs`
 
 **Interfaces:**
 - Consumes: Task 16 scan and attribution, Task 2 `usage.rs`.
 - Produces:
   - **Math** (`dune_core::usage`, pure):
-    - `cpu_percent(prev_ticks, cur_ticks, elapsed: Duration, ticks_per_sec: u64) -> f32`;
-    - `rate(prev_bytes, cur_bytes, elapsed) -> u64`;
-    - `in_scope(scope: UsageScope, id: Option<&str>, owner: &Root, pid) -> bool`, where the `agent` scope is the session in milestone 1 *(plan call: named agents arrive in milestone 2)*;
+    - `cpu_percent(prev_ticks: u64, cur_ticks: u64, elapsed: Duration, ticks_per_sec: u64) -> f64`: `delta = cur.saturating_sub(prev)`, then `f64::from(u32::try_from(delta).unwrap_or(u32::MAX)) * 100.0 / (elapsed.as_secs_f64() * f64::from(u32::try_from(ticks_per_sec).unwrap_or(u32::MAX)))`, and `0.0` when `elapsed` is zero;
+    - `rate(prev_bytes, cur_bytes, elapsed) -> u64`: the saturating delta over `elapsed.as_millis()`, with `u64::try_from` for the result;
+    - `in_scope(scope: UsageScope, id: Option<&str>, owner: Option<&Root>, pid) -> bool`: `Total` is always true, so serve (which has no `Root`) counts in `total`; the other scopes need an owner whose session or project matches. The `agent` scope is the session in milestone 1 *(plan call: named agents arrive in milestone 2)*;
     - `sum(&[UsageNumbers]) -> UsageNumbers`.
 
     Clock ticks come from `rustix::param::clock_ticks_per_second()` and the page size from `rustix::param::page_size()`.
   - **Launcher op** `SampleIo {pids: Vec<u32>}` (`procio.rs`):
-    - more than 4096 pids is `bad_request`;
+    - `MAX_SAMPLE_PIDS = 1024`; more is `bad_request` *(plan call: 1024 worst-case samples, about 130 bytes each, fit the client's 256 KiB `REPLY_BYTES`; the daemon sends larger sets in batches of 1024)*;
     - only pids whose real uid is the agent's are read (`/proc/<pid>/io` `read_bytes`/`write_bytes` and the entry count of `/proc/<pid>/fd`); others are skipped;
+    - the pure parts are public and shared with the direct spawner *(controller ruling)*: `parse_io(text) -> Option<(u64, u64)>`, `read_sample(proc_root: &Path, pid) -> Option<IoSample>` and `IoSample { pid, start_time, read_bytes, write_bytes, open_files }`;
     - reply `{"ok":true,"samples":[{"pid","start_time","read_bytes","write_bytes","open_files"}]}`.
 
     *(Plan call: the daemon user cannot read another user's `io` or `fd`, so root does it, for agent processes only.)*
-  - `Spawner::sample_io(&self, pids: Vec<u32>) -> SpawnFuture<'_, Vec<IoSample>>`. The direct spawner reads `/proc` itself (same user).
+  - `Spawner::sample_io(&self, pids: Vec<u32>) -> SpawnFuture<'_, Vec<IoSample>>`, default `NotAvailable` (the sampler then leaves the I/O fields `None`). The direct spawner calls `procio::read_sample` itself (same user), without the uid filter.
   - **Subscriptions** (`usage/sampler.rs`): `UsageHub` in `AppState` provides `subscribe(scope, id, interval) -> Result<Subscription, Failure>`. `Subscription { id: String, samples: mpsc::Receiver<Event>, _guard: SamplerGuard }`.
     - Each subscription runs one sampler task at its interval:
       - the default is 2000 ms; under 500 or over 60 000 is `bad_request`;
@@ -1130,17 +1224,22 @@ The moe ADRs these follow:
     - `cpu_avg` and `rss_avg`/`rss_max` always;
     - `read_bytes`/`write_bytes` only for minutes in which a sampler ran for that scope, else NULL.
 
-    The minute length is `ServerConfig::usage_minute` (default 60 s; tests use 1 s). Rows older than 30 days are pruned hourly. *(Plan call: the scan already reads `stat`, so the history costs nothing extra; full I/O sampling stays subscription-only, per ADR 0027.)*
+    The minute length is `ServiceConfig::usage_minute` (default 60 s; tests use 1 s). Each minute flush also runs `prune_usage(now - usage_retention)`, where `ServiceConfig::usage_retention` defaults to 30 days *(plan call: one cheap delete per minute, no separate hourly timer)*.
+
+    *(Controller ruling: the minute history comes from the always-on 10 s registry walk. The walk already reads `stat`, so the history costs nothing extra; full I/O sampling stays subscription-only, per ADR 0027.)*
   - **`usage.history {scope, id, from, to}`** replies with points from `usage_range` for `scope_key(scope, id)`.
 
 - [ ] **Step 1: Write the failing tests.**
   - Core:
-    - `cpu_percent_is_the_tick_delta_over_wall_time` (200 ticks in 2 s at 100 Hz → `100.0`);
+    - `cpu_percent_is_the_tick_delta_over_wall_time` (200 ticks in 2 s at 100 Hz → `100.0`; zero elapsed → `0.0`);
     - `rates_are_bytes_per_second`;
-    - `scope_filter_selects_the_session_tree`.
+    - `scope_filter_selects_the_session_tree`;
+    - `serve_counts_in_total_but_in_no_session`.
   - Launcher:
     - `only_agent_processes_are_sampled` (the pure filter on the status uid);
-    - `more_than_4096_pids_is_refused`.
+    - `more_than_1024_pids_is_refused`;
+    - `a_reply_for_1024_pids_fits_the_reply_cap` (1024 samples with every field at its maximum serialize to less than 256 KiB);
+    - `parse_io_reads_read_and_write_bytes`.
   - Daemon:
     - `usage_subscribe_streams_session_samples_then_unsubscribe_stops_them`;
     - `a_total_subscription_sums_serve_and_every_session`;
@@ -1149,10 +1248,10 @@ The moe ADRs these follow:
     - `a_ninth_subscription_is_busy`;
     - `samples_are_not_replayed_on_resume` (resume from seq 0 after samples: none come back);
     - `minute_summaries_are_answered_by_usage_history` (`usage_minute` of 1 s);
-    - `summaries_older_than_30_days_are_pruned`.
+    - `summaries_older_than_the_retention_are_pruned` (`usage_retention` of 2 s, `usage_minute` of 1 s; a row put 10 s in the past through the store is gone after the next flush).
 
   Run: `cargo nextest run -p dune-core --test usage && cargo nextest run -p dune-launcher --test procio && cargo nextest run -p dune-daemon --test usage`. Expected: FAIL.
-- [ ] **Step 2: Implement it.** Keep `server/session/mod.rs` ≤ 300 lines; move `direct`/`error_event` into `session/frames.rs` if needed.
+- [ ] **Step 2: Implement it.** Move `direct` and `error_event` into `session/frames.rs` first (the extraction), so `server/session/mod.rs` stays ≤ 300 lines.
 - [ ] **Step 3: Run the tests.** Run them three times. Expected: PASS.
 - [ ] **Step 4: Commit.** Message: `feat(daemon,launcher): resource usage while subscribed, with minute history`.
 
@@ -1163,14 +1262,17 @@ The moe ADRs these follow:
   - `docs/adr/0002-antigravity-native-acp.md`;
   - `crates/dune-core/src/transcript/handoff.rs`;
   - `crates/dune-daemon/src/agents/{native.rs,switch.rs}`;
-  - `crates/dune-adapters/src/fake/native.rs`.
+  - `crates/dune-daemon/src/agents/profiles/tests.rs` (unit tests of `profiles.rs`, declared there with `#[cfg(test)] mod tests;`);
+  - `crates/dune-adapters/src/fake/native.rs` (the native behavior, so `fake.rs` and `fake/dispatch.rs` stay small).
 - Modify:
-  - `crates/dune-acp/src/client/session.rs` (`open_session` returns `Opened`);
-  - `crates/dune-daemon/src/agents/{connect.rs,lifecycle.rs,turn.rs,profiles.rs,routes.rs}`;
-  - `crates/dune-launcher/src/{protocol/mod.rs,engines/mod.rs}`;
-  - `crates/dune-daemon/src/cli/acp.rs` (`dune acp fake --native [--no-load]`);
-  - `crates/dune-daemon/src/server/commands.rs`.
-- Test: `crates/dune-core/tests/handoff.rs`, `crates/dune-acp/tests/client_calls.rs`, `crates/dune-daemon/tests/sessions_native.rs`
+  - `crates/dune-core/src/transcript/mod.rs` (`pub mod handoff`);
+  - `crates/dune-acp/src/client/session.rs` (`open_session` returns `Opened`), and its callers in `crates/dune-acp/tests/{client.rs,client_faults.rs}`;
+  - `crates/dune-daemon/src/agents/{mod.rs (mod native, switch),connect.rs,lifecycle.rs,turn.rs,profiles.rs (the Task 1 refusal of antigravity profiles goes),routes.rs,launcher.rs (maps the new launch kind)}`;
+  - `crates/dune-launcher/src/{protocol/mod.rs,spawn.rs (the account variable per kind),engines/mod.rs}`;
+  - `crates/dune-adapters/src/{lib.rs,serve/mod.rs}`: `ServeOptions` gains `native: bool` and `no_load: bool`, which `serve` hands to the fake; `crates/dune-adapters/src/{fake.rs (mod native),fake/dispatch.rs}`;
+  - `crates/dune-daemon/src/cli/acp.rs` (`dune acp fake --native [--no-load]` sets those options);
+  - `crates/dune-daemon/src/server/commands.rs` (replaces the Task 1 stub of `session.switch_profile`).
+- Test: `crates/dune-core/tests/handoff.rs`, `crates/dune-acp/tests/client_calls.rs`, `crates/dune-daemon/tests/sessions_native.rs`, `crates/dune-daemon/src/agents/profiles/tests.rs`
 
 **Interfaces:**
 - Produces:
@@ -1180,11 +1282,11 @@ The moe ADRs these follow:
     - where it keeps its login: a config-dir variable, or only `$HOME`;
     - whether it accepts `mcpServers` at `session/new`.
 
-    Record these in ADR 0002, then fill in the catalog `package`/`element` (Task 13). If `agy` is not in nixpkgs, keep `package: None` (`manual`) and document installing it by hand.
+    Record these in ADR 0002, then fill in the catalog `attr`/`element` (Task 13). If `agy` is not in the pinned nixpkgs, keep `attr: None` (`manual`) and document installing it by hand.
   - **Account:** the launcher's `EngineKind` gains `Antigravity`. It sets the config-dir variable the ADR names to the account dir. If `agy` reads only `$HOME`, it sets `HOME` to the account dir for this kind only *(plan call: otherwise logins would land on the sandbox's tmpfs home and be lost)*.
   - **Profiles:**
     - `EngineKind::Antigravity` profiles need no `command`, and refuse one;
-    - `engine_argv` → `["/nix/var/nix/profiles/per-user/dune-agent/profile/bin/agy", "acp"]`, from the catalog;
+    - `engine_argv` → `["<ServiceConfig::agent_profile()>/bin/agy", "acp"]` (with the default agent user, `/nix/var/nix/profiles/per-user/dune-agent/profile/bin/agy`), binary and arguments from the catalog;
     - the launch kind is `antigravity`.
 
     Native profiles are `acp-command` and `antigravity`.
@@ -1218,10 +1320,10 @@ The moe ADRs these follow:
     - `a_steer_to_a_native_agent_is_queued_and_sent_after_the_turn`;
     - `a_native_permission_request_is_allowed_by_dune`;
     - `switching_profiles_hands_off_with_the_history_brief`;
-    - `switching_a_working_session_is_a_conflict`;
-    - `antigravity_profiles_run_agy_acp_from_the_agent_profile` (`engine_argv` unit test).
+    - `switching_a_working_session_is_a_conflict`.
+  - `profiles/tests.rs`: `antigravity_profiles_run_agy_acp_from_the_agent_profile` (an `engine_argv` unit test with two agent users), and `an_antigravity_profile_refuses_a_command`.
 
-  Run: `cargo nextest run -p dune-core --test handoff && cargo nextest run -p dune-acp && cargo nextest run -p dune-daemon --test sessions_native`. Expected: FAIL.
+  Run: `cargo nextest run -p dune-core --test handoff && cargo nextest run -p dune-acp && cargo nextest run -p dune-daemon --test sessions_native --lib`. Expected: FAIL.
 - [ ] **Step 3: Implement it.**
 - [ ] **Step 4: Run the tests.** Expected: PASS.
 - [ ] **Step 5: Commit.** Message: `feat(daemon,acp): native ACP agents, Antigravity and engine-swap handoff`.
@@ -1240,8 +1342,8 @@ The moe ADRs these follow:
 - Consumes: everything above.
 
 - [ ] **Step 1: Write the smoke checks.** `check_services` uses `dune client` against the real launcher in `dune-smoke`:
-  1. **Clone under bwrap:** `project.import` with `url: https://github.com/octocat/Hello-World.git` succeeds. While a clone of a larger repo runs, `/proc/<git pid>/root` differs from `/`.
-  2. **Engine install:** `engine.install claude-code` streams `engine.progress`, ends `installed`, and `engine.available` shows a version. The check is bounded by `$nix_timeout`.
+  1. **Clone under bwrap:** the exact argv is pinned by Task 5's golden test; the smoke adds a marker only the sandbox can produce *(plan call: no racy `/proc` poll)*. It writes `/home/dune-agent/.gitconfig` with `[url "https://github.com/octocat/does-not-exist.git"] insteadOf = https://github.com/octocat/Hello-World.git`. `project.import` with `url: https://github.com/octocat/Hello-World.git` succeeds, which it can only do in the sandbox, whose home is a fresh tmpfs: an unsandboxed git as `dune-agent` would read that file and fail. The cloned files are owned by `dune-agent`. The smoke removes the file afterwards.
+  2. **Engine install:** `engine.install claude-code` streams `engine.progress`, ends `installed`, and `engine.available` shows a version. The profile manifest names the pinned revision, not the `nixpkgs` registry entry. The check is bounded by `$nix_timeout`.
   3. **MCP:** a `fake` profile session in `smoke-agents` prompts `mcp search {"pattern":"."}`. The answer lists files. The MCP socket is mode `0660`, with group `dune-agent`.
   4. **Worktree:**
      1. A worktree session runs `pwd` and gets `/work/.dune-worktrees/smoke-agents/<id>`.
@@ -1251,7 +1353,7 @@ The moe ADRs these follow:
   5. **Package set:**
      1. Commit `.dune/packages.nix` with `{ pkgs }: pkgs.buildEnv { name = "dune-project-env"; paths = [ pkgs.hello ]; }`.
      2. Run `project.env.build`.
-     3. `nix-store --gc --print-roots` lists `envs/smoke-agents`.
+     3. `nix-store --gc --print-roots` lists `/nix/var/nix/gcroots/dune/envs/smoke-agents`.
      4. A new session's agent finds `hello` on `PATH` (fake `pwd` is not enough: use the plan 2 wrapper-engine trick).
   6. **Processes:**
      - `process.list live` shows the holder as uid `dune-agent` with its session;
@@ -1264,7 +1366,8 @@ The moe ADRs these follow:
   - `docker.md`:
     - engines installed from the API, keeping the manual commands as the fallback;
     - what an agent's sandbox now sees (`/run/dune-mcp` read-only, a worktree session's view);
-    - where worktrees and env links live;
+    - where worktrees and env links live (`<projects root>/.dune-worktrees/`, `/nix/var/nix/gcroots/dune/envs/`);
+    - the pinned nixpkgs revision (`--nixpkgs`/`DUNE_NIXPKGS`) and how to move it;
     - the `.dune/packages.nix` contract.
   - Core spec Plans line: `plan 3, agent services: docs/superpowers/plans/2026-12-25-agent-services.md`.
   - After editing DESIGN.md, run `wl-copy < docs/DESIGN.md`; after editing the core spec, `wl-copy` it too.
