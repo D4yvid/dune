@@ -264,6 +264,7 @@ fn a_v3_database_migrates_to_v4_and_keeps_its_sessions() {
     ] {
         conn.execute_batch(sql).unwrap();
     }
+
     conn.execute(
         "INSERT INTO engine_profiles (id, name, engine, account, created_at) VALUES ('pr', 'n', 'claude', 'a', 1)",
         [],

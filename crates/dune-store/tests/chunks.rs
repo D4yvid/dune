@@ -1,59 +1,12 @@
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
+mod common;
+
+use common::store_with_session;
 use dune_store::chunks::{self, CHUNK_ITEMS, SliceHashes};
-use dune_store::profiles::{self, ProfileRow};
-use dune_store::sessions::{self, SessionRow};
 use dune_store::{Store, StoreError};
 use rusqlite::Connection;
 use serde_json::{Value, json};
-
-async fn store_with_session() -> (tempfile::TempDir, Store) {
-    let dir = tempfile::tempdir().unwrap();
-    let store = Store::open(&dir.path().join("dune.db")).unwrap();
-
-    store
-        .write(|tx| {
-            profiles::insert_profile(
-                tx,
-                &ProfileRow {
-                    id: "pr1".into(),
-                    name: "default".into(),
-                    engine: "claude".into(),
-                    account: "main".into(),
-                    model: None,
-                    command: None,
-                    created_at: 1,
-                },
-            )?;
-            sessions::insert_session(
-                tx,
-                &SessionRow {
-                    id: "s1".into(),
-                    project_id: None,
-                    profile_id: "pr1".into(),
-                    title: "t".into(),
-                    state: "idle".into(),
-                    error: None,
-                    acp_session_id: None,
-                    resume_token: None,
-                    holder_socket: None,
-                    last_applied_seq: 0,
-                    created_at: 2,
-                    updated_at: 3,
-                    mode: "project-root".into(),
-                    workdir: None,
-                    branch: None,
-                    base_branch: None,
-                    mcp_token_hash: None,
-                    cut: false,
-                },
-            )
-        })
-        .await
-        .unwrap();
-
-    (dir, store)
-}
 
 fn items(count: usize) -> Vec<Value> {
     (0..count).map(|i| json!({"n": i, "text": "x"})).collect()

@@ -47,6 +47,7 @@ pub fn usage_range(
          FROM process_usage_minutely WHERE scope = ?1 AND minute BETWEEN ?2 AND ?3 \
          ORDER BY minute",
     )?;
+
     let mut rows = stmt.query(params![scope, to_db(from)?, to_db(to)?])?;
     let mut usage = Vec::new();
 

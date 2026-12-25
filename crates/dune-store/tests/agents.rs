@@ -1,5 +1,7 @@
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
+mod common;
+
 use dune_store::profiles::{self, ProfileRow};
 use dune_store::projects::{self, ProjectRow};
 use dune_store::sessions::{self, SessionRow};
@@ -36,24 +38,11 @@ fn profile(id: &str, name: &str) -> ProfileRow {
 
 fn session(id: &str, project_id: Option<&str>) -> SessionRow {
     SessionRow {
-        id: id.into(),
         project_id: project_id.map(Into::into),
-        profile_id: "pr1".into(),
         title: "first".into(),
-        state: "idle".into(),
-        error: None,
-        acp_session_id: None,
-        resume_token: None,
-        holder_socket: None,
-        last_applied_seq: 0,
         created_at: 12,
         updated_at: 12,
-        mode: "project-root".into(),
-        workdir: None,
-        branch: None,
-        base_branch: None,
-        mcp_token_hash: None,
-        cut: false,
+        ..common::session_row(id)
     }
 }
 

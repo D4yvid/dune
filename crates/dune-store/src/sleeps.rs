@@ -46,6 +46,7 @@ pub fn list_sleeps(reader: &Reader) -> Result<Vec<SleepRow>, StoreError> {
         "SELECT engine, account, until, reason, started_at FROM engine_sleeps \
          ORDER BY until, engine, account",
     )?;
+
     let mut rows = stmt.query([])?;
     let mut sleeps = Vec::new();
 

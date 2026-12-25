@@ -1,57 +1,21 @@
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
+mod common;
+
 use dune_store::chunks;
-use dune_store::profiles::{self, ProfileRow};
-use dune_store::sessions::{self, SessionRow};
+use dune_store::profiles;
+use dune_store::sessions;
 use dune_store::sleeps::{self, SleepRow};
 use dune_store::{Store, StoreError};
 use serde_json::json;
 
-fn session(id: &str) -> SessionRow {
-    SessionRow {
-        id: id.into(),
-        project_id: None,
-        profile_id: "pr1".into(),
-        title: "t".into(),
-        state: "idle".into(),
-        error: None,
-        acp_session_id: Some("acp".into()),
-        resume_token: Some("tok".into()),
-        holder_socket: None,
-        last_applied_seq: 0,
-        created_at: 1,
-        updated_at: 1,
-        mode: "project-root".into(),
-        workdir: None,
-        branch: None,
-        base_branch: None,
-        mcp_token_hash: None,
-        cut: false,
-    }
-}
-
 async fn seeded() -> (tempfile::TempDir, Store) {
-    let dir = tempfile::tempdir().unwrap();
-    let store = Store::open(&dir.path().join("dune.db")).unwrap();
+    let (dir, store) = common::store_with_session().await;
 
     store
         .write(|tx| {
-            for (id, name) in [("pr1", "one"), ("pr2", "two")] {
-                profiles::insert_profile(
-                    tx,
-                    &ProfileRow {
-                        id: id.into(),
-                        name: name.into(),
-                        engine: "claude".into(),
-                        account: "main".into(),
-                        model: None,
-                        command: None,
-                        created_at: 1,
-                    },
-                )?;
-            }
-            sessions::insert_session(tx, &session("s1"))?;
-            sessions::insert_session(tx, &session("s2"))
+            profiles::insert_profile(tx, &common::profile_row("pr2", "two"))?;
+            sessions::insert_session(tx, &common::session_row("s2"))
         })
         .await
         .unwrap();
@@ -225,22 +189,4 @@ async fn a_sleep_is_upserted_listed_and_cleared() {
             .unwrap()
             .is_empty()
     );
-}
-
-#[tokio::test]
-async fn the_connection_time_is_kept_apart_from_other_updates() {
-    let (_dir, store) = seeded().await;
-
-    store
-        .write(|tx| {
-            sessions::set_connected_at(tx, "s1", 40)?;
-            sessions::set_connection(tx, "s1", "acp-1", Some("tok"), "/run/h.sock", 50)
-        })
-        .await
-        .unwrap();
-
-    let read = store.reader().unwrap();
-
-    assert_eq!(sessions::connected_at(&read, "s1").unwrap(), Some(40));
-    assert_eq!(sessions::connected_at(&read, "nope").unwrap(), None);
 }

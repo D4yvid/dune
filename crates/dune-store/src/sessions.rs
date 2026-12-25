@@ -64,7 +64,8 @@ pub(crate) fn row_to_session(row: &Row) -> Result<SessionRow, StoreError> {
 pub fn insert_session(tx: &Transaction, session: &SessionRow) -> Result<(), StoreError> {
     tx.execute(
         "INSERT INTO sessions (id, project_id, profile_id, title, state, error, \
-         acp_session_id, resume_token, holder_socket, last_applied_seq, created_at, updated_at, mode, workdir, branch, base_branch, mcp_token_hash, cut) \
+         acp_session_id, resume_token, holder_socket, last_applied_seq, created_at, updated_at, \
+         mode, workdir, branch, base_branch, mcp_token_hash, cut) \
          VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18)",
         params![
             session.id,

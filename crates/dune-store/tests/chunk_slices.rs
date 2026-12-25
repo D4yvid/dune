@@ -1,55 +1,12 @@
 //! `save_slices`: only the slices a caller names are written.
 #![allow(clippy::unwrap_used)]
 
+mod common;
+
+use common::store_with_session;
 use dune_store::Store;
 use dune_store::chunks::{self, CHUNK_ITEMS};
-use dune_store::profiles::{self, ProfileRow};
-use dune_store::sessions::{self, SessionRow};
 use serde_json::{Value, json};
-
-async fn store_with_session() -> (tempfile::TempDir, Store) {
-    let dir = tempfile::tempdir().unwrap();
-    let store = Store::open(&dir.path().join("dune.db")).unwrap();
-    let profile = ProfileRow {
-        id: "pr1".into(),
-        name: "default".into(),
-        engine: "claude-code".into(),
-        account: "main".into(),
-        model: None,
-        command: None,
-        created_at: 1,
-    };
-    let session = SessionRow {
-        id: "s1".into(),
-        project_id: None,
-        profile_id: "pr1".into(),
-        title: "t".into(),
-        state: "idle".into(),
-        error: None,
-        acp_session_id: None,
-        resume_token: None,
-        holder_socket: None,
-        last_applied_seq: 0,
-        created_at: 1,
-        updated_at: 1,
-        mode: "project-root".into(),
-        workdir: None,
-        branch: None,
-        base_branch: None,
-        mcp_token_hash: None,
-        cut: false,
-    };
-
-    store
-        .write(move |tx| {
-            profiles::insert_profile(tx, &profile)?;
-            sessions::insert_session(tx, &session)
-        })
-        .await
-        .unwrap();
-
-    (dir, store)
-}
 
 fn slice(index: usize, tag: &str) -> (usize, Vec<Value>) {
     let items = (0..CHUNK_ITEMS)

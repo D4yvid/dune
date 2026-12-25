@@ -88,6 +88,7 @@ fn collect(reader: &Reader, sql: &str, limit: Option<i64>) -> Result<Vec<Process
         Some(limit) => stmt.query(params![limit])?,
         None => stmt.query([])?,
     };
+
     let mut processes = Vec::new();
 
     while let Some(row) = rows.next()? {
