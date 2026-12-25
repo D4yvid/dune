@@ -168,7 +168,7 @@ impl WsClient {
                 }
             }
 
-            read.extend(self.kept.drain(..));
+            read.append(&mut self.kept);
             self.kept = read;
 
             return envelope.event;
