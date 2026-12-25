@@ -20,7 +20,7 @@ pub(super) const ATTEMPTS: usize = 3;
 const SAVE_LIMIT: Duration = Duration::from_secs(3);
 /// A task with no agent connection and nothing to do ends after this much quiet.
 pub const IDLE_TTL: Duration = Duration::from_secs(15 * 60);
-/// A connected agent with nothing to do is stopped after this much quiet.
+/// A connected agent with nothing to do, and a resume token, is stopped after this much quiet.
 pub const RECLAIM_TTL: Duration = Duration::from_secs(30 * 60);
 
 pub(super) type Ops = mpsc::UnboundedSender<Op>;
@@ -37,8 +37,8 @@ pub struct SessionTimings {
     /// command loads the session from the store again.
     pub idle_ttl: Duration,
     /// A connected agent with nothing in flight (no turn, no permission request, no queued
-    /// prompt) is stopped after this much quiet; its holder goes, and the next prompt resumes
-    /// the agent from the stored resume token.
+    /// prompt) that reported a resume token is stopped after this much quiet; its holder goes,
+    /// and the next prompt resumes the agent from that token. One without a token is kept.
     pub reclaim_ttl: Duration,
     /// How long a closed session's agent gets to exit after the kill, before its holder is
     /// stopped through the spawner.

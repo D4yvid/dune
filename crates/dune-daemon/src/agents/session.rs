@@ -184,9 +184,14 @@ impl Actor {
     }
 
     /// When a connected agent with nothing in flight is stopped for lack of use: no turn (so no
-    /// steer waits on one), no permission request, no queued prompt, no start, no close.
+    /// steer waits on one), no permission request, no queued prompt, no start, no close. Only
+    /// an agent that reported a resume token is stopped: without one (a generic ACP agent, or
+    /// an engine that never sent it) a new agent could not resume, and the conversation would
+    /// be lost.
     fn reclaim_at(&self) -> Option<Instant> {
-        let quiet = matches!(self.link, Link::Up(_))
+        let resumable = self.transcript.resume_token.is_some() || self.row.resume_token.is_some();
+        let quiet = resumable
+            && matches!(self.link, Link::Up(_))
             && self.turn.is_none()
             && self.permissions.is_empty()
             && self.queue.is_empty()

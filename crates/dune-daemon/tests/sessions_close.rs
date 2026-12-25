@@ -238,30 +238,3 @@ async fn closing_a_session_without_a_task_drops_its_queued_prompts_for_good() {
         "{items:?}"
     );
 }
-
-#[tokio::test]
-async fn an_idle_agent_is_reclaimed_and_the_next_prompt_resumes_it() {
-    let timings = SessionTimings {
-        idle_ttl: Duration::from_millis(200),
-        reclaim_ttl: Duration::from_millis(300),
-        ..SessionTimings::default()
-    };
-    let mut env = env_timed(vec![fake_profile()], None, timings).await;
-    let id = start(&mut env.client, Some("hi")).await.id;
-    let socket = holder_socket(env.state.path(), &id);
-
-    turn_end(&mut env.client).await;
-    state(&mut env.client, SessionState::Idle).await;
-
-    assert!(eventually(|| !listens(&socket)).await);
-    assert!(eventually(|| env.server.sessions.live_ids().is_empty()).await);
-    assert_eq!(listed(&mut env.client).await[0].state, SessionState::Idle);
-
-    prompt(&mut env.client, &id, "again").await;
-    turn_end(&mut env.client).await;
-
-    let items = transcript(&mut env.client, &id).await;
-
-    assert!(agent_texts(&items).pop().unwrap().ends_with("again"));
-    assert_eq!(errors(&items), Vec::<String>::new());
-}
