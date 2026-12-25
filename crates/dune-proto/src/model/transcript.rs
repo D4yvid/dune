@@ -68,6 +68,10 @@ pub enum SessionItem {
         text: String,
         at: u64,
         pending: bool,
+        /// A queued prompt that was never sent: its session was closed first. Absent in older
+        /// messages, which means `false`.
+        #[serde(default)]
+        dropped: bool,
     },
     Agent {
         text: String,

@@ -75,6 +75,7 @@ impl Actor {
                 started: Instant::now(),
                 cancel_by: None,
                 request: None,
+                steers: Vec::new(),
             });
         }
 

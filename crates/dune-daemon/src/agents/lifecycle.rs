@@ -235,10 +235,16 @@ impl Actor {
     pub(super) async fn finish_close(&mut self, app: &SharedState) -> Flow {
         self.drop_link();
 
-        let dropped = self.queue.clear();
+        // Queued prompts go with the session; marked dropped, they are never sent later.
+        self.queue.clear();
 
-        if dropped > 0 {
-            let text = format!("{dropped} queued prompt(s) were not sent: the session was closed");
+        let dropped = self.transcript.drop_pending();
+
+        self.changed(&dropped);
+
+        if !dropped.is_empty() {
+            let count = dropped.len();
+            let text = format!("{count} queued prompt(s) were not sent: the session was closed");
             let changes = self.transcript.push_error(text);
 
             self.changed(&changes);

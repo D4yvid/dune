@@ -111,6 +111,8 @@ pub(super) struct Turn {
     pub cancel_by: Option<Instant>,
     /// The JSON-RPC id of its prompt; `None` for a turn an earlier run started.
     pub request: Option<u64>,
+    /// The pending items of the steers sent during the turn.
+    pub steers: Vec<usize>,
 }
 
 pub(super) enum Link {

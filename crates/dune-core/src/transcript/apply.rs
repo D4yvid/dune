@@ -105,6 +105,7 @@ impl Transcript {
             text,
             at: 0,
             pending: false,
+            dropped: false,
         })
     }
 

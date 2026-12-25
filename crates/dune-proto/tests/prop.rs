@@ -105,8 +105,14 @@ fn arb_tool() -> impl Strategy<Value = SessionItem> {
 
 fn arb_item() -> impl Strategy<Value = SessionItem> {
     prop_oneof![
-        (arb_text(), any::<u64>(), any::<bool>())
-            .prop_map(|(text, at, pending)| SessionItem::User { text, at, pending }),
+        (arb_text(), any::<u64>(), any::<bool>(), any::<bool>()).prop_map(
+            |(text, at, pending, dropped)| SessionItem::User {
+                text,
+                at,
+                pending,
+                dropped,
+            }
+        ),
         arb_text().prop_map(|text| SessionItem::Agent { text }),
         arb_text().prop_map(|text| SessionItem::Thought { text }),
         arb_tool(),

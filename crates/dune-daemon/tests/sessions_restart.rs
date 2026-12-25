@@ -3,6 +3,8 @@
 
 mod support;
 
+use std::collections::BTreeMap;
+use std::sync::Arc;
 use std::time::Duration;
 
 use dune_acp::client::AcpClient;
@@ -10,6 +12,7 @@ use dune_proto::model::session::SessionState;
 use dune_proto::model::transcript::SessionItem;
 use dune_proto::{Command, Reply};
 use support::restart_env::*;
+use support::sessions_doubles::Slow;
 use support::sessions_env::*;
 
 const LOST: &str = "some agent output was lost while dune was down";
@@ -206,4 +209,35 @@ async fn a_lost_holder_connection_is_reattached() {
     ticks_once(&items, 3);
     ends_the_turn(&items);
     assert_eq!(errors(&items), Vec::<String>::new());
+}
+
+#[tokio::test]
+async fn a_prompt_queued_during_the_start_does_not_repeat_the_rule_after_a_restart() {
+    let (root, holders) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
+    let slow = Slow {
+        inner: spawner(root.path(), holders.path()),
+        delay: Duration::from_millis(500),
+        spawned: Arc::default(),
+        env: BTreeMap::new(),
+    };
+    let mut env = env_with(vec![fake_profile()], Some(Arc::new(slow))).await;
+
+    env.client
+        .send_command("start", start_command(None, None))
+        .await;
+
+    let id = state(&mut env.client, SessionState::Starting).await.id;
+
+    // Queued while the agent comes up, delivered once it is up (with the rule).
+    prompt(&mut env.client, &id, "hi").await;
+    until_said(&mut env, &id, "echo: dune harness rule", 5).await;
+
+    let mut env = env.stop().await.start().await;
+
+    settles(&mut env, &id, SessionState::Idle, 5).await;
+    prompt(&mut env.client, &id, "again").await;
+
+    let items = until_said(&mut env, &id, "again", 5).await;
+
+    assert_eq!(agent_texts(&items).last().unwrap(), "echo: again");
 }

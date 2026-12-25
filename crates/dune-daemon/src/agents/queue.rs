@@ -28,22 +28,10 @@ pub(super) struct Queued {
 pub(super) struct PromptQueue(VecDeque<Queued>);
 
 impl PromptQueue {
-    /// The pending user items of a stored transcript, in order.
+    /// The queued prompts of a stored transcript, in order: its pending user items that were
+    /// not dropped by a close.
     pub(super) fn from_items(items: &[SessionItem]) -> Self {
-        let queued = items
-            .iter()
-            .enumerate()
-            .filter_map(|(index, item)| match item {
-                SessionItem::User {
-                    text,
-                    pending: true,
-                    ..
-                } => Some(Queued {
-                    text: text.clone(),
-                    index,
-                }),
-                _ => None,
-            });
+        let queued = (0..items.len()).filter_map(|index| queued(items, index));
 
         Self(queued.collect())
     }
@@ -56,27 +44,35 @@ impl PromptQueue {
         self.0.is_empty()
     }
 
-    /// Empties the queue; returns how many prompts it held.
-    pub(super) fn clear(&mut self) -> usize {
-        let count = self.0.len();
-
+    pub(super) fn clear(&mut self) {
         self.0.clear();
-
-        count
     }
 
-    /// The next queued prompt whose item is still pending (a steer the agent took is not).
+    /// The next queued prompt whose item is still waiting (a steer the agent took is not).
     fn next(&mut self, items: &[SessionItem]) -> Option<Queued> {
-        while let Some(queued) = self.0.pop_front() {
-            if matches!(
-                items.get(queued.index),
-                Some(SessionItem::User { pending: true, .. })
-            ) {
-                return Some(queued);
+        while let Some(entry) = self.0.pop_front() {
+            if queued(items, entry.index).is_some() {
+                return Some(entry);
             }
         }
 
         None
+    }
+}
+
+/// The item at `index` as a queued prompt, when it is one: pending and not dropped.
+pub(super) fn queued(items: &[SessionItem], index: usize) -> Option<Queued> {
+    match items.get(index)? {
+        SessionItem::User {
+            text,
+            pending: true,
+            dropped: false,
+            ..
+        } => Some(Queued {
+            text: text.clone(),
+            index,
+        }),
+        _ => None,
     }
 }
 
@@ -113,7 +109,8 @@ impl Actor {
             return;
         };
 
-        let changes = self.transcript.steer_taken(queued.index);
+        // Stamped with the delivery time: what counts is when the agent got it.
+        let changes = self.transcript.deliver(queued.index, now_ms());
 
         self.changed(&changes);
         self.start_turn(app, queued.text).await;
@@ -135,6 +132,10 @@ impl Actor {
         }
 
         let index = self.pending_item(app, text.clone()).await;
+
+        if let Some(turn) = self.turn.as_mut() {
+            turn.steers.push(index);
+        }
 
         if let Link::Up(up) = &self.link {
             let message_index = u64::try_from(index).unwrap_or(u64::MAX);
@@ -189,6 +190,7 @@ mod tests {
             text: text.to_owned(),
             at: 1,
             pending,
+            dropped: false,
         }
     }
 
@@ -210,6 +212,22 @@ mod tests {
             })
         );
         assert_eq!(queue.next(&items), None);
-        assert_eq!(queue.clear(), 0);
+    }
+
+    #[test]
+    fn dropped_prompts_are_never_queued() {
+        let items = vec![
+            SessionItem::User {
+                text: "gone".to_owned(),
+                at: 1,
+                pending: true,
+                dropped: true,
+            },
+            user("kept", true),
+        ];
+        let mut queue = PromptQueue::from_items(&items);
+
+        assert_eq!(queue.next(&items).map(|queued| queued.index), Some(1));
+        assert_eq!(queue.next(&items), None);
     }
 }

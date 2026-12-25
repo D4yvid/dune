@@ -200,3 +200,29 @@ async fn a_steer_the_agent_never_took_is_sent_after_the_turn() {
     );
     assert_eq!(turns(&items).len(), 2, "{items:?}");
 }
+
+#[tokio::test]
+async fn prompts_dropped_at_close_are_never_sent_after_a_reopen() {
+    let mut env = env().await;
+    let id = warmed_up(&mut env).await;
+
+    prompt(&mut env.client, &id, "sleep 3").await;
+    events_until(&mut env.client, |event| says(event, "tick 1")).await;
+    prompt(&mut env.client, &id, "stale").await;
+    close(&mut env.client, &id).await;
+    prompt(&mut env.client, &id, "fresh").await;
+    until_said(&mut env, &id, "fresh", 5).await;
+    // Room for a wrongly queued prompt to go out after the turn.
+    tokio::time::sleep(Duration::from_millis(500)).await;
+
+    let items = idle_transcript(&mut env, &id, 5).await;
+
+    assert!(!said(&items).contains("stale"), "{items:?}");
+    assert!(
+        items.iter().any(|item| matches!(
+            item,
+            SessionItem::User { text, dropped: true, .. } if text == "stale"
+        )),
+        "{items:?}"
+    );
+}

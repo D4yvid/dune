@@ -52,7 +52,8 @@ fn a_user_chunk_after_a_turn_end_starts_a_new_non_pending_user_item() {
         SessionItem::User {
             text: "new".into(),
             at: 0,
-            pending: false
+            pending: false,
+            dropped: false
         }
     );
 }
@@ -223,5 +224,49 @@ fn a_real_error_after_a_blank_error_is_still_recorded() {
                 text: "boom".into()
             }
         ]
+    );
+}
+
+#[test]
+fn dropping_marks_only_the_queued_prompts() {
+    let mut t = Transcript::default();
+
+    t.push_user("sent".into(), 1, false);
+    t.push_user("queued".into(), 2, true);
+
+    assert_eq!(t.drop_pending(), vec![1]);
+    assert!(matches!(
+        &t.items[0],
+        SessionItem::User { dropped: false, .. }
+    ));
+    assert!(matches!(
+        &t.items[1],
+        SessionItem::User {
+            pending: true,
+            dropped: true,
+            ..
+        }
+    ));
+    assert!(t.drop_pending().is_empty());
+}
+
+#[test]
+fn delivering_a_queued_prompt_stamps_its_delivery_time() {
+    let mut t = Transcript::default();
+
+    t.push_user("queued".into(), 2, true);
+
+    assert_eq!(t.deliver(0, 9), vec![0]);
+    assert!(matches!(
+        &t.items[0],
+        SessionItem::User {
+            pending: false,
+            at: 9,
+            ..
+        }
+    ));
+    assert!(
+        t.deliver(0, 10).is_empty(),
+        "only a pending prompt is delivered"
     );
 }

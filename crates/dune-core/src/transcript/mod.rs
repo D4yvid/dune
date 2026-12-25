@@ -22,7 +22,50 @@ pub struct Transcript {
 impl Transcript {
     /// Adds a user message; `pending` marks one queued behind a running turn.
     pub fn push_user(&mut self, text: String, at: u64, pending: bool) -> Changes {
-        self.push(SessionItem::User { text, at, pending })
+        self.push(SessionItem::User {
+            text,
+            at,
+            pending,
+            dropped: false,
+        })
+    }
+
+    /// Marks every queued prompt as dropped (its session closed before sending it); returns
+    /// their indices.
+    pub fn drop_pending(&mut self) -> Changes {
+        let mut changes = Changes::new();
+
+        for (index, item) in self.items.iter_mut().enumerate() {
+            if let SessionItem::User {
+                pending: true,
+                dropped: dropped @ false,
+                ..
+            } = item
+            {
+                *dropped = true;
+                changes.push(index);
+            }
+        }
+
+        changes
+    }
+
+    /// Sends the queued prompt at `index`: no longer pending, and stamped with the delivery time
+    /// `at`.
+    pub fn deliver(&mut self, index: usize, at: u64) -> Changes {
+        match self.items.get_mut(index) {
+            Some(SessionItem::User {
+                pending: pending @ true,
+                at: stamped,
+                ..
+            }) => {
+                *pending = false;
+                *stamped = at;
+
+                vec![index]
+            }
+            _ => Vec::new(),
+        }
     }
 
     /// Marks the queued user message at `message_index` as delivered.

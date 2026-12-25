@@ -89,3 +89,11 @@ fn a_permission_item_without_expired_is_not_expired() {
         SessionItem::Permission { expired: false, .. }
     ));
 }
+
+#[test]
+fn a_user_item_without_dropped_was_not_dropped() {
+    let text = r#"{"kind":"user","text":"t","at":1,"pending":true}"#;
+    let item: SessionItem = serde_json::from_str(text).unwrap();
+
+    assert!(matches!(item, SessionItem::User { dropped: false, .. }));
+}

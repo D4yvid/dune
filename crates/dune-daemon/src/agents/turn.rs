@@ -8,7 +8,7 @@ use serde_json::{Value, json};
 use tokio::time::Instant;
 
 use super::instructions::instructions;
-use super::queue::{PromptQueue, cancelled_outcome};
+use super::queue::{cancelled_outcome, queued};
 use super::session::{Actor, Answer, Flow, Inner, Link, Turn};
 use crate::hub::now_ms;
 use crate::server::{Failure, SharedState};
@@ -100,6 +100,7 @@ impl Actor {
             started: Instant::now(),
             cancel_by: None,
             request: Some(request),
+            steers: Vec::new(),
         });
         // The prompt is stored before its turn's output: a daemon that restarts mid-turn shows it.
         self.save(app, false).await;
@@ -150,9 +151,13 @@ impl Actor {
 
         self.changed(&changes);
         self.permissions.clear();
-        // A steer the agent answered but never took is still pending: it is queued with the
-        // rest, in transcript order.
-        self.queue = PromptQueue::from_items(&self.transcript.items);
+        // A steer of this turn that the agent never took is still waiting: it is queued.
+        for index in turn.steers {
+            if let Some(entry) = queued(&self.transcript.items, index) {
+                self.queue.push(entry);
+            }
+        }
+
         self.save(app, false).await;
         self.set_state(app, SessionState::Idle, None).await;
         self.pump(app).await;

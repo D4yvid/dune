@@ -40,6 +40,7 @@ fn user(pending: bool) -> SessionItem {
         text: "x".to_owned(),
         at: 1,
         pending,
+        dropped: false,
     }
 }
 
@@ -96,6 +97,7 @@ fn only_a_prompt_since_the_connection_counts() {
         text: "x".to_owned(),
         at,
         pending,
+        dropped: false,
     };
 
     assert!(!prompted_since(&[], 10));

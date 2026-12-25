@@ -72,7 +72,8 @@ fn user_chunks_merge_into_the_last_user_item() {
         vec![SessionItem::User {
             text: "hello".into(),
             at: 0,
-            pending: false
+            pending: false,
+            dropped: false
         }]
     );
 }
@@ -207,7 +208,8 @@ fn steer_taken_clears_the_pending_flag() {
         vec![SessionItem::User {
             text: "steer".into(),
             at: 9,
-            pending: false
+            pending: false,
+            dropped: false
         }]
     );
     assert!(t.steer_taken(7).is_empty());
