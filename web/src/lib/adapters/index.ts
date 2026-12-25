@@ -1,5 +1,6 @@
 import { type AuthAdapter, deviceName, liveAuth, localAuth } from './auth.ts';
 import { browserStorage, localStore } from './local-store.ts';
+import { type ConversationsAdapter, localConversations } from './conversations.ts';
 import { localProjects, type ProjectsAdapter } from './projects.ts';
 import { localSetup, type SetupAdapter } from './setup.ts';
 
@@ -22,3 +23,6 @@ export const setup: SetupAdapter = localSetup(store);
 
 /** The projects in the rail: local in both modes until the daemon has a project API. */
 export const projects: ProjectsAdapter = localProjects(store);
+
+/** Conversations without a project (Home): local in both modes until the daemon has them. */
+export const conversations: ConversationsAdapter = localConversations(store);

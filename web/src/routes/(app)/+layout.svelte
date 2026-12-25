@@ -2,9 +2,10 @@
 import { onMount, type Snippet } from 'svelte';
 import { goto } from '$app/navigation';
 import { page } from '$app/state';
-import { auth, projects, setup } from '#lib/adapters/index.ts';
+import { auth, conversations, projects, setup } from '#lib/adapters/index.ts';
 import { railActive } from '#lib/shell/active.ts';
 import AppShell from '#lib/shell/AppShell.svelte';
+import ConversationList from '#lib/shell/ConversationList.svelte';
 import Rail from '#lib/shell/Rail.svelte';
 import { viewport } from '#lib/shell/viewport.svelte.ts';
 
@@ -26,7 +27,17 @@ onMount(() => {
   }
 
   ready = true;
+
+  return conversations.subscribe(() => revision++);
 });
+
+let revision = $state(0);
+const chats = $derived.by(() => {
+  void revision;
+
+  return conversations.list();
+});
+const chatId = $derived(page.route.id === '/(app)/new-chat' ? 'new' : (page.params.id ?? null));
 
 const active = $derived(railActive(page.route.id, page.params));
 </script>
@@ -37,7 +48,11 @@ const active = $derived(railActive(page.route.id, page.params));
       <Rail projects={projects.list()} {active} />
     {/snippet}
     {#snippet sidebar()}
-      <p class="none">Nothing here yet.</p>
+      {#if active === 'home'}
+        <ConversationList conversations={chats} activeId={chatId} now={Date.now()} />
+      {:else}
+        <p class="none">Nothing here yet.</p>
+      {/if}
     {/snippet}
     {@render children()}
   </AppShell>

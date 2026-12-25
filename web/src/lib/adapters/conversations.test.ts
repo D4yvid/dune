@@ -61,3 +61,18 @@ test('an unknown id gives null and no messages', () => {
 test('an empty store with seeding off lists nothing', () => {
   expect(localConversations(localStore(null), { now: clock, seed: false }).list()).toEqual([]);
 });
+
+test('subscribers hear about new conversations and messages until they leave', async () => {
+  const chats = localConversations(localStore(null), { now: clock, seed: false });
+  let heard = 0;
+  const leave = chats.subscribe(() => heard++);
+  const chat = chats.create('codex', 'hi');
+  const done = chats.send(chat.id, 'hi', () => {});
+  await vi.runAllTimersAsync();
+  await done;
+
+  expect(heard).toBe(3);
+  leave();
+  chats.create('codex', 'again');
+  expect(heard).toBe(3);
+});

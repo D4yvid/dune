@@ -23,6 +23,8 @@ export type ConversationsAdapter = {
   messages(id: string): ChatMessage[];
   create(agent: string, body: string): Conversation;
   send(id: string, body: string, onMessage: (message: ChatMessage) => void): Promise<void>;
+  /** Called after any change (new conversation or message); returns the way to stop. */
+  subscribe(listener: () => void): () => void;
 };
 
 /** How long the simulated agent takes to answer. */
@@ -77,6 +79,11 @@ export function localConversations(
   options: { now?: () => number; seed?: boolean } = {},
 ): ConversationsAdapter {
   const now = options.now ?? Date.now;
+  const listeners = new Set<() => void>();
+  const save = (value: Saved) => {
+    store.set(KEY, value);
+    for (const listener of listeners) listener();
+  };
 
   const load = (): Saved => {
     const saved = store.get<Saved>(KEY);
@@ -92,7 +99,7 @@ export function localConversations(
   const append = (message: ChatMessage) => {
     const saved = load();
     const thread = saved.messages[message.conversationId] ?? [];
-    store.set(KEY, {
+    save({
       ...saved,
       messages: { ...saved.messages, [message.conversationId]: [...thread, message] },
     });
@@ -101,6 +108,11 @@ export function localConversations(
   const get = (id: string) => load().list.find((c) => c.id === id) ?? null;
 
   return {
+    subscribe(listener) {
+      listeners.add(listener);
+
+      return () => listeners.delete(listener);
+    },
     list: () => [...load().list].sort((a, b) => b.createdAt - a.createdAt),
     get,
     messages: (id) => load().messages[id] ?? [],
@@ -113,7 +125,7 @@ export function localConversations(
       };
 
       const saved = load();
-      store.set(KEY, { ...saved, list: [...saved.list, conversation] });
+      save({ ...saved, list: [...saved.list, conversation] });
 
       return conversation;
     },

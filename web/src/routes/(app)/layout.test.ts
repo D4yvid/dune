@@ -45,4 +45,17 @@ test('signed in and onboarded, the shell shows the rail and the page', async () 
   expect(await screen.findByText('child')).toBeInTheDocument();
   expect(screen.getByRole('link', { name: 'Home' })).toHaveAttribute('aria-current', 'page');
   expect(screen.getByRole('link', { name: 'club-device' })).toBeInTheDocument();
+  expect(screen.getByRole('navigation', { name: 'Conversations' })).toBeInTheDocument();
+});
+
+test('a new conversation shows up in the sidebar at once', async () => {
+  const { auth, conversations, setup } = await import('#lib/adapters/index.ts');
+  await auth.login('dune-demo');
+  setup.save({ ...setup.state(), done: true });
+  await open();
+  await screen.findByText('child');
+
+  conversations.create('codex', 'Brand new chat');
+
+  expect(await screen.findByRole('link', { name: /Brand new chat/ })).toBeInTheDocument();
 });
