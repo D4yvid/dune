@@ -5,7 +5,6 @@ import Icon from '../components/Icon.svelte';
 import PanelSection from '../components/PanelSection.svelte';
 import { ROLE_LABEL, stateRole } from './machine-tone.ts';
 import { machineParams, setMachineParams } from './machine-url.ts';
-import CodeView from './source/CodeView.svelte';
 
 /** Beside the flow: the doc the machine is written in, its states, and the machines it leans on. */
 let { projectId }: { projectId: string } = $props();
@@ -17,17 +16,6 @@ const moves = $derived(machine ? movesOf(machine) : []);
 const needs = $derived(machine ? dependsOn(machine) : []);
 const users = $derived(machine ? usedBy(machine, machines) : []);
 const idOf = (name: string) => machines.find((m) => m.name === name)?.id;
-
-/** The doc line that lists the lit state, so the definition lights it too. */
-const litLine = $derived.by(() => {
-  if (!machine || !params.state) return undefined;
-
-  const index = machine.markdown
-    .split('\n')
-    .findIndex((l) => new RegExp(`^- \`?${params.state}\\b`).test(l));
-
-  return index >= 0 ? index + 1 : undefined;
-});
 
 const unique = (names: string[]) => [...new Set(names)];
 const label = (from: string, to: string) =>
@@ -55,10 +43,7 @@ const label = (from: string, to: string) =>
       </PanelSection>
     {/if}
 
-    <PanelSection title="Definition">
-      <div class="definition"><CodeView text={machine.markdown} path="{machine.docId}.md" line={litLine} /></div>
-      <a class="doc" href="/p/{projectId}/d/{machine.docId}"><Icon name="file-text" /> Open the doc</a>
-    </PanelSection>
+    <a class="open" href="/p/{projectId}/d/{machine.docId}"><Icon name="file-text" /> Open document</a>
 
     <PanelSection title="States · {machine.states.length}">
       <ul class="states">
@@ -113,15 +98,25 @@ const label = (from: string, to: string) =>
     padding-bottom: var(--space-6);
   }
 
-  .definition {
+  .open {
     display: flex;
-    max-height: 22rem;
-    margin: 0 var(--space-6);
-    overflow: auto;
+    align-items: center;
+    justify-content: center;
+    gap: var(--icon-gap);
+    height: var(--field-height);
+    margin: var(--space-6);
     border: 1px solid var(--bg3);
+    background: var(--bg0);
+    color: var(--fg);
+    text-decoration: none;
   }
 
-  .doc,
+  .open:hover {
+    border-color: var(--grey-dim);
+    background: var(--bg1);
+    color: var(--fg-bright);
+  }
+
   .ref {
     display: inline-flex;
     align-items: center;
@@ -130,11 +125,6 @@ const label = (from: string, to: string) =>
     text-decoration: none;
   }
 
-  .doc {
-    margin: var(--space-4) var(--space-6) 0;
-  }
-
-  .doc:hover,
   .ref:hover {
     color: var(--fg-bright);
   }

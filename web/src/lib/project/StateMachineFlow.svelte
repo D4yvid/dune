@@ -5,19 +5,20 @@ import {
   BackgroundVariant,
   Controls,
   type Edge,
-  MarkerType,
   type Node,
   SvelteFlow,
 } from '@xyflow/svelte';
 import type { StateMachine } from '../adapters/state-machines.ts';
 import { unrollMachine } from './machine-layout.ts';
 import { stateRole } from './machine-tone.ts';
+import PixelEdge from './PixelEdge.svelte';
 import StateNode from './StateNode.svelte';
 
 /** One machine as a flow: states laid out left to right, every move an arrow. Click a state to light its moves. */
 let { machine, selected = $bindable('') }: { machine: StateMachine; selected?: string } = $props();
 
 const nodeTypes = { state: StateNode };
+const edgeTypes = { pixel: PixelEdge };
 
 // Writable deriveds: Svelte Flow moves nodes when dragged, and a new machine or selection lays them out again.
 const tree = $derived(unrollMachine(machine));
@@ -36,19 +37,46 @@ let nodes = $derived<Node[]>(
   })),
 );
 const stateOf = (key: string) => tree.nodes.find((p) => p.key === key)?.state ?? '';
+const yOf = (key: string) => tree.nodes.find((p) => p.key === key)?.y ?? 0;
+const PALETTE = ['aqua', 'blue', 'purple', 'orange', 'yellow', 'green', 'red'];
+const SPREAD = 8;
+
+/** Siblings leave their state at their own height, in target order, and the farthest turns first: no two lines merge. */
+function routes(links: typeof tree.links) {
+  const out = new Map<string, { exit: number; turn: number }>();
+  const bySource = Map.groupBy(links, (l) => l.source);
+  for (const [source, group] of bySource) {
+    const sorted = group.toSorted((a, b) => yOf(a.target) - yOf(b.target));
+    const far = group.toSorted(
+      (a, b) => Math.abs(yOf(b.target) - yOf(source)) - Math.abs(yOf(a.target) - yOf(source)),
+    );
+
+    const n = group.length;
+    for (const l of group) {
+      const rank = far.indexOf(l);
+      out.set(l.key, {
+        exit: (sorted.indexOf(l) - (n - 1) / 2) * SPREAD,
+        turn: n === 1 ? 0.5 : 0.2 + (0.6 * rank) / (n - 1),
+      });
+    }
+  }
+
+  return out;
+}
+
+const routed = $derived(routes(tree.links));
 let edges = $derived<Edge[]>(
-  tree.links.map((l) => {
+  tree.links.map((l, i) => {
     const touched = stateOf(l.source) === selected || stateOf(l.target) === selected;
+    const route = routed.get(l.key) ?? { exit: 0, turn: 0.5 };
 
     return {
       id: l.key,
       source: l.source,
       target: l.target,
-      type: 'smoothstep',
-      label: l.label || undefined,
+      type: 'pixel',
+      data: { color: PALETTE[i % PALETTE.length] ?? 'grey', label: l.label, ...route },
       class: selected ? (touched ? 'lit' : 'dim') : '',
-      markerEnd: { type: MarkerType.ArrowClosed, width: 14, height: 14 },
-      pathOptions: { borderRadius: 0 },
     };
   }),
 );
@@ -59,6 +87,7 @@ let edges = $derived<Edge[]>(
     bind:nodes
     bind:edges
     {nodeTypes}
+    {edgeTypes}
     forceColorMode="dark"
     fitView
     nodesConnectable={false}
@@ -105,21 +134,19 @@ let edges = $derived<Edge[]>(
     background: none;
   }
 
+  .flow :global(.pixel-edge-label) {
+    padding: 0 var(--space-2);
+    border: 1px solid var(--edge);
+    background: var(--bg0);
+    color: var(--edge);
+    font-family: var(--font-mono);
+  }
+
   .flow :global(.svelte-flow__edge.lit .svelte-flow__edge-path) {
-    stroke: var(--purple);
+    stroke-width: 4;
   }
 
   .flow :global(.svelte-flow__edge.dim) {
     opacity: 0.25;
-  }
-
-  .flow :global(.svelte-flow__edge-label) {
-    background: var(--bg0);
-    color: var(--grey);
-  }
-
-  .flow :global(.svelte-flow__arrowhead polyline) {
-    fill: var(--grey-dim);
-    stroke: var(--grey-dim);
   }
 </style>
