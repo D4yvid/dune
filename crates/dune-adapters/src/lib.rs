@@ -8,9 +8,12 @@
 mod acp_out;
 mod backend;
 mod blocks;
+mod claude;
 mod fake;
 mod fake_script;
+mod mcp_label;
 mod serve;
+mod which;
 
 use std::str::FromStr;
 use std::sync::{Mutex, MutexGuard, PoisonError};
@@ -18,12 +21,15 @@ use std::sync::{Mutex, MutexGuard, PoisonError};
 pub use acp_out::{AcpOut, permission_options};
 pub use backend::{Backend, Choice, Done};
 pub use blocks::block_text;
-pub use serve::serve;
+pub use serve::{EngineExit, ServeOptions, serve, serve_with};
 
 #[derive(Debug, thiserror::Error)]
 pub enum AdapterError {
     #[error("unknown adapter {0} (expected claude, codex or fake)")]
     Unknown(String),
+    /// The engine binary is not on the search path (`dune acp` exits with status 127).
+    #[error("not found: {0}")]
+    NotFound(&'static str),
     #[error("{0} is not implemented yet")]
     NotImplemented(&'static str),
     #[error("io: {0}")]

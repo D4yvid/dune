@@ -13,3 +13,7 @@ Ported from moe: the async ACP client in crates/dune-acp/src/client/*
 
 Ported from moe: the ACP adapter frame in crates/dune-adapters/src/{lib,serve,acp_out,backend,blocks}.rs
 (crates/moe-adapters/src/lib.rs).
+
+Ported from moe: the Claude Code adapter in crates/dune-adapters/src/claude/*.rs and
+crates/dune-adapters/src/{mcp_label,which}.rs (crates/moe-adapters/src/{claude,lib}.rs and
+crates/moe-acp/src/platform/unix.rs).

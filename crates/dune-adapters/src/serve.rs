@@ -2,12 +2,16 @@
 //! The ACP frame: reads requests from the client and routes them to the session backends.
 
 use std::collections::HashMap;
+use std::ffi::OsString;
 use std::io::{BufRead, Write};
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use serde_json::{Value, json};
 
+use crate::claude::{Claude, Launch};
 use crate::fake::Fake;
+use crate::which::which;
 use crate::{AcpOut, AdapterError, AdapterKind, Backend, Choice, Done};
 
 const INVALID_REQUEST: i64 = -32600;
@@ -19,19 +23,45 @@ pub(crate) struct Started {
     pub(crate) resume: Option<String>,
 }
 
+/// Called with the engine's exit status when it exits on its own.
+pub type EngineExit = Arc<dyn Fn(i32) + Send + Sync>;
+
+/// How an adapter finds and watches its engine.
+#[derive(Clone, Default)]
+pub struct ServeOptions {
+    /// Where the engine binary is looked up; `None` reads `PATH`.
+    pub search_path: Option<OsString>,
+    /// Runs when an engine exits on its own (`dune acp` exits with its status); `None` only
+    /// fails the running prompt.
+    pub on_engine_exit: Option<EngineExit>,
+}
+
 /// Runs an adapter until the client closes its input.
 pub fn serve(
     kind: AdapterKind,
     input: impl BufRead,
     output: impl Write + Send + 'static,
 ) -> Result<(), AdapterError> {
+    serve_with(kind, ServeOptions::default(), input, output)
+}
+
+/// `serve` with explicit options.
+pub fn serve_with(
+    kind: AdapterKind,
+    options: ServeOptions,
+    input: impl BufRead,
+    output: impl Write + Send + 'static,
+) -> Result<(), AdapterError> {
     tracing::info!(kind = kind.as_str(), "adapter starting");
 
+    let program = engine(kind, &options)?;
     let mut server = Server {
         kind,
         acp: AcpOut::new(output),
         sessions: HashMap::new(),
         created: 0,
+        program,
+        on_engine_exit: options.on_engine_exit,
     };
 
     server.run(input)?;
@@ -41,11 +71,25 @@ pub fn serve(
     Ok(())
 }
 
+/// The engine binary `kind` drives, found before any input is read.
+fn engine(kind: AdapterKind, options: &ServeOptions) -> Result<Option<PathBuf>, AdapterError> {
+    let name = match kind {
+        AdapterKind::Claude => "claude",
+        AdapterKind::Codex | AdapterKind::Fake => return Ok(None),
+    };
+
+    which(name, options.search_path.as_deref())
+        .map(Some)
+        .ok_or(AdapterError::NotFound("claude-code"))
+}
+
 struct Server {
     kind: AdapterKind,
     acp: AcpOut,
     sessions: HashMap<String, Arc<dyn Backend>>,
     created: u64,
+    program: Option<PathBuf>,
+    on_engine_exit: Option<EngineExit>,
 }
 
 impl Server {
@@ -147,7 +191,9 @@ impl Server {
 
         tracing::info!(?choice, "session/new");
 
-        match self.start(&session, &choice) {
+        let cwd = params["cwd"].as_str().map(Path::new);
+
+        match self.start(&session, cwd, &choice) {
             Ok(started) => {
                 let models = started.backend.models();
 
@@ -166,11 +212,27 @@ impl Server {
         }
     }
 
-    fn start(&self, session: &str, choice: &Choice) -> Result<Started, AdapterError> {
-        match self.kind {
-            AdapterKind::Fake => Ok(Fake::start(self.acp.clone(), session, self.created, choice)),
-            AdapterKind::Claude => Err(AdapterError::NotImplemented("claude")),
-            AdapterKind::Codex => Err(AdapterError::NotImplemented("codex")),
+    fn start(
+        &self,
+        session: &str,
+        cwd: Option<&Path>,
+        choice: &Choice,
+    ) -> Result<Started, AdapterError> {
+        match (self.kind, &self.program) {
+            (AdapterKind::Fake, _) => {
+                Ok(Fake::start(self.acp.clone(), session, self.created, choice))
+            }
+            (AdapterKind::Claude, Some(program)) => {
+                let launch = Launch {
+                    program,
+                    cwd,
+                    on_exit: self.on_engine_exit.clone(),
+                };
+
+                Claude::start(self.acp.clone(), session, launch, choice)
+            }
+            (AdapterKind::Claude, None) => Err(AdapterError::NotFound("claude-code")),
+            (AdapterKind::Codex, _) => Err(AdapterError::NotImplemented("codex")),
         }
     }
 

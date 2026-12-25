@@ -7,7 +7,7 @@ use std::sync::mpsc::{Receiver, channel};
 use std::thread::JoinHandle;
 use std::time::Duration;
 
-use dune_adapters::{AdapterError, AdapterKind};
+use dune_adapters::{AdapterError, AdapterKind, ServeOptions};
 use serde_json::{Value, json};
 
 const LIMIT: Duration = Duration::from_secs(20);
@@ -20,11 +20,15 @@ pub struct Agent {
 }
 
 pub fn start() -> Agent {
+    start_with(AdapterKind::Fake, ServeOptions::default())
+}
+
+pub fn start_with(kind: AdapterKind, options: ServeOptions) -> Agent {
     let (input_read, input) = std::io::pipe().unwrap();
     let (output_read, output) = std::io::pipe().unwrap();
     let (sender, lines) = channel();
     let thread = std::thread::spawn(move || {
-        dune_adapters::serve(AdapterKind::Fake, BufReader::new(input_read), output)
+        dune_adapters::serve_with(kind, options, BufReader::new(input_read), output)
     });
 
     std::thread::spawn(move || {
