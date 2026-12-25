@@ -159,6 +159,11 @@ async fn a_holder_that_never_says_hello_times_out_quickly() {
     let started = std::time::Instant::now();
     let refused = AcpClient::attach_within(&sock, 0, Duration::from_millis(200)).await;
 
-    assert!(matches!(refused, Err(AcpError::Timeout(_))));
+    let Err(error) = refused else {
+        panic!("the attach must time out");
+    };
+
+    assert!(matches!(&error, AcpError::Timeout(limit) if *limit == Duration::from_millis(200)));
+    assert_eq!(error.to_string(), "the agent did not answer within 200ms");
     assert!(started.elapsed() < Duration::from_secs(3));
 }

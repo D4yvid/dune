@@ -176,7 +176,7 @@ pub async fn events_until_exit(events: &mut UnboundedReceiver<AcpEvent>) -> Vec<
     let mut all = Vec::new();
 
     while let Some(event) = events.recv().await {
-        let done = matches!(event, AcpEvent::Exited(_));
+        let done = matches!(event, AcpEvent::Exited(_) | AcpEvent::Disconnected);
 
         all.push(event);
 

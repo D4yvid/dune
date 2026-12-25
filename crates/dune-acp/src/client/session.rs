@@ -23,10 +23,10 @@ impl AcpClient {
         match tokio::time::timeout(limit, self.open(cwd, mcp_servers, meta)).await {
             Ok(opened) => opened,
             Err(_) => {
-                tracing::warn!(secs = limit.as_secs(), "agent did not answer while opening");
+                tracing::warn!(limit = ?limit, "agent did not answer while opening");
                 self.kill();
 
-                Err(AcpError::Timeout(limit.as_secs()))
+                Err(AcpError::Timeout(limit))
             }
         }
     }
@@ -40,6 +40,7 @@ impl AcpClient {
         let cwd = cwd.to_string_lossy();
         let capabilities =
             json!({"fs": {"readTextFile": false, "writeTextFile": false}, "terminal": false});
+
         let init = flat(self.request(
             "initialize",
             json!({

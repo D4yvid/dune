@@ -179,7 +179,7 @@ async fn open_session_times_out_and_kills_the_holder() {
         )
         .await;
 
-    assert!(matches!(opened, Err(AcpError::Timeout(1))));
+    assert!(matches!(opened, Err(AcpError::Timeout(limit)) if limit == Duration::from_secs(1)));
 
     join(holder);
 }

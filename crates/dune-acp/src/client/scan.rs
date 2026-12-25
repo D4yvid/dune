@@ -1,20 +1,32 @@
 //! A light scan of the head of an oversized line for its top-level JSON-RPC `"id"`.
 
-/// The numeric top-level `"id"` of a JSON object that may be cut short, if it shows in `head`.
+/// The numeric top-level `"id"` of a JSON-RPC response that may be cut short, if it shows in
+/// `head`. A message with a top-level `"method"` is a request or notification: no match.
 pub(super) fn top_level_id(head: &str) -> Option<u64> {
     let bytes = head.as_bytes();
     let mut depth = 0usize;
     let mut at = 0usize;
+    let mut id = None;
 
     while at < bytes.len() {
         match bytes[at] {
             b'{' | b'[' => depth += 1,
             b'}' | b']' => depth = depth.saturating_sub(1),
             b'"' => {
-                let end = string_end(bytes, at)?;
+                // A string cut by the end of the head ends the scan.
+                let Some(end) = string_end(bytes, at) else {
+                    break;
+                };
+                let key = &bytes[at + 1..end];
 
-                if depth == 1 && &bytes[at + 1..end] == b"id" {
-                    return number_after_colon(bytes, end + 1);
+                if depth == 1 && is_key(bytes, end + 1) {
+                    if key == b"method" {
+                        return None;
+                    }
+
+                    if key == b"id" && id.is_none() {
+                        id = number_after_colon(bytes, end + 1);
+                    }
                 }
 
                 at = end;
@@ -25,7 +37,15 @@ pub(super) fn top_level_id(head: &str) -> Option<u64> {
         at += 1;
     }
 
-    None
+    id
+}
+
+/// Whether a `:` follows, after any whitespace: the string just closed is an object key.
+fn is_key(bytes: &[u8], from: usize) -> bool {
+    bytes[from..]
+        .iter()
+        .find(|byte| !byte.is_ascii_whitespace())
+        == Some(&b':')
 }
 
 /// The index of the quote closing the string that opens at `open`.
@@ -69,6 +89,21 @@ mod tests {
             Some(42)
         );
         assert_eq!(top_level_id(r#"{"result":{"id":7},"id" : 9,"x":"#), Some(9));
+    }
+
+    #[test]
+    fn a_string_id_value_that_is_not_a_key_does_not_stop_the_scan() {
+        assert_eq!(top_level_id(r#"{"a":"id","id":5,"b":1"#), Some(5));
+        assert_eq!(top_level_id(r#"["id",{"x":1}]"#), None);
+    }
+
+    #[test]
+    fn a_message_with_a_method_matches_nothing() {
+        assert_eq!(
+            top_level_id(r#"{"id":5,"method":"session/update","params":"#),
+            None
+        );
+        assert_eq!(top_level_id(r#"{"method":"x","id":5,"params":"#), None);
     }
 
     #[test]

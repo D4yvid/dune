@@ -51,6 +51,7 @@ pub(super) async fn read_hello(reader: &mut Reader) -> Result<HoldHello, AcpErro
     let line = read_frame(reader)
         .await?
         .ok_or_else(|| AcpError::Socket(io::ErrorKind::UnexpectedEof.into()))?;
+
     let frame: Frame = serde_json::from_str(&line)
         .map_err(|error| AcpError::Protocol(format!("holder sent a bad hello: {error}")))?;
 

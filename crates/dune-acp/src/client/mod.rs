@@ -34,8 +34,8 @@ pub enum AcpError {
     Socket(#[from] io::Error),
     #[error("agent exited")]
     Exited,
-    #[error("the agent did not answer within {0} s")]
-    Timeout(u64),
+    #[error("the agent did not answer within {0:?}")]
+    Timeout(Duration),
     #[error("{message}")]
     Rpc { code: i64, message: String },
     #[error("{0}")]
@@ -58,7 +58,9 @@ pub enum AcpEvent {
     /// from [`AcpClient::seq`], which runs ahead of what the consumer has handled.
     Seq(u64),
     /// The holder dropped an agent line over its cap (`_dune/oversized`); `bytes` is its size.
-    /// The transcript has a gap here.
+    /// The transcript has a gap here. A dropped response whose `id` is not in the first 1 KiB of
+    /// the line (the marker's `head`) cannot be matched: its request stays pending and the
+    /// consumer sees only this event, so it must end that turn by stop or timeout.
     Oversized { bytes: u64 },
     /// The agent ended and the holder sent its exit frame; the text is the stderr tail. The
     /// session needs a respawn. Terminal: nothing follows it.
@@ -120,9 +122,9 @@ impl AcpClient {
 
         let (reader, write, hello) = tokio::time::timeout(limit, handshake)
             .await
-            .map_err(|_| AcpError::Timeout(limit.as_secs()))??;
-        let (inner, outbox) = Inner::new(from_seq);
+            .map_err(|_| AcpError::Timeout(limit))??;
 
+        let (inner, outbox) = Inner::new(from_seq);
         let (events, receiver) = mpsc::unbounded_channel();
 
         tokio::spawn(rpc::write_loop(Arc::downgrade(&inner), outbox, write));
