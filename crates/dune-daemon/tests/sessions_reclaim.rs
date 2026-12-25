@@ -10,7 +10,7 @@ use dune_daemon::agents::SessionTimings;
 use dune_proto::model::session::SessionState;
 use dune_proto::model::transcript::SessionItem;
 use dune_proto::{Command, Reply};
-use support::restart_env::{errors, idle_transcript, said, says};
+use support::restart_env::{errors, idle_transcript, said, until_said};
 use support::sessions_doubles::{END_TURN, shell_profile};
 use support::sessions_env::*;
 
@@ -73,12 +73,8 @@ async fn a_turn_longer_than_the_reclaim_ttl_ends_normally() {
     let id = warmed(&mut env).await;
 
     prompt(&mut env.client, &id, "sleep 2").await;
-    // Waits on events, not on transcript reads: a read counts as activity.
-    turn_end(&mut env.client).await;
 
-    let items = transcript(&mut env.client, &id).await;
-
-    assert!(said(&items).contains("tick 2"), "{items:?}");
+    let items = until_said(&mut env, &id, "tick 2", 5).await;
 
     assert!(
         matches!(items.last(), Some(SessionItem::TurnEnd { stop_reason, .. }) if stop_reason == "end_turn"),
@@ -121,11 +117,22 @@ async fn a_prompt_queued_past_the_reclaim_ttl_is_sent() {
 
     prompt(&mut env.client, &id, "sleep 1").await;
     prompt(&mut env.client, &id, "later").await;
-    // Waits on events, not on transcript reads: a read counts as activity.
-    events_until(&mut env.client, |event| says(event, "echo: later")).await;
-    turn_end(&mut env.client).await;
 
-    let items = transcript(&mut env.client, &id).await;
+    let items = until_said(&mut env, &id, "echo: later", 5).await;
 
     assert_eq!(errors(&items), Vec::<String>::new());
+}
+
+#[tokio::test]
+async fn transcript_reads_do_not_keep_an_idle_agent_alive() {
+    let mut env = env_timed(vec![fake_profile()], None, reclaiming()).await;
+    let id = warmed(&mut env).await;
+    let socket = holder_socket(env.state.path(), &id);
+
+    for _ in 0..15 {
+        transcript(&mut env.client, &id).await;
+        tokio::time::sleep(Duration::from_millis(100)).await;
+    }
+
+    assert!(!listens(&socket));
 }

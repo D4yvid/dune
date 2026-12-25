@@ -159,7 +159,7 @@ impl Actor {
                 return;
             };
 
-            if matches!(input, Input::Op(_) | Input::Event(_) | Input::Inner(_)) {
+            if self.is_activity(&input) {
                 self.active = Instant::now();
             }
 
@@ -169,6 +169,18 @@ impl Actor {
 
                 return;
             }
+        }
+    }
+
+    /// Whether `input` is use of the session, which puts off its reclaim and its eviction. Reads
+    /// are not: a transcript page, a save, a stop with no turn to stop. A client that polls the
+    /// transcript must not keep an idle agent alive.
+    fn is_activity(&self, input: &Input) -> bool {
+        match input {
+            Input::Op(Some(Op::Transcript { .. } | Op::Save { .. })) => false,
+            Input::Op(Some(Op::Stop { .. })) => self.turn.is_some(),
+            Input::Op(_) | Input::Event(_) | Input::Inner(_) => true,
+            _ => false,
         }
     }
 
