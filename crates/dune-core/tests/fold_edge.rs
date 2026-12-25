@@ -177,3 +177,18 @@ fn malformed_updates_change_nothing_and_do_not_panic() {
     t.apply(&update(json!({"sessionUpdate": "plan", "entries": "nope"})));
     assert_eq!(t.items, vec![SessionItem::Plan { steps: vec![] }]);
 }
+
+#[test]
+fn an_error_swallows_a_whitespace_only_agent_item_before_it() {
+    let mut t = folded(&[chunk("agent_message_chunk", "  \n")]);
+    t.apply(&update(
+        json!({"sessionUpdate": "error", "message": "boom"}),
+    ));
+
+    assert_eq!(
+        t.items,
+        vec![SessionItem::Error {
+            text: "boom".into()
+        }]
+    );
+}

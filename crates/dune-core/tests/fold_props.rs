@@ -145,7 +145,7 @@ fn echo_dropped(before: &[SessionItem], after: &Transcript, op: &Op) -> bool {
         .unwrap_or_default();
 
     u["sessionUpdate"] == "error"
-        && text.trim() == message.trim()
+        && (text.trim().is_empty() || text.trim() == message.trim())
         && after.items[..] == before[..before.len() - 1]
 }
 
