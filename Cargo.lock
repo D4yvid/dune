@@ -474,6 +474,7 @@ dependencies = [
 name = "dune-adapters"
 version = "0.1.0"
 dependencies = [
+ "dune-acp",
  "serde_json",
  "tempfile",
  "thiserror",

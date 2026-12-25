@@ -13,7 +13,7 @@
 mod accept;
 mod conn;
 mod journal;
-mod lines;
+pub mod lines;
 pub mod protocol;
 mod serve;
 mod socket;
