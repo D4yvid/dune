@@ -51,7 +51,12 @@ const display = $derived(toolDisplay(name));
     color: var(--grey);
   }
 
+  .one-line {
+    min-width: 0;
+  }
+
   .one-line .call {
+    flex: 1;
     min-width: 0;
     overflow: hidden;
     white-space: nowrap;

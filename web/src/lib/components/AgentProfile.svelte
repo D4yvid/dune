@@ -144,8 +144,10 @@ const status = $derived(STATUS[agent.status]);
     color: var(--grey);
   }
 
+  /* One column no wider than the card, so long lines cut instead of pushing out of it. */
   .tail {
     display: grid;
+    grid-template-columns: minmax(0, 1fr);
     gap: var(--space-2);
     padding-top: var(--space-4);
     border-top: 1px solid var(--bg3);
