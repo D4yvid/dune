@@ -1,7 +1,15 @@
 <script lang="ts">
 import { Handle, type NodeProps, Position } from '@xyflow/svelte';
 import Icon from '../components/Icon.svelte';
+import type { IconName } from '../icons/paths.ts';
 import { ROLE_LABEL, type StateRole } from './machine-tone.ts';
+
+const ROLE_ICON: Record<StateRole, IconName> = {
+  initial: 'play',
+  state: 'circle',
+  done: 'check',
+  failed: 'close',
+};
 
 /** A state in the flow: a square box, its role in the rim and a tag under the name. */
 let {
@@ -14,10 +22,10 @@ let {
 
 <div class="state role-tone" data-role={data.role} data-lit={data.lit || selected} data-copy={data.copy}>
   <Handle type="target" position={Position.Left} />
-  <span class="name">{data.name}</span>
-  {#if data.copy}<span class="role again"><Icon name="corner-up-left" />{data.role === 'state' ? 'again' : ROLE_LABEL[data.role]}</span>
+  <span class="name"><Icon name={data.copy ? 'corner-up-left' : ROLE_ICON[data.role]} />{data.name}</span>
+  {#if data.copy}<span class="role">{data.role === 'state' ? 'again' : `again · ${ROLE_LABEL[data.role]}`}</span>
   {:else if data.role !== 'state'}<span class="role">{ROLE_LABEL[data.role]}</span>{/if}
-  {#if data.runs && !data.copy}<span class="runs">runs {data.runs}</span>{/if}
+  {#if data.runs && !data.copy}<span class="runs"><Icon name="algorithm" />runs {data.runs}</span>{/if}
   <Handle type="source" position={Position.Right} />
 </div>
 
@@ -45,10 +53,15 @@ let {
     outline-offset: -6px;
   }
 
-  .again {
+  .name,
+  .runs {
     display: inline-flex;
     align-items: center;
-    gap: var(--space-2);
+    gap: var(--space-3);
+  }
+
+  .name :global(.icon) {
+    color: var(--tone);
   }
 
   /* A state drawn again where a move comes back to it: dashed, quieter. */

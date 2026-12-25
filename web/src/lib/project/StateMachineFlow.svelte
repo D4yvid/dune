@@ -9,7 +9,7 @@ import {
   SvelteFlow,
 } from '@xyflow/svelte';
 import type { StateMachine } from '../adapters/state-machines.ts';
-import { unrollMachine } from './machine-layout.ts';
+import { TURN_AT, TURN_STEP, unrollMachine } from './machine-layout.ts';
 import { stateRole } from './machine-tone.ts';
 import PixelEdge from './PixelEdge.svelte';
 import StateNode from './StateNode.svelte';
@@ -56,7 +56,7 @@ function routes(links: typeof tree.links) {
       const rank = far.indexOf(l);
       out.set(l.key, {
         exit: (sorted.indexOf(l) - (n - 1) / 2) * SPREAD,
-        turn: n === 1 ? 0.5 : 0.3 + (0.4 * rank) / (n - 1),
+        turn: TURN_AT + TURN_STEP * rank,
       });
     }
   }
@@ -68,14 +68,14 @@ const routed = $derived(routes(tree.links));
 let edges = $derived<Edge[]>(
   tree.links.map((l, i) => {
     const touched = stateOf(l.source) === selected || stateOf(l.target) === selected;
-    const route = routed.get(l.key) ?? { exit: 0, turn: 0.5 };
+    const route = routed.get(l.key) ?? { exit: 0, turn: TURN_AT };
 
     return {
       id: l.key,
       source: l.source,
       target: l.target,
       type: 'pixel',
-      data: { color: PALETTE[i % PALETTE.length] ?? 'grey', label: l.label, ...route },
+      data: { color: PALETTE[i % PALETTE.length] ?? 'grey', clauses: l.clauses, ...route },
       class: selected ? (touched ? 'lit' : 'dim') : '',
     };
   }),
@@ -134,9 +134,11 @@ let edges = $derived<Edge[]>(
     background: none;
   }
 
-  /* On the turn of its line, halfway between the two states, above the boxes. */
+  /* On the last leg of its line, which no other line shares; above the boxes. */
   .flow :global(.pixel-edge-label) {
     z-index: 1001;
+    display: flex;
+    align-items: center;
     white-space: nowrap;
     padding: 0 var(--space-2);
     border: 1px solid var(--edge);
