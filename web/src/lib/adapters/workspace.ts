@@ -11,6 +11,7 @@ import type { LocalStore } from './local-store.ts';
 import { clubAgents, clubMessages, clubTeams, clubThreads } from './workspace-seed.ts';
 import { chatMessages, chatThreads } from './workspace-seed-chat.ts';
 import { clubFiles, clubWorktrees } from './workspace-seed-code.ts';
+import { docHistory } from './workspace-seed-history.ts';
 import {
   clubDocs,
   clubSkills,
@@ -59,6 +60,16 @@ export type ViewEntry = {
   html: string;
   options: ViewOption[];
 };
+/** A commit that touched a doc; `agent` and `engine` come from its Agent-used trailer. */
+export type DocCommit = {
+  sha: string;
+  message: string;
+  agent: string;
+  engine: string;
+  at: number;
+  added: number;
+  removed: number;
+};
 /** A file or, with children, a folder of the project's checkout. */
 export type FileNode = { name: string; path: string; children?: FileNode[] };
 /** A git worktree and the agent working in it, if any. */
@@ -92,6 +103,8 @@ export type WorkspaceAdapter = {
   machines(): Machine[];
   limits(): AgentLimit[];
   files(projectId: string): FileNode[];
+  /** The doc's commits, newest first. */
+  docHistory(docId: string): DocCommit[];
   worktrees(projectId: string): Worktree[];
   /** A view's options with the owner's changes applied. */
   viewOptions(viewId: string): ViewOption[];
@@ -196,6 +209,7 @@ export function localWorkspace(
     machines: () => seedMachines,
     limits: () => seedLimits(now()),
     files: (projectId) => (projectId === 'club-device' ? clubFiles : []),
+    docHistory: (docId) => [...(docHistory[docId] ?? [])].sort((a, b) => b.at - a.at),
     worktrees: (projectId) => clubWorktrees.filter((w) => w.projectId === projectId),
     viewOptions(viewId) {
       const changed = changes().viewOptions[viewId] ?? {};

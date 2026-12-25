@@ -7,6 +7,7 @@ import { railActive } from '#lib/shell/active.ts';
 import { backTarget } from '#lib/shell/back.ts';
 import AppShell from '#lib/shell/AppShell.svelte';
 import { asideFor } from '#lib/project/aside.ts';
+import DocInfoPanel from '#lib/project/DocInfoPanel.svelte';
 import FileTreePanel from '#lib/project/FileTreePanel.svelte';
 import PeoplePanel from '#lib/project/PeoplePanel.svelte';
 import ViewOptionsPanel from '#lib/project/ViewOptionsPanel.svelte';
@@ -95,6 +96,8 @@ const projectId = $derived.by(() => {
     <FileTreePanel {projectId} activeFile={page.url.searchParams.get('file') ?? undefined} />
   {:else if projectId && rightPanel === 'worktrees'}
     <WorktreesPanel {projectId} />
+  {:else if projectId && rightPanel === 'doc-info' && page.params.doc}
+    <DocInfoPanel {projectId} docId={page.params.doc} />
   {:else if rightPanel === 'view-options' && page.params.view}
     <ViewOptionsPanel viewId={page.params.view} />
   {/if}
