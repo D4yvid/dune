@@ -131,6 +131,14 @@ check_launcher_refusals() {
   expect_reply "$reply" '"path":"/work/smoke-created"' "create_project"
   in_dune -u dune-agent dune test -d /work/smoke-created/.git \
     || { echo "smoke failed: create_project made no git repo" >&2; exit 1; }
+
+  echo "==> a clone runs git inside the agent sandbox and a failed one leaves no folder"
+  reply=$(launcher_request '{"v":1,"op":"clone_project","name":"smoke-clone","url":"https://127.0.0.1:1/x.git"}')
+  expect_reply "$reply" 'git clone failed: .*unable to access' "a clone of an unreachable remote"
+  if in_dune dune test -e /work/smoke-clone; then
+    echo "smoke failed: a failed clone left /work/smoke-clone" >&2
+    exit 1
+  fi
 }
 
 check_launcher_restarts_serve() {

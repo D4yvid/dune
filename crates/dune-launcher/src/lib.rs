@@ -12,6 +12,7 @@ pub mod policy;
 pub mod projects;
 pub mod protocol;
 pub mod sandbox;
+pub mod sandboxed;
 pub mod server;
 pub mod spawn;
 pub mod supervise;

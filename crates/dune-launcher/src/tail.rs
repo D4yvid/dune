@@ -45,11 +45,41 @@ pub fn byte_tail(bytes: &[u8], cap: usize) -> String {
 
 /// The last `cap` bytes of a stream, never holding more than `cap` of it in memory.
 pub async fn read_capped(stream: Option<impl AsyncRead + Unpin>, cap: usize) -> Vec<u8> {
+    let mut kept: Vec<u8> = Vec::new();
+
+    for_each_chunk(stream, |chunk| {
+        kept.extend_from_slice(chunk);
+
+        if kept.len() > cap {
+            kept.drain(..kept.len() - cap);
+        }
+    })
+    .await;
+
+    kept
+}
+
+/// The first `cap` bytes of a stream, reading (and dropping) the rest to its end, so the writer
+/// never blocks on a full pipe.
+pub async fn read_head(stream: Option<impl AsyncRead + Unpin>, cap: usize) -> Vec<u8> {
+    let mut kept: Vec<u8> = Vec::new();
+
+    for_each_chunk(stream, |chunk| {
+        let room = cap.saturating_sub(kept.len()).min(chunk.len());
+
+        kept.extend_from_slice(chunk.get(..room).unwrap_or_default());
+    })
+    .await;
+
+    kept
+}
+
+/// Calls `take` with each chunk read from `stream`, until its end or a read error.
+async fn for_each_chunk(stream: Option<impl AsyncRead + Unpin>, mut take: impl FnMut(&[u8])) {
     let Some(mut stream) = stream else {
-        return Vec::new();
+        return;
     };
 
-    let mut kept: Vec<u8> = Vec::new();
     let mut buffer = [0u8; 8192];
 
     while let Ok(read) = stream.read(&mut buffer).await {
@@ -57,14 +87,8 @@ pub async fn read_capped(stream: Option<impl AsyncRead + Unpin>, cap: usize) -> 
             break;
         };
 
-        kept.extend_from_slice(chunk);
-
-        if kept.len() > cap {
-            kept.drain(..kept.len() - cap);
-        }
+        take(chunk);
     }
-
-    kept
 }
 
 #[cfg(test)]
@@ -133,5 +157,17 @@ mod tests {
         assert_eq!(kept.len(), 1000);
         assert_eq!(kept, data[data.len() - 1000..]);
         assert!(read_capped(None::<&[u8]>, 10).await.is_empty());
+    }
+
+    #[tokio::test]
+    async fn a_head_reader_keeps_only_the_first_bytes() {
+        let data: Vec<u8> = (0..200_000u32)
+            .map(|n| u8::try_from(n % 251).unwrap())
+            .collect();
+        let kept = read_head(Some(&data[..]), 1000).await;
+
+        assert_eq!(kept, data[..1000]);
+        assert_eq!(read_head(Some(&b"ab"[..]), 1000).await, b"ab");
+        assert!(read_head(None::<&[u8]>, 10).await.is_empty());
     }
 }

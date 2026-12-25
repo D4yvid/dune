@@ -4,7 +4,10 @@
 use std::ffi::OsString;
 use std::path::PathBuf;
 
+use dune_launcher::projects::{clone_argv, clone_spec};
 use dune_launcher::sandbox::{Account, SandboxSpec, WorkDir, sandbox_argv};
+use dune_launcher::sandboxed::{GIT_BASE_ARGS, sandboxed_command};
+use dune_launcher::{Context, Holders, Identity, Pending};
 
 const ACCOUNT_DIR: &str = "/home/dune-agent/.config/dune/accounts/main";
 
@@ -149,4 +152,113 @@ fn the_session_dir_is_never_bound() {
             assert!(!word.contains("hold.sock"), "{word} is bound");
         }
     }
+}
+
+fn launcher_context() -> Context {
+    let agent = Identity {
+        name: "dune-agent".to_owned(),
+        uid: 990,
+        gid: 990,
+    };
+
+    Context {
+        projects_root: PathBuf::from("/srv/projects"),
+        agent_home: PathBuf::from("/home/dune-agent"),
+        dune_bin: PathBuf::from("/usr/local/bin/dune"),
+        agent: agent.clone(),
+        serve: agent,
+        setpriv: PathBuf::from("/usr/bin/setpriv"),
+        bwrap: PathBuf::from("/usr/bin/bwrap"),
+        sh: PathBuf::from("/bin/sh"),
+        git: PathBuf::from("/nix/var/nix/profiles/default/bin/git"),
+        holders: Holders::default(),
+        pending: Pending::default(),
+    }
+}
+
+fn clone_command(ctx: &Context) -> Vec<OsString> {
+    sandboxed_command(
+        ctx,
+        &clone_spec(ctx, "demo"),
+        &clone_argv(ctx, "demo", "https://example.com/demo.git"),
+    )
+}
+
+#[test]
+fn the_clone_runs_git_inside_bwrap_as_the_agent() {
+    let mut expected =
+        words("/usr/bin/setpriv --reuid dune-agent --regid dune-agent --clear-groups /bin/sh -c");
+
+    expected.push("umask 022 && exec \"$@\"".into());
+    expected.extend(words(&format!(
+        "sh /usr/bin/bwrap {COMMON} \
+         --bind /srv/projects/demo /work/demo \
+         --chdir /work/demo \
+         --setenv HOME /home/dune-agent \
+         --setenv PATH {PATH} \
+         -- /nix/var/nix/profiles/default/bin/git \
+         -c core.hooksPath=/dev/null -c core.fsmonitor=false \
+         -c user.name=dune -c user.email=dune@localhost \
+         clone --quiet -- https://example.com/demo.git /work/demo"
+    )));
+
+    assert_eq!(clone_command(&launcher_context()), expected);
+    assert_eq!(
+        GIT_BASE_ARGS.map(OsString::from),
+        expected[expected.len() - 13..expected.len() - 5]
+    );
+}
+
+#[test]
+fn the_clone_sandbox_binds_no_account_and_no_other_project() {
+    let ctx = launcher_context();
+    let spec = clone_spec(&ctx, "demo");
+    let argv = clone_command(&ctx);
+    let binds: Vec<_> = argv
+        .windows(3)
+        .filter(|window| window[0] == "--bind")
+        .map(|window| (window[1].clone(), window[2].clone()))
+        .collect();
+
+    assert_eq!(spec.account, None);
+    assert_eq!(
+        binds,
+        vec![("/srv/projects/demo".into(), "/work/demo".into())]
+    );
+
+    for word in &argv {
+        let word = word.to_string_lossy();
+
+        assert!(!word.contains("accounts"), "{word} is bound");
+        assert!(!word.contains("CONFIG_DIR"), "{word} is set");
+        assert!(
+            word != "/srv/projects" && word != "/work",
+            "{word} is bound"
+        );
+    }
+}
+
+#[test]
+fn a_repo_with_worktrees_binds_them_read_write_under_their_name() {
+    let spec = spec(
+        WorkDir::Repo {
+            source: PathBuf::from("/srv/projects/demo"),
+            name: "demo".to_owned(),
+            worktrees: Some(PathBuf::from("/srv/projects/.dune-worktrees/demo")),
+        },
+        None,
+    );
+
+    let expected = words(&format!(
+        "{COMMON} \
+         --bind /srv/projects/demo /work/demo \
+         --bind /srv/projects/.dune-worktrees/demo /work/.dune-worktrees/demo \
+         --chdir /work/demo \
+         --setenv HOME /home/dune-agent \
+         --setenv PATH {PATH}"
+    ));
+
+    assert_eq!(sandbox_argv(&spec), expected);
+    assert_eq!(spec.work_dir(), PathBuf::from("/work/demo"));
+    assert_eq!(spec.work_source(), PathBuf::from("/srv/projects/demo"));
 }

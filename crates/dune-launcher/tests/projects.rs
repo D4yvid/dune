@@ -1,49 +1,20 @@
-//! Creating, cloning and importing projects, with a stand-in for `setpriv` (the real one needs
-//! root) that only drops its own arguments.
+//! Creating, cloning and importing projects, with stand-ins for `setpriv` and `bwrap` (the real
+//! ones need root).
 #![allow(clippy::unwrap_used)]
 
+mod support;
+
+use std::ffi::OsString;
 use std::os::unix::fs::PermissionsExt;
 use std::path::PathBuf;
+use std::time::Duration;
 
+use dune_launcher::projects;
 use dune_launcher::projects::{agent_command, agent_env};
 use dune_launcher::protocol::{ErrorCode, Reply};
-use dune_launcher::users::find_program;
-use dune_launcher::{Context, Holders, Identity, Pending, projects};
-
-fn context(dir: &tempfile::TempDir) -> Context {
-    let setpriv = dir.path().join("setpriv");
-    let me = Identity {
-        name: "me".to_owned(),
-        uid: rustix::process::geteuid().as_raw(),
-        gid: rustix::process::getegid().as_raw(),
-    };
-
-    // The agent's Nix PATH does not exist here: run with the test's own.
-    let body = format!(
-        "#!/bin/sh\nshift 5\nPATH='{}' exec \"$@\"\n",
-        std::env::var("PATH").unwrap()
-    );
-
-    let path = std::env::var("PATH").unwrap();
-
-    std::fs::write(&setpriv, body).unwrap();
-    std::fs::set_permissions(&setpriv, std::fs::Permissions::from_mode(0o755)).unwrap();
-    std::fs::create_dir(dir.path().join("work")).unwrap();
-
-    Context {
-        projects_root: dir.path().join("work"),
-        agent_home: dir.path().to_path_buf(),
-        dune_bin: PathBuf::from("/nonexistent/dune"),
-        agent: me.clone(),
-        serve: me,
-        setpriv,
-        bwrap: PathBuf::from("/nonexistent/bwrap"),
-        sh: find_program(&path, "sh").unwrap(),
-        git: find_program(&path, "git").unwrap(),
-        holders: Holders::default(),
-        pending: Pending::default(),
-    }
-}
+use dune_launcher::sandbox::{SandboxSpec, WorkDir};
+use dune_launcher::sandboxed::run_sandboxed;
+use support::{REMOTES, context, remote, script};
 
 /// Sets the process umask and restores the previous one when dropped.
 struct Umask(rustix::fs::Mode);
@@ -188,20 +159,110 @@ async fn project_commands_use_absolute_tools_and_the_system_path() {
 
     // The create runs the resolved git, not one found on a PATH.
     let log = dir.path().join("git.log");
-    let recorder = dir.path().join("git");
     let body = format!(
         "#!/bin/sh\necho \"$*\" >> '{}'\nexec '{}' \"$@\"\n",
         log.display(),
         ctx.git.display()
     );
 
-    std::fs::write(&recorder, body).unwrap();
-    std::fs::set_permissions(&recorder, std::fs::Permissions::from_mode(0o755)).unwrap();
-    ctx.git = recorder;
+    ctx.git = script(&dir.path().join("git"), &body);
 
     assert!(matches!(
         projects::create(&ctx, "demo").await,
         Reply::Project { .. }
     ));
     assert!(std::fs::read_to_string(&log).unwrap().starts_with("init"));
+}
+
+#[tokio::test]
+async fn a_clone_lands_in_the_project_folder() {
+    let dir = tempfile::tempdir().unwrap();
+    let ctx = context(&dir);
+
+    remote(dir.path());
+
+    let reply = projects::clone(&ctx, "demo", &format!("{REMOTES}demo.git")).await;
+    let target = dir.path().join("work/demo");
+
+    assert_eq!(
+        reply,
+        Reply::Project {
+            path: target.clone()
+        }
+    );
+    assert_eq!(
+        std::fs::read_to_string(target.join("README")).unwrap(),
+        "hello\n"
+    );
+}
+
+#[tokio::test]
+async fn a_failed_clone_removes_the_folder_it_made() {
+    let dir = tempfile::tempdir().unwrap();
+    let ctx = context(&dir);
+
+    remote(dir.path());
+
+    let reply = projects::clone(&ctx, "demo", &format!("{REMOTES}missing.git")).await;
+
+    let Reply::Error { error, message } = reply else {
+        panic!("{reply:?}");
+    };
+
+    assert_eq!(error, ErrorCode::Failed);
+    assert!(message.contains("missing.git"), "{message}");
+    assert!(!dir.path().join("work/demo").exists());
+}
+
+#[tokio::test]
+async fn a_timed_out_clone_removes_the_folder_it_made() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut ctx = context(&dir);
+
+    // A clone that writes into its target, then hangs.
+    let body = "#!/bin/sh\nfor last; do :; done\ntouch \"$last/partial\"\nexec sleep 600\n";
+
+    ctx.git = script(&dir.path().join("git"), body);
+
+    let reply = projects::clone_with_limit(
+        &ctx,
+        "demo",
+        &format!("{REMOTES}demo.git"),
+        Duration::from_millis(500),
+    )
+    .await;
+
+    let Reply::Error { error, message } = reply else {
+        panic!("{reply:?}");
+    };
+
+    assert_eq!(error, ErrorCode::Failed);
+    assert!(message.contains("timed out"), "{message}");
+    assert!(!dir.path().join("work/demo").exists());
+}
+
+#[tokio::test]
+async fn a_non_zero_exit_is_an_output_not_a_failure() {
+    let dir = tempfile::tempdir().unwrap();
+    let ctx = context(&dir);
+    let spec = SandboxSpec {
+        agent_user: ctx.agent.name.clone(),
+        agent_home: ctx.agent_home.clone(),
+        dune_bin: ctx.dune_bin.clone(),
+        work: WorkDir::Repo {
+            source: ctx.projects_root.clone(),
+            name: "demo".to_owned(),
+            worktrees: None,
+        },
+        account: None,
+    };
+
+    let argv = ["sh", "-c", "echo x >&2; exit 3"].map(OsString::from);
+    let output = run_sandboxed(&ctx, &spec, &argv, Duration::from_secs(30))
+        .await
+        .unwrap();
+
+    assert_eq!(output.status, 3);
+    assert_eq!(output.stderr_tail, "x\n");
+    assert_eq!(output.stdout, "");
 }

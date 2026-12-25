@@ -9,6 +9,9 @@ use std::path::{Path, PathBuf};
 /// Where the work dir appears inside the sandbox.
 pub const SANDBOX_WORK: &str = "/work";
 
+/// Where a repo's worktrees appear inside the sandbox, one folder per project.
+pub const SANDBOX_WORKTREES: &str = "/work/.dune-worktrees";
+
 /// Files under `/etc` that name resolution, user lookups and TLS need. Missing ones are skipped.
 const ETC_FILES: [&str; 6] = [
     "/etc/passwd",
@@ -31,6 +34,13 @@ pub enum WorkDir {
     Project { source: PathBuf, name: String },
     /// A projectless session's scratch dir, at `/work/scratch`.
     Scratch { source: PathBuf },
+    /// A project repo for the launcher's own git commands (never for agents), at `/work/<name>`,
+    /// with its worktrees folder, when set, at `/work/.dune-worktrees/<name>`; both read-write.
+    Repo {
+        source: PathBuf,
+        name: String,
+        worktrees: Option<PathBuf>,
+    },
 }
 
 /// An engine account dir, bound at its own path; `var` names the engine variable set to it.
@@ -55,7 +65,9 @@ impl SandboxSpec {
     /// The work dir as the sandbox sees it.
     pub fn work_dir(&self) -> PathBuf {
         match &self.work {
-            WorkDir::Project { name, .. } => sandbox_work_dir(Some(name)),
+            WorkDir::Project { name, .. } | WorkDir::Repo { name, .. } => {
+                sandbox_work_dir(Some(name))
+            }
             WorkDir::Scratch { .. } => sandbox_work_dir(None),
         }
     }
@@ -63,7 +75,9 @@ impl SandboxSpec {
     /// The work dir on the host (where the holder outside the sandbox starts bwrap).
     pub fn work_source(&self) -> &Path {
         match &self.work {
-            WorkDir::Project { source, .. } | WorkDir::Scratch { source } => source,
+            WorkDir::Project { source, .. }
+            | WorkDir::Scratch { source }
+            | WorkDir::Repo { source, .. } => source,
         }
     }
 }
@@ -102,6 +116,17 @@ pub fn sandbox_argv(spec: &SandboxSpec) -> Vec<OsString> {
     argv.word("--bind");
     argv.path(spec.work_source());
     argv.path(&spec.work_dir());
+
+    if let WorkDir::Repo {
+        name,
+        worktrees: Some(worktrees),
+        ..
+    } = &spec.work
+    {
+        argv.word("--bind");
+        argv.path(worktrees);
+        argv.path(&Path::new(SANDBOX_WORKTREES).join(name));
+    }
 
     if let Some(account) = &spec.account {
         argv.same("--bind", &account.dir);

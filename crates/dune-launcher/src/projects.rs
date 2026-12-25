@@ -3,21 +3,16 @@
 
 use std::ffi::OsString;
 use std::path::{Path, PathBuf};
-use std::process::Stdio;
 use std::time::Duration;
-
-use tokio::io::AsyncRead;
 
 use crate::Context;
 use crate::policy::{check_clone_url, check_import_path, check_name};
 use crate::protocol::{ErrorCode, Reply};
-use crate::tail::{last_lines, read_capped};
+use crate::sandbox::{SandboxSpec, sandbox_work_dir};
+use crate::sandboxed::{Failure, GIT_BASE_ARGS, Output, repo_spec, run_command, run_sandboxed};
 
 const CREATE_TIMEOUT: Duration = Duration::from_secs(60);
 const CLONE_TIMEOUT: Duration = Duration::from_secs(600);
-/// How much of a failed command's stderr is kept, and how many of its lines are shown.
-const STDERR_BYTES: usize = 64 << 10;
-const STDERR_LINES: usize = 20;
 
 /// The `PATH` of project commands (and of git's ssh): the system-wide profile only, never the
 /// agent's own Nix profile, since these commands run outside the sandbox.
@@ -83,8 +78,31 @@ pub async fn create(ctx: &Context, name: &str) -> Reply {
     }
 }
 
-/// `git clone -- <url> <root>/<name>` as the agent user, for up to ten minutes.
+/// `git clone` of `url` into `<root>/<name>`, for up to ten minutes.
 pub async fn clone(ctx: &Context, name: &str, url: &str) -> Reply {
+    clone_with_limit(ctx, name, url, CLONE_TIMEOUT).await
+}
+
+/// The sandbox of the clone into `<root>/<name>`: that folder only, no account.
+pub fn clone_spec(ctx: &Context, name: &str) -> SandboxSpec {
+    repo_spec(ctx, ctx.projects_root.join(name), name, None)
+}
+
+/// `git <GIT_BASE_ARGS> clone --quiet -- <url> /work/<name>`, inside [`clone_spec`].
+pub fn clone_argv(ctx: &Context, name: &str, url: &str) -> Vec<OsString> {
+    let mut argv: Vec<OsString> = vec![ctx.git.clone().into()];
+
+    argv.extend(GIT_BASE_ARGS.map(OsString::from));
+    argv.extend(["clone", "--quiet", "--"].map(OsString::from));
+    argv.push(url.into());
+    argv.push(sandbox_work_dir(Some(name)).into());
+
+    argv
+}
+
+/// The agent makes the empty folder, then clones into it inside the sandbox, which shows that
+/// folder only. Any failure removes the folder: the name was free before.
+pub async fn clone_with_limit(ctx: &Context, name: &str, url: &str, limit: Duration) -> Reply {
     if let Err(error) = check_clone_url(url) {
         return Reply::bad_request(error.0);
     }
@@ -94,31 +112,42 @@ pub async fn clone(ctx: &Context, name: &str, url: &str) -> Reply {
         Err(reply) => return reply,
     };
 
-    let argv = [
-        ctx.git.clone().into(),
-        "clone".into(),
-        "--quiet".into(),
+    let mkdir = [OsString::from("mkdir"), "--".into(), target.clone().into()];
+
+    if let Err(failure) = run_as_agent(ctx, &mkdir, CREATE_TIMEOUT).await {
+        return exists_or_failed(&target, format!("git clone failed: {}", failure.message));
+    }
+
+    let cloned = run_sandboxed(
+        ctx,
+        &clone_spec(ctx, name),
+        &clone_argv(ctx, name, url),
+        limit,
+    )
+    .await
+    .and_then(Output::check);
+
+    match cloned {
+        Ok(_) => Reply::Project { path: target },
+        Err(failure) => {
+            remove(ctx, &target).await;
+
+            failure.reply("git clone")
+        }
+    }
+}
+
+/// `rm -rf` as the agent, which made the folder.
+async fn remove(ctx: &Context, target: &Path) {
+    let remove = [
+        OsString::from("rm"),
+        "-rf".into(),
         "--".into(),
-        url.into(),
-        target.clone().into(),
+        target.into(),
     ];
 
-    match run_as_agent(ctx, &argv, CLONE_TIMEOUT).await {
-        Ok(()) => Reply::Project { path: target },
-        Err(failure) if failure.timed_out => {
-            // A killed clone leaves a partial folder behind; the name was free before it.
-            let remove = [
-                OsString::from("rm"),
-                "-rf".into(),
-                "--".into(),
-                target.into(),
-            ];
-
-            let _ = run_as_agent(ctx, &remove, CREATE_TIMEOUT).await;
-
-            Reply::failed(format!("git clone failed: {}", failure.message))
-        }
-        Err(failure) => exists_or_failed(&target, format!("git clone failed: {}", failure.message)),
+    if let Err(failure) = run_as_agent(ctx, &remove, CREATE_TIMEOUT).await {
+        tracing::warn!(target = %target.display(), message = failure.message, "cannot remove a failed clone");
     }
 }
 
@@ -159,78 +188,11 @@ fn exists_or_failed(target: &Path, message: String) -> Reply {
     Reply::failed(message)
 }
 
-/// Why an agent command failed: the tail of its stderr, or the time limit.
-struct Failure {
-    message: String,
-    timed_out: bool,
-}
-
-impl From<String> for Failure {
-    fn from(message: String) -> Self {
-        Self {
-            message,
-            timed_out: false,
-        }
-    }
-}
-
-/// Runs `argv` as the agent user in its own process group, killing the group after `limit`.
+/// Runs `argv` as the agent user, outside the sandbox, in its own process group, killing the
+/// group after `limit`. A non-zero status is a failure.
 async fn run_as_agent(ctx: &Context, argv: &[OsString], limit: Duration) -> Result<(), Failure> {
-    let command = agent_command(ctx, argv);
-    let (program, args) = command
-        .split_first()
-        .ok_or_else(|| Failure::from("empty command".to_owned()))?;
-
-    let mut child = tokio::process::Command::new(program)
-        .args(args)
-        .env_clear()
-        .envs(agent_env(ctx))
-        .current_dir("/")
-        .stdin(Stdio::null())
-        .stdout(Stdio::null())
-        .stderr(Stdio::piped())
-        .process_group(0)
-        .kill_on_drop(true)
-        .spawn()
-        .map_err(|error| format!("cannot run {}: {error}", program.to_string_lossy()))?;
-
-    let stderr = tokio::spawn(read_tail(child.stderr.take()));
-    let pid = child.id();
-
-    let status = match tokio::time::timeout(limit, child.wait()).await {
-        Ok(status) => status.map_err(|error| error.to_string())?,
-        Err(_) => {
-            kill_group(pid);
-
-            let _ = child.wait().await;
-
-            return Err(Failure {
-                message: format!("timed out after {} s", limit.as_secs()),
-                timed_out: true,
-            });
-        }
-    };
-
-    let tail = stderr.await.unwrap_or_default();
-
-    if !status.success() {
-        return Err(Failure::from(format!("{status}: {tail}")));
-    }
-
-    Ok(())
-}
-
-fn kill_group(pid: Option<u32>) {
-    if let Some(pid) = pid
-        && let Err(error) = dune_acp::process::kill_group(pid)
-    {
-        tracing::warn!(pid, %error, "cannot kill a timed-out command");
-    }
-}
-
-/// The last lines of a stream, keeping at most [`STDERR_BYTES`] of it in memory.
-async fn read_tail(stream: Option<impl AsyncRead + Unpin>) -> String {
-    let kept = read_capped(stream, STDERR_BYTES).await;
-
-    last_lines(&String::from_utf8_lossy(&kept), STDERR_LINES)
+    run_command(ctx, &agent_command(ctx, argv), limit)
+        .await
+        .and_then(Output::check)
+        .map(drop)
 }
