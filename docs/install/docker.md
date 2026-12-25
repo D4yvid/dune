@@ -263,10 +263,10 @@ let agents read the database).
 
 ## Security options
 
-Each agent runs as `dune-agent` inside a bubblewrap sandbox. The sandbox
-cannot see the database, the data dir or the other projects. Docker's
-defaults block the namespaces and mounts bubblewrap needs, so `compose.yaml`
-sets three `security_opt` lines. They are the least that works
+Each agent runs as `dune-agent` inside a bubblewrap sandbox. The sandbox has
+its own PID namespace and `/proc`, and it cannot see the database, the data
+dir, other projects or other sessions' processes. Docker's defaults block
+what bubblewrap needs, so `compose.yaml` sets four `security_opt` lines
 ([ADR 0001](../adr/0001-agent-sandbox-in-docker.md)):
 
 - `no-new-privileges:true`: no process in the container gains privileges
@@ -276,21 +276,32 @@ sets three `security_opt` lines. They are the least that works
 - `seccomp=./docker/seccomp-agents.json`: Docker's default seccomp profile,
   plus `clone`, `unshare`, `mount`, `mount_setattr`, `umount2` and
   `pivot_root` without `CAP_SYS_ADMIN`, so the agent user can create its
-  sandbox. The container still has no `CAP_SYS_ADMIN`.
-  `scripts/gen-seccomp-agents.sh` rebuilds the file from Docker's profile.
-  The path is relative to the folder you run `docker compose` in, so run it
-  next to `compose.yaml`.
+  sandbox. `scripts/gen-seccomp-agents.sh` rebuilds the file from Docker's
+  profile. The path is relative to the folder you run `docker compose` in, so
+  run it next to `compose.yaml`.
+- `systempaths=unconfined`: Docker masks parts of `/proc`, and the kernel
+  refuses to mount a fresh `/proc` for the sandbox while those masks exist.
+  This removes them.
 
-The container does not need `privileged`, `cap_add: SYS_ADMIN` or
-`systempaths=unconfined`. Do not add them.
+These options apply to the whole container (root, the launcher, the daemon),
+not only to sandboxes:
 
-The sandbox reuses the container's `/proc`, so an agent can list the
-container's processes and their command lines, including other sessions'
-agents. Yama keeps one agent from reading another's memory, so the Docker
-host needs `kernel.yama.ptrace_scope` at 1 or higher (the default on Ubuntu,
-Debian and Fedora). Check with `cat /proc/sys/kernel/yama/ptrace_scope`.
-Raise it with `sudo sysctl kernel.yama.ptrace_scope=1`, and persist that in
-`/etc/sysctl.d/`.
+- the whole default AppArmor profile is gone, including its denials for
+  `/proc/sys`, `/sys/firmware`, `sysrq-trigger` and `kcore`, and its ptrace
+  and signal confinement;
+- any process can create user namespaces, which widens the kernel attack
+  surface;
+- `/proc/sys` and `/proc/sysrq-trigger` are writable by root in the
+  container. On a Docker host where container root is host root (no
+  userns-remap, not rootless), a compromised root process in the container
+  could take over the host.
+
+Inside the container, only the entrypoint and the launcher run as root.
+Still, prefer rootless Docker or userns-remap, so that container root is not
+host root. On an unprivileged LXC host it already is not.
+
+The container does not need `privileged` or `cap_add: SYS_ADMIN`. Do not add
+them.
 
 ## Upgrading
 

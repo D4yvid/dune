@@ -2,15 +2,16 @@
 
 - Status: accepted
 - Date: 2026-12-25
-- Decided by: the owner (option B)
+- Decided by: the owner. B was chosen first and rejected after review; A is
+  the decision.
 
 ## Context
 
 Every agent process runs as the `dune-agent` user inside a bubblewrap
 sandbox: a mount and PID namespace where it sees only its project, the Nix
-store, a private `/tmp` and home, and a `/proc` (core spec §3, "Filesystem
-sandbox per agent"). Spec §7 adds that in Docker the compose file grants the
-minimum the sandbox needs, decided by testing.
+store, a private `/tmp` and home, and its own `/proc` (core spec §3,
+"Filesystem sandbox per agent"). Spec §7 adds that in Docker the compose file
+grants the minimum the sandbox needs, decided by testing.
 
 Unprivileged bubblewrap starts by creating a user namespace, and Docker's
 defaults block that in three places:
@@ -53,45 +54,60 @@ Custom seccomp ablation (each syscall removed in turn from the allow rule):
 
 ## Options
 
-- **A. `systempaths=unconfined`** (keeps bwrap's own `--proc /proc`). It
-  removes Docker's `/proc` masks and read-only binds. Sysctl writes are
-  checked against the global root uid only. On a Docker host without
-  userns-remap or rootless mode, a compromised container root (the entrypoint
-  or the launcher) could therefore write `kernel.core_pattern` and run code as
-  host root, or write `/proc/sysrq-trigger`. That is about as severe as
-  `SYS_ADMIN`.
-- **B. `--ro-bind /proc /proc` in the sandbox** (Docker's masks stay). This
-  passes with `apparmor=unconfined` and the custom seccomp profile alone.
+- **A. `systempaths=unconfined`**, so each sandbox mounts its own
+  `--proc /proc`. This removes Docker's `/proc` masks and read-only binds.
+- **B. `--ro-bind /proc /proc`** in the sandbox, which keeps Docker's masks.
+  It passes with `apparmor=unconfined` and the custom seccomp profile alone.
 - **C. `cap_add: [SYS_ADMIN]` or `privileged`.** Not tried, because it grants
   more than A.
 
+### Why B was rejected
+
+The owner first chose B. Review then found that B does not isolate sessions.
+All agents share one uid, and with B every sandbox sees the container's
+`/proc`, including other sessions' agent processes and their command lines.
+Their `/proc/<pid>/root`, `cwd`, `environ` and `fd` entries are guarded by
+`PTRACE_MODE_READ`. Yama restricts only `PTRACE_MODE_ATTACH`, so
+`ptrace_scope` does not guard these entries.
+
+On the test host these reads were still refused: `Permission denied` for
+`environ`, `root/work` and `mem` of an agent-uid process outside the sandbox.
+The reason is that the kernel's capability check for ptrace access requires
+the caller and the target to be in the same user namespace, and each bwrap
+sandbox has its own. That is one subtle kernel rule standing between
+sessions, while the process list and command lines stay exposed.
+
+A separate PID namespace with a fresh procfs makes other processes not exist
+at all. Inside Docker that needs option A.
+
 ## Decision
 
-Option B, chosen by the owner. The compose service gets exactly:
+Option A. The compose service gets exactly:
 
 ```yaml
 security_opt:
   - no-new-privileges:true
   - apparmor=unconfined
   - seccomp=./docker/seccomp-agents.json
+  - systempaths=unconfined
 ```
 
-What each line grants, and why it is the minimum:
+What each line grants, and why it is needed:
 
 - `no-new-privileges:true`: nothing gains privileges through setuid or file
   capabilities. bwrap is not setuid here, so it does not need them.
 - `apparmor=unconfined`: `docker-default` denies every mount, and bwrap must
-  mount inside its own namespace. The alternative, a custom AppArmor profile
-  that allows mounts, would have to be loaded on the host by the owner. It
-  would replace this line, but nothing else.
+  mount inside its own namespace. A custom AppArmor profile that allows mounts
+  would have to be loaded on the host by the owner. It would replace this line
+  and nothing else.
 - `docker/seccomp-agents.json`: Docker's default profile with `clone`,
   `unshare`, `mount`, `mount_setattr`, `umount2` and `pivot_root` allowed
   without `CAP_SYS_ADMIN`. The two `clone` rules that masked namespace flags
   are removed, because `unshare` is allowed anyway. Every other rule is
-  Docker's. The container still has no `CAP_SYS_ADMIN`, so these syscalls only
-  act inside a user namespace the caller owns.
-  `scripts/gen-seccomp-agents.sh` rebuilds the profile from a pinned
-  moby/profiles commit.
+  Docker's. `scripts/gen-seccomp-agents.sh` rebuilds the profile from a
+  pinned moby/profiles commit.
+- `systempaths=unconfined`: removes the locked `/proc` submounts, so bwrap
+  can mount a procfs for its own PID namespace.
 
 The bwrap argument set that passed, which Task 8's `sandbox_argv` builds:
 
@@ -100,42 +116,57 @@ setpriv --reuid dune-agent --regid dune-agent --clear-groups \
   bwrap --unshare-pid --unshare-ipc --unshare-uts --new-session \
     --ro-bind /nix/store /nix/store \
     --ro-bind /nix/var/nix/profiles /nix/var/nix/profiles \
-    --ro-bind /proc /proc --dev /dev \
+    --proc /proc --dev /dev \
     --tmpfs /tmp --tmpfs /home/dune-agent \
     --bind <project> <project> --chdir <project> \
     --setenv PATH /nix/var/nix/profiles/default/bin -- <command>
 ```
 
-Inside the sandbox, `/` lists exactly `dev home nix proc tmp work`, the uid is
-the agent uid, `/var/lib/dune` does not exist, and the shell is PID 2.
-`scripts/smoke-docker.sh` asserts all of this.
+`scripts/smoke-docker.sh` asserts the following inside the sandbox:
+
+- `/` lists exactly `dev home nix proc tmp work`;
+- the uid is the agent uid;
+- `/var/lib/dune` does not exist;
+- the shell is PID 1 or 2;
+- `/proc/1/root` shows the sandbox's root;
+- an agent-uid process started outside the sandbox is invisible, so its
+  `environ`, `root/work` and `mem` give "No such file or directory";
+- other projects under `/work` do not exist.
 
 ## Consequences
 
-- **Cost of B.** `/proc` is the container's, not the sandbox's. An agent can
-  list every process in the container and read its command line: the daemon,
-  the launcher and other sessions' agents. Environments and memory are
-  protected differently:
-  - processes of other users (`dune`, root) are protected by the usual uid
-    checks;
-  - processes of the same agent uid in other sessions are protected only by
-    Yama: with `kernel.yama.ptrace_scope` ≥ 1 (the default on Ubuntu, Debian
-    and Fedora), opening `/proc/<pid>/mem` of a process that is not a
-    descendant is refused. The smoke asserts this and prints the value. With
-    `ptrace_scope` 0, an agent could read or write another session's memory.
-
-  Signals stay confined. `kill` and `ptrace` take pids in the caller's PID
-  namespace, and the sandbox cannot address processes outside it.
-- **Later task.** The launcher will refuse to start a sandbox when
-  `/proc/sys/kernel/yama/ptrace_scope` is 0, with a message that says how to
-  raise it.
-- **A as an opt-in.** On rootless Docker or with userns-remap, container root
-  is not host root and A's risk disappears. A could then become an opt-in
-  that gives each sandbox its own `/proc`. It is not implemented.
+- **Cost of A: container root can reach the host.** With the masks gone,
+  `/proc/sys` and `/proc/sysrq-trigger` are writable by uid 0 in the
+  container. Sysctl writes are checked against the global root uid only, so
+  on a Docker host without userns-remap or rootless mode, a compromised
+  container root could write `kernel.core_pattern` and run code as host root,
+  or trigger sysrq. The only root processes in the container are the
+  entrypoint and the launcher. dune runs as uid 900, and agents run as the
+  agent uid with no capabilities and `no-new-privileges`. We recommend
+  rootless Docker or userns-remap. On an unprivileged LXC host, container root
+  is not host root either (the test host is one: `uid_map` is
+  `0 100000 65536`). A later task makes the launcher warn at start when
+  container root maps to host root, that is, when `/proc/self/uid_map` is the
+  identity map.
+- **Container-wide effects.** All four options apply to every process in the
+  container, not only to sandboxes: root, the launcher, the daemon, and
+  agents.
+  - `apparmor=unconfined` drops the whole `docker-default` AppArmor profile,
+    not only its mount rule. Its denials for `/proc/sys`, `/sys/firmware`,
+    `sysrq-trigger` and `kcore`, and its ptrace and signal confinement, are
+    gone.
+  - The opened seccomp rules let any process in the container create user
+    namespaces and mount inside them. That widens the kernel attack surface
+    reachable from the container: user-namespace bugs are a recurring source
+    of local privilege escalation.
+  - `systempaths=unconfined` unmasks `/proc` for everyone. Non-root users
+    gain only read access to world-readable files such as
+    `/proc/interrupts`.
+- **ptrace_scope** is not part of the isolation. Sandboxes cannot see each
+  other's processes, and signals and `ptrace` take pids in the caller's PID
+  namespace. The smoke prints the value for information only.
 - **Native installs.** No Docker profiles are involved. The host must allow
   unprivileged user namespaces: on Ubuntu 24.04,
   `kernel.apparmor_restrict_unprivileged_userns=0` or an AppArmor profile
-  for bwrap. A native install can use bwrap's own `--proc /proc` (the host's
-  `/proc` has no locked masks), which gives option A's isolation without its
-  Docker risk. The same `ptrace_scope` requirement applies if the native
-  install also uses B.
+  for bwrap. The host's `/proc` has no locked masks, so `--proc /proc` works
+  without option A's container-root risk.
