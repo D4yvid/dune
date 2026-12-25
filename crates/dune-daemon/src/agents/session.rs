@@ -66,6 +66,7 @@ pub(super) enum Input {
     CloseTimeout,
     CancelTimeout,
     Evict,
+    Reclaim,
 }
 
 impl Actor {
@@ -141,7 +142,7 @@ impl Actor {
 
     async fn run(mut self) {
         loop {
-            let evict_at = self.evict_at();
+            let (evict_at, reclaim_at) = (self.evict_at(), self.reclaim_at());
             let input = tokio::select! {
                 op = self.ops.recv() => Input::Op(op),
                 event = next_event(self.events.as_mut()) => Input::Event(event),
@@ -151,6 +152,7 @@ impl Actor {
                 () = sleep_until(self.closing.as_ref().map(|c| c.deadline)) => Input::CloseTimeout,
                 () = sleep_until(self.turn.as_ref().and_then(|t| t.cancel_by)) => Input::CancelTimeout,
                 () = sleep_until(evict_at) => Input::Evict,
+                () = sleep_until(reclaim_at) => Input::Reclaim,
             };
 
             let Some(app) = self.app.upgrade() else {
@@ -179,6 +181,19 @@ impl Actor {
             && self.turn.is_none();
 
         quiet.then(|| self.active + self.timings.idle_ttl)
+    }
+
+    /// When a connected agent with nothing in flight is stopped for lack of use: no turn (so no
+    /// steer waits on one), no permission request, no queued prompt, no start, no close.
+    fn reclaim_at(&self) -> Option<Instant> {
+        let quiet = matches!(self.link, Link::Up(_))
+            && self.turn.is_none()
+            && self.permissions.is_empty()
+            && self.queue.is_empty()
+            && self.waiting.is_none()
+            && self.closing.is_none();
+
+        quiet.then(|| self.active + self.timings.reclaim_ttl)
     }
 }
 

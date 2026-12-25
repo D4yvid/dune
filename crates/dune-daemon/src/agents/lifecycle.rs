@@ -223,7 +223,17 @@ impl Actor {
         }
     }
 
-    /// Stops the session's holder through the spawner, for an agent that ignored the kill.
+    /// Stops an agent that sat idle: the connection goes first (so its exit is no error), then
+    /// the holder. The session stays `idle` and its task is evicted as usual; the next prompt
+    /// spawns a new holder, which resumes the agent from the stored resume token.
+    pub(super) async fn reclaim(&mut self, app: &SharedState) {
+        tracing::info!(session = %self.row.id, "stopping an idle agent");
+
+        self.drop_link();
+        self.kill_holder(app).await;
+    }
+
+    /// Stops the session's holder through the spawner.
     pub(super) async fn kill_holder(&self, app: &SharedState) {
         if let Some(spawner) = &app.spawner {
             stop_holder(spawner.as_ref(), &self.row.id).await;

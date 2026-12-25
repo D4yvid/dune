@@ -71,6 +71,11 @@ impl Actor {
 
                 Flow::Stay
             }
+            Input::Reclaim => {
+                self.reclaim(app).await;
+
+                Flow::Stay
+            }
             // The next command loads the session from the store again; a failed save keeps the
             // task, which retries it.
             Input::Evict if self.save(app, true).await => Flow::Exit,
