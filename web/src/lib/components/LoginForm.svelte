@@ -12,7 +12,9 @@ let {
   onsubmit: (password: string) => Promise<LoginFailure | null>;
 } = $props();
 
-const MESSAGES: Record<LoginFailure, string> = {
+/** Codes the daemon may add later fall back to the generic line. */
+const FALLBACK = 'Something went wrong on the server. Try again.';
+const MESSAGES: Partial<Record<LoginFailure, string>> = {
   unauthorized: 'Wrong password.',
   rate_limited: 'Too many attempts. Wait a minute and try again.',
   offline: 'Cannot reach dune. Check that the server is running.',
@@ -67,7 +69,7 @@ function grab(node: HTMLElement) {
     />
     <div class="meta">
       {#if failure}
-        <p class="error" id="{id}-error" role="alert">{MESSAGES[failure]}</p>
+        <p class="error" id="{id}-error" role="alert">{MESSAGES[failure] ?? FALLBACK}</p>
       {/if}
       <button
         type="button"
