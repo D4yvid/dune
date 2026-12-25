@@ -64,7 +64,6 @@ function ontap() {
     width: 240px;
     padding: var(--space-5);
     border: 1px solid var(--bg3);
-    border-left: var(--accent-w) solid var(--purple);
     background: var(--bg-dim);
   }
 

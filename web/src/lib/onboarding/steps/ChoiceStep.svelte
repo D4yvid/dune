@@ -1,6 +1,6 @@
 <script lang="ts">
 import OptionRow from '../../components/OptionRow.svelte';
-import TextInput from '../../components/TextInput.svelte';
+import SearchInput from '../../components/SearchInput.svelte';
 import PresetTile from '../../components/PresetTile.svelte';
 import type { CatalogItem, Preset } from '../catalog.ts';
 import { presetState, togglePreset } from '../presets.ts';
@@ -52,7 +52,7 @@ function toggle(id: string, on: boolean) {
 
 <div class="choice">
 <div class="search">
-  <TextInput label="Search {noun}" hideLabel type="search" placeholder="Search {noun}" bind:value={query} />
+  <SearchInput label="Search {noun}" bind:value={query} />
 </div>
 
 <div class="list">

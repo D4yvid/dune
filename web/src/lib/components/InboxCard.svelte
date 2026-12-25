@@ -40,7 +40,6 @@ const ICONS: Record<InboxKind, IconName> = {
     gap: var(--space-2);
     max-width: 620px;
     padding: var(--space-5) var(--space-6);
-    border-left: var(--accent-w) solid var(--bg3);
     background: var(--bg0);
     color: var(--fg);
     text-decoration: none;

@@ -11,6 +11,7 @@ let {
   datetime,
   status,
   tone,
+  continued = false,
   hover,
   children,
 }: {
@@ -22,22 +23,30 @@ let {
   status?: AgentStatus;
   /** The author's team hue, for the name. */
   tone?: Hue;
+  /** Follows the same author's message within a minute: no picture or name, tight to it. */
+  continued?: boolean;
   /** Wraps the picture, e.g. in an agent hover card; receives the picture. */
   hover?: Snippet<[Snippet]>;
   children: Snippet;
 } = $props();
 </script>
 
-<article class="message">
+<article class={['message', { continued }]} aria-label="{name}, {time}">
   {#snippet picture()}
     <Avatar {name} src={avatar} size={32} {status} />
   {/snippet}
-  <span class="pic">{#if hover}{@render hover(picture)}{:else}{@render picture()}{/if}</span>
+  {#if continued}
+    <time class="aside" {datetime}>{time}</time>
+  {:else}
+    <span class="pic">{#if hover}{@render hover(picture)}{:else}{@render picture()}{/if}</span>
+  {/if}
   <div class="content">
-    <header class="head">
-      <span class="who" data-hue={tone}>{name}</span>
-      <time class="time" {datetime}>{time}</time>
-    </header>
+    {#if !continued}
+      <header class="head">
+        <span class="who" data-hue={tone}>{name}</span>
+        <time class="time" {datetime}>{time}</time>
+      </header>
+    {/if}
     <div class="text">{@render children()}</div>
   </div>
 </article>
@@ -47,7 +56,30 @@ let {
     display: grid;
     grid-template-columns: auto minmax(0, 1fr);
     gap: var(--space-5);
-    padding: var(--space-4) 0;
+    margin: 0 calc(-1 * var(--space-3));
+    padding: var(--space-1) var(--space-3);
+  }
+
+  /* A new group starts with air above it; a follow-up sits right under. */
+  .message:not(.continued) {
+    margin-top: var(--space-5);
+  }
+
+  .message:hover {
+    background: var(--bg-dim);
+  }
+
+  /* The follow-up's time takes the picture's column, shown on hover only. */
+  .aside {
+    width: 32px;
+    padding-top: 2px;
+    color: transparent;
+    font-size: var(--text-tiny);
+    white-space: nowrap;
+  }
+
+  .message:hover .aside {
+    color: var(--grey-dim);
   }
 
   .head {
@@ -67,7 +99,6 @@ let {
 
   .text {
     color: var(--fg);
-    white-space: pre-wrap;
     overflow-wrap: anywhere;
   }
 </style>

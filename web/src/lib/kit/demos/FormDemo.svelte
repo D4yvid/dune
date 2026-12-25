@@ -1,12 +1,20 @@
 <script lang="ts">
 import Checkbox from '../../components/Checkbox.svelte';
+import DateTimePicker from '../../components/DateTimePicker.svelte';
+import PixelClock from '../../components/PixelClock.svelte';
+import EntitySelect from '../../components/EntitySelect.svelte';
 import RadioGroup from '../../components/RadioGroup.svelte';
+import SearchInput from '../../components/SearchInput.svelte';
 import Select from '../../components/Select.svelte';
 import KitSection from '../KitSection.svelte';
 
 let touches = $state(true);
 let engine = $state('claude-code');
 let refresh = $state('live');
+let agent = $state('Tony');
+let query = $state('');
+let day = $state('2026-12-24');
+let moment = $state('2026-12-24T16:30');
 </script>
 
 <KitSection title="Checkbox">
@@ -35,4 +43,29 @@ let refresh = $state('live');
     ]}
     bind:value={refresh}
   />
+</KitSection>
+
+<KitSection title="EntitySelect">
+  <EntitySelect
+    label="Agent"
+    options={[
+      { value: 'Tony', title: 'Tony', subtitle: 'Code · 2 events', picture: null, hue: 'blue' },
+      { value: 'Saul', title: 'Saul', subtitle: 'Security · 1 event', picture: null, hue: 'green' },
+      { value: 'plan', title: 'plan', subtitle: 'kind · 2 events', icon: 'label' },
+    ]}
+    bind:value={agent}
+  />
+</KitSection>
+
+<KitSection title="SearchInput">
+  <SearchInput label="Search events" bind:value={query} />
+</KitSection>
+
+<KitSection title="DateTimePicker">
+  <DateTimePicker label="Day" marked={['2026-12-20', '2026-12-23', '2026-12-24']} bind:value={day} />
+  <DateTimePicker label="Run at" withTime bind:value={moment} />
+</KitSection>
+
+<KitSection title="PixelClock">
+  <PixelClock time={{ hours: 1, minutes: 43, seconds: 31 }} />
 </KitSection>

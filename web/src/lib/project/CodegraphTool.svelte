@@ -1,6 +1,6 @@
 <script lang="ts">
 import type { CodeSymbol } from '../adapters/workspace.ts';
-import TextInput from '../components/TextInput.svelte';
+import SearchInput from '../components/SearchInput.svelte';
 
 let { symbols }: { symbols: CodeSymbol[] } = $props();
 
@@ -15,7 +15,7 @@ const shown = $derived.by(() => {
 </script>
 
 <div class="search">
-  <TextInput label="Search symbols" hideLabel type="search" placeholder="Search symbols" bind:value={query} />
+  <SearchInput label="Search symbols" bind:value={query} />
 </div>
 <table class="rows">
   <tbody>

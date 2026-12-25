@@ -9,6 +9,7 @@ let {
   icon,
   active = false,
   sub = false,
+  last = false,
   dim = false,
   expanded,
   href,
@@ -21,6 +22,8 @@ let {
   icon?: IconName;
   active?: boolean;
   sub?: boolean;
+  /** The last sub row under its parent: the tree guide ends here. */
+  last?: boolean;
   dim?: boolean;
   /** For a button that opens a group (a folder): whether it is open. */
   expanded?: boolean;
@@ -35,7 +38,7 @@ const current = $derived(active ? 'page' : undefined);
 </script>
 
 {#snippet body()}
-  {#if sub}<span class="branch" aria-hidden="true"><Icon name="indent-branch" /></span>{/if}
+  {#if sub}<span class="tree-branch" data-last={last} aria-hidden="true"></span>{/if}
   {#if icon}<Icon name={icon} />{/if}
   <span class="label">{@render children()}</span>
   {#if badge}<span class="badge">{@render badge()}</span>{/if}
@@ -56,7 +59,8 @@ const current = $derived(active ? 'page' : undefined);
     align-items: center;
     gap: var(--icon-gap);
     width: 100%;
-    padding: 3px var(--space-6);
+    height: var(--item-height);
+    padding: 0 var(--space-6);
     border: 0;
     background: none;
     color: var(--grey);
@@ -74,14 +78,6 @@ const current = $derived(active ? 'page' : undefined);
   .item[aria-current='page'] {
     background: var(--bg-purple);
     color: var(--fg-bright);
-  }
-
-  .branch {
-    display: flex;
-  }
-
-  .sub {
-    padding-left: 26px;
   }
 
   .dim {

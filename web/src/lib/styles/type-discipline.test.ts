@@ -75,8 +75,8 @@ test('a focused field shows one frame: its own border steps aside, and an invali
   const input = readFileSync('src/lib/components/TextInput.svelte', 'utf8');
 
   expect(input).toMatch(
-    /:global\(html\[data-focus-ring\]\) \.input:focus-visible \{[^}]*border-color: transparent/,
+    /:global\(html\[data-focus-ring\]\) \.control:has\(\.input:focus-visible\) \{[^}]*border-color: transparent/,
   );
 
-  expect(input).toMatch(/\.input\[aria-invalid='true'\] \{[^}]*--ring-color: var\(--red\)/);
+  expect(input).toMatch(/\.control\[data-invalid='true'\] \{[^}]*--ring-color: var\(--red\)/);
 });

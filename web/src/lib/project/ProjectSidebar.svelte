@@ -2,7 +2,6 @@
 import { workspace } from '../adapters/index.ts';
 import Badge from '../components/Badge.svelte';
 import SectionHeader from '../components/SectionHeader.svelte';
-import Icon from '../components/Icon.svelte';
 import SidebarItem from '../components/SidebarItem.svelte';
 import DocFolderList from './DocFolderList.svelte';
 import { docTree, folderOf } from './doc-tree.ts';
@@ -77,14 +76,17 @@ const toggle = (path: string) => {
     <SidebarItem icon="hash" href="{base}/c/{channel.id}" active={activePath === `${base}/c/${channel.id}`}>
       {channel.title}
     </SidebarItem>
-    {#each data.threads.filter((t) => t.parent === channel.id) as thread (thread.id)}
-      <SidebarItem sub href="{base}/c/{thread.id}" active={activePath === `${base}/c/${thread.id}`}>
+    {#each data.threads.filter((t) => t.parent === channel.id) as thread, i (thread.id)}
+      <SidebarItem
+        sub
+        last={!data.closed[channel.id] && i === data.threads.filter((t) => t.parent === channel.id).length - 1}
+        href="{base}/c/{thread.id}" active={activePath === `${base}/c/${thread.id}`}>
         {thread.title}
         {#snippet badge()}{#if data.pendingThreads.has(thread.id)}<Badge tone="warn">plan</Badge>{/if}{/snippet}
       </SidebarItem>
     {/each}
     {#if data.closed[channel.id]}
-      <p class="closed"><Icon name="indent-branch" />{data.closed[channel.id]} closed</p>
+      <p class="closed"><span class="tree-branch" data-last="true" aria-hidden="true"></span>{data.closed[channel.id]} closed</p>
     {/if}
   {/each}
 
@@ -160,7 +162,8 @@ const toggle = (path: string) => {
     display: flex;
     align-items: center;
     gap: var(--icon-gap);
-    padding: 3px var(--space-6) 3px 26px;
+    height: var(--item-height);
+    padding: 0 var(--space-6);
     color: var(--grey-dim);
     font-size: var(--text);
   }

@@ -62,7 +62,7 @@ const current = $derived(options.find((o) => o.value === value));
     justify-content: space-between;
     gap: var(--icon-gap);
     min-width: 120px;
-    min-height: 32px;
+    height: var(--field-height);
     padding: 0 var(--space-3) 0 var(--space-4);
     border: 1px solid var(--bg3);
     background: var(--bg-dim);
@@ -83,7 +83,6 @@ const current = $derived(options.find((o) => o.value === value));
     min-width: var(--bits-select-anchor-width);
     padding: var(--space-2) 0;
     border: 1px solid var(--bg3);
-    border-left: var(--accent-w) solid var(--purple);
     background: var(--bg-dim);
   }
 

@@ -1,4 +1,5 @@
 <script lang="ts">
+import type { Snippet } from 'svelte';
 import type { HTMLInputAttributes } from 'svelte/elements';
 
 type Props = Omit<HTMLInputAttributes, 'value'> & {
@@ -8,6 +9,10 @@ type Props = Omit<HTMLInputAttributes, 'value'> & {
   value?: string;
   invalid?: boolean;
   describedby?: string;
+  /** Before the text: an icon, a picture. */
+  start?: Snippet;
+  /** After the text: an icon or an icon button (clear, show password). */
+  end?: Snippet;
 };
 
 let {
@@ -17,6 +22,8 @@ let {
   invalid = false,
   describedby,
   type = 'text',
+  start,
+  end,
   ...rest
 }: Props = $props();
 
@@ -24,15 +31,19 @@ const id = $props.id();
 </script>
 
 <label class={['label', { hidden: hideLabel }]} for={id}>{label}</label>
-<input
-  class="input"
-  {id}
-  {type}
-  bind:value
-  aria-invalid={invalid ? 'true' : undefined}
-  aria-describedby={describedby}
-  {...rest}
-/>
+<div class="control" data-invalid={invalid}>
+  {#if start}<span class="slot">{@render start()}</span>{/if}
+  <input
+    class="input"
+    {id}
+    {type}
+    bind:value
+    aria-invalid={invalid ? 'true' : undefined}
+    aria-describedby={describedby}
+    {...rest}
+  />
+  {#if end}<span class="slot">{@render end()}</span>{/if}
+</div>
 
 <style>
   .label {
@@ -50,12 +61,40 @@ const id = $props.id();
     white-space: nowrap;
   }
 
-  .input {
-    display: block;
+  /* The box is the control, so icons sit inside the border with the text. */
+  .control {
+    display: flex;
+    align-items: center;
+    gap: var(--space-3);
     width: 100%;
-    padding: var(--space-3) var(--space-4);
+    height: var(--field-height);
+    padding: 0 var(--space-4);
     border: 1px solid var(--bg3);
     background: var(--bg0);
+  }
+
+  .control:hover {
+    border-color: var(--grey-dim);
+  }
+
+  .control[data-invalid='true'] {
+    --ring-color: var(--red);
+    border-color: var(--red);
+  }
+
+  .slot {
+    display: flex;
+    flex: none;
+    align-items: center;
+    color: var(--grey);
+  }
+
+  .input {
+    flex: 1;
+    min-width: 0;
+    padding: 0;
+    border: 0;
+    background: transparent;
     color: var(--fg-bright);
     font-family: inherit;
     font-size: var(--text);
@@ -65,17 +104,14 @@ const id = $props.id();
     color: var(--grey-dim);
   }
 
-  .input:hover {
-    border-color: var(--grey-dim);
-  }
-
-  .input[aria-invalid='true'] {
-    --ring-color: var(--red);
-    border-color: var(--red);
-  }
-
-  /* The focus ring takes the border's place, so the field shows one ring. */
+  /* One ring, on the box: the field inside draws none. */
   :global(html[data-focus-ring]) .input:focus-visible {
+    outline: none;
+  }
+
+  :global(html[data-focus-ring]) .control:has(.input:focus-visible) {
     border-color: transparent;
+    outline: 2px solid var(--ring-color, var(--purple));
+    outline-offset: -2px;
   }
 </style>

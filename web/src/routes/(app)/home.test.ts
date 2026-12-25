@@ -130,6 +130,6 @@ test('Home to conversation to reply, end to end', async () => {
   render(Chat, { data: { id: path.replace('/c/', '') } });
   await vi.advanceTimersByTimeAsync(700);
 
-  expect(screen.getByText('Explain flakes', { selector: '.text' })).toBeInTheDocument();
+  expect(screen.getByText('Explain flakes', { selector: '.text .body' })).toBeInTheDocument();
   expect(await screen.findByText(/simulated reply/)).toBeInTheDocument();
 });

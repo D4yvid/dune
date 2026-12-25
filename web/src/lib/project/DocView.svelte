@@ -58,7 +58,7 @@ const approval = $derived.by(() => {
 {#if doc}
   <PaneHeader icon={doc.icon} title={doc.title} meta={revision ? `revision ${revision.commit.sha}` : undefined}>
     {#snippet trailing()}
-      {#if doc.kind === 'logbook' && !revision}<LogbookFilters markdown={doc.markdown} bind:filter />{/if}
+      {#if doc.kind === 'logbook' && !revision}<LogbookFilters {projectId} markdown={doc.markdown} bind:filter />{/if}
     {/snippet}
   </PaneHeader>
   {#if revision}

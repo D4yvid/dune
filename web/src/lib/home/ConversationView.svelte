@@ -9,6 +9,12 @@ import NotFound from '#lib/shell/NotFound.svelte';
 let { id }: { id: string } = $props();
 
 let revision = $state(0);
+
+/** The same author again within a minute joins the message before. */
+const follows = (
+  prev: { author: string; at: number } | undefined,
+  next: { author: string; at: number },
+) => !!prev && prev.author === next.author && next.at - prev.at < 60_000;
 let waiting = $state(false);
 let feed = $state<HTMLElement | null>(null);
 
@@ -55,14 +61,14 @@ async function send(body: string) {
     <span class="who">orchestrator · on {agent?.name ?? conversation.agent}</span>
   </header>
   <div class="feed" bind:this={feed}>
-    {#each messages as message (message.id)}
-      {#if message.author === 'owner'}
-        <ChatMessage name="You" avatar={null} time={time(message.at)} datetime={new Date(message.at).toISOString()}>{message.body}</ChatMessage>
-      {:else}
-        <ChatMessage name="Orchestrator" avatar={agent?.logo ?? null} time={time(message.at)} datetime={new Date(message.at).toISOString()}>
-          {message.body}
-        </ChatMessage>
-      {/if}
+    {#each messages as message, i (message.id)}
+      <ChatMessage
+        name={message.author === 'owner' ? 'You' : 'Orchestrator'}
+        avatar={message.author === 'owner' ? null : (agent?.logo ?? null)}
+        time={time(message.at)}
+        datetime={new Date(message.at).toISOString()}
+        continued={follows(messages[i - 1], message)}><span class="body">{message.body}</span></ChatMessage
+      >
     {/each}
   </div>
   <div class="compose">
@@ -101,6 +107,10 @@ async function send(body: string) {
     min-height: 0;
     padding: var(--space-5) var(--space-7);
     overflow-y: auto;
+  }
+
+  .body {
+    white-space: pre-wrap;
   }
 
   .compose {

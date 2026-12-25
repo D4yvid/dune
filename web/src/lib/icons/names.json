@@ -48,5 +48,10 @@
   "info-box",
   "sliders",
   "shield",
-  "clock"
+  "clock",
+  "calendar",
+  "label",
+  "chevron-left",
+  "chevron-right",
+  "chevron-up"
 ]

@@ -29,7 +29,7 @@ const hue = $derived.by(() => {
 });
 </script>
 
-<div class="limit side-card" data-hue={hue} style:--pct="{session.pct}%">
+<div class="limit side-card" data-hue={hue} data-open={open} style:--pct="{session.pct}%">
   <button type="button" class="head" aria-expanded={open} aria-controls="{id}-more" onclick={() => (open = !open)}>
     <img src={logo} alt="" width="18" height="18" />
     <span class="name">{name}</span>
@@ -65,7 +65,8 @@ const hue = $derived.by(() => {
     color: var(--fg-bright);
   }
 
-  .limit {
+  /* Closed, the card itself is the session bar; open, the bars inside say it. */
+  .limit[data-open='false'] {
     background: linear-gradient(
       to right,
       color-mix(in srgb, var(--hue) 28%, var(--bg0)) var(--pct),

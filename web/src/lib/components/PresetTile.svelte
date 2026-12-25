@@ -35,7 +35,6 @@ const pressed = $derived(state === 'mixed' ? 'mixed' : state === 'on');
     gap: var(--space-5);
     padding: var(--space-4) var(--space-5);
     border: 1px solid var(--bg3);
-    border-left: var(--accent-w) solid var(--bg3);
     background: var(--bg0);
     color: var(--fg);
     font-family: inherit;

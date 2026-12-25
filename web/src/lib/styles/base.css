@@ -171,6 +171,41 @@ textarea.grow::placeholder {
   color: var(--grey-dim);
 }
 
+/* A tree guide for a sub row: a rail through the full row height and a tick
+   to the label, so consecutive rows join; the last row's rail stops at the tick.
+   It takes an 18px icon's place, so the rail runs down the parent icon's middle
+   and the sub label lines up with the parent label. */
+.tree-branch {
+  position: relative;
+  flex: none;
+  align-self: stretch;
+  width: 18px;
+}
+
+.tree-branch::before,
+.tree-branch::after {
+  content: "";
+  position: absolute;
+  left: 8px; /* the middle of an 18px icon: pixels 8 and 9 */
+  background: var(--grey-dim);
+}
+
+.tree-branch::before {
+  top: 0;
+  bottom: 0;
+  width: 2px;
+}
+
+.tree-branch[data-last="true"]::before {
+  bottom: calc(50% - 1px);
+}
+
+.tree-branch::after {
+  top: calc(50% - 1px);
+  width: 10px;
+  height: 2px;
+}
+
 /* A timeline: square nodes on one rail (git history, the log book). */
 .tl-item {
   position: relative;

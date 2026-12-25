@@ -23,7 +23,7 @@ test('lists inbox, notifications, channels with threads and closed count, views,
   expect(link(/fuzz adb bridge/)).toBeInTheDocument();
   const closed = screen.getByText('14 closed').closest('p');
   // Drawn like a sub item: the pixel branch icon, not a font glyph.
-  expect(closed?.querySelector('svg')).not.toBeNull();
+  expect(closed?.querySelector('.tree-branch[data-last="true"]')).not.toBeNull();
   expect(link('device live')).toHaveAttribute('href', '/p/club-device/v/device-live');
   await userEvent.click(screen.getByRole('button', { name: 'Plans' }));
   expect(link(/plan v2: WA login/)).toHaveAttribute('href', '/p/club-device/d/plan-v2');

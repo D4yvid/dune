@@ -1,23 +1,68 @@
 <script lang="ts">
-import Select from '../components/Select.svelte';
-import { type LogFilter, parseLogbook } from './logbook.ts';
+import { workspace } from '../adapters/index.ts';
+import DateTimePicker from '../components/DateTimePicker.svelte';
+import EntitySelect, { type EntityOption } from '../components/EntitySelect.svelte';
+import SearchInput from '../components/SearchInput.svelte';
+import { type LogEvent, type LogFilter, parseLogbook } from './logbook.ts';
+import { teamTone } from './team-tone.ts';
 
 /** The log book's search and filters, for the pane's top bar. */
-let { markdown, filter = $bindable() }: { markdown: string; filter: LogFilter } = $props();
+let {
+  projectId,
+  markdown,
+  filter = $bindable(),
+}: { projectId: string; markdown: string; filter: LogFilter } = $props();
 
 const events = $derived(parseLogbook(markdown));
-const any = (label: string, values: string[]) => [
-  { value: '', label },
-  ...[...new Set(values)].map((v) => ({ value: v, label: v })),
-];
+const count = (pick: (e: LogEvent) => boolean) => {
+  const n = events.filter(pick).length;
+
+  return `${n} ${n === 1 ? 'event' : 'events'}`;
+};
+const unique = (values: string[]) => [...new Set(values)];
+const anyOf = (title: string): EntityOption => ({ value: '', title, subtitle: count(() => true) });
+
+const agents = $derived.by<EntityOption[]>(() => {
+  const teams = workspace.teams(projectId);
+  const people = workspace.agents(projectId);
+
+  return [
+    { ...anyOf('Any agent'), icon: 'users' },
+    ...unique(events.map((e) => e.agent)).map((name) => {
+      const agent = people.find((a) => a.name === name);
+      const team = teams.find((t) => t.id === agent?.team_id);
+
+      return {
+        value: name,
+        title: name,
+        subtitle: team
+          ? `${team.name} · ${count((e) => e.agent === name)}`
+          : count((e) => e.agent === name),
+        picture: agent?.picture ?? null,
+        hue: team ? teamTone(team.icon) : undefined,
+      };
+    }),
+  ];
+});
+
+const kinds = $derived<EntityOption[]>([
+  { ...anyOf('Any kind'), icon: 'label' },
+  ...unique(events.map((e) => e.kind)).map((kind) => ({
+    value: kind,
+    title: kind,
+    subtitle: count((e) => e.kind === kind),
+    icon: 'label' as const,
+  })),
+]);
 </script>
 
 <div class="filters">
-  <label class="visually-hidden" for="log-search">Search the log book</label>
-  <input id="log-search" class="search" type="search" placeholder="Search events…" bind:value={filter.query} />
-  <Select label="Day" hideLabel options={any('Any day', events.map((e) => e.day))} bind:value={filter.day} />
-  <Select label="Agent" hideLabel options={any('Any agent', events.map((e) => e.agent))} bind:value={filter.agent} />
-  <Select label="Kind" hideLabel options={any('Any kind', events.map((e) => e.kind))} bind:value={filter.kind} />
+  <span class="search">
+    <SearchInput label="Search the log book" placeholder="Search events…" bind:value={filter.query} />
+  </span>
+  <DateTimePicker label="Day" hideLabel placeholder="Any day" marked={unique(events.map((e) => e.day))} bind:value={filter.day} />
+  <EntitySelect label="Agent" hideLabel options={agents} bind:value={filter.agent} />
+  <EntitySelect label="Kind" hideLabel options={kinds} bind:value={filter.kind} />
 </div>
 
 <style>
@@ -29,15 +74,7 @@ const any = (label: string, values: string[]) => [
     gap: var(--space-3);
   }
 
-  /* Inputs stay at 16px or more, so phones do not zoom on focus. */
   .search {
-    width: 200px;
-    min-height: 32px;
-    padding: 0 var(--space-4);
-    border: 1px solid var(--bg3);
-    background: var(--bg0);
-    color: var(--fg);
-    font: inherit;
-    font-size: var(--text);
+    width: 220px;
   }
 </style>

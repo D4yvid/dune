@@ -3,6 +3,7 @@ import { workspace } from '../adapters/index.ts';
 import type { DocEntry } from '../adapters/workspace.ts';
 import Icon from '../components/Icon.svelte';
 import PaneHeader from '../components/PaneHeader.svelte';
+import SearchInput from '../components/SearchInput.svelte';
 import { searchDocs } from './doc-search.ts';
 import { folderLabel } from './doc-tree.ts';
 import { liveWorkspace } from './live.svelte.ts';
@@ -43,8 +44,7 @@ const groups = $derived.by(() => {
 
 <PaneHeader icon="file-text" title="Docs" meta="{docs.length} docs" />
 <div class="body">
-  <label class="visually-hidden" for="docs-search">Search docs</label>
-  <input id="docs-search" class="search" type="search" placeholder="Search titles and text…" bind:value={query} />
+  <SearchInput label="Search docs" placeholder="Search titles and text…" bind:value={query} />
   {#if query.trim()}
     {#each hits as { doc, snippet } (doc.id)}
       {@render entry(doc, snippet)}
@@ -70,16 +70,6 @@ const groups = $derived.by(() => {
     overflow-y: auto;
   }
 
-  /* Inputs stay at 16px or more, so phones do not zoom on focus. */
-  .search {
-    margin-bottom: var(--space-4);
-    padding: var(--space-4) var(--space-5);
-    border: 1px solid var(--bg3);
-    background: var(--bg0);
-    color: var(--fg);
-    font: inherit;
-    font-size: var(--text);
-  }
 
   .group {
     margin-top: var(--space-4);

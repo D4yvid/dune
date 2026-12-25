@@ -51,7 +51,6 @@ let {
     gap: var(--space-5);
     padding: var(--space-6);
     border: 1px solid var(--bg3);
-    border-left: var(--accent-w) solid var(--bg3);
     background: var(--bg0);
   }
 

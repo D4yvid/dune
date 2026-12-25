@@ -43,7 +43,7 @@ const long = 'a thread title far too long to fit in the sidebar column';
     <SidebarItem sub badge={plan} active={view === 'wa'} onclick={() => (view = 'wa')}>WA login flow</SidebarItem>
     <SidebarItem sub active={view === 'fuzz'} onclick={() => (view = 'fuzz')}>fuzz adb bridge</SidebarItem>
     <SidebarItem sub title={long} onclick={() => (view = 'long')}>{long}</SidebarItem>
-    <SidebarItem sub dim onclick={() => (view = 'closed')}>14 closed</SidebarItem>
+    <SidebarItem sub last dim onclick={() => (view = 'closed')}>14 closed</SidebarItem>
     <SectionHeader>VIEWS</SectionHeader>
     <SidebarItem icon="smartphone" onclick={() => (view = 'device')}>device live</SidebarItem>
     <SidebarItem icon="test-tube" onclick={() => (view = 'tests')}>test board</SidebarItem>

@@ -1,4 +1,5 @@
 <script lang="ts">
+import type { Message } from '../proto/Message.ts';
 import { type Snippet, tick } from 'svelte';
 import { goto } from '$app/navigation';
 import { workspace } from '../adapters/index.ts';
@@ -22,6 +23,10 @@ const live = liveWorkspace();
 let feed = $state<HTMLElement | null>(null);
 let composer = $state<MentionComposer | null>(null);
 
+/** Discord-style groups: the same author again within a minute joins the message before. */
+const follows = (prev: Message | undefined, next: Message | undefined) =>
+  !!prev && !!next && prev.author === next.author && next.at - prev.at < 60_000;
+
 const data = $derived.by(() => {
   void live.revision;
   const threads = workspace.threads(projectId);
@@ -35,9 +40,11 @@ const data = $derived.by(() => {
     thread,
     channel,
     agents,
-    feed: messages.map((message) => ({
+    feed: messages.map((message, i) => ({
       message,
       agent: agents.find((a) => a.name === message.author),
+      continued: follows(messages[i - 1], message),
+      last: !follows(message, messages[i + 1]),
     })),
     channels: threads
       .filter((t) => t.kind !== 'direct')
@@ -97,8 +104,9 @@ $effect(() => {
     {/snippet}
   </PaneHeader>
   <div class="feed" bind:this={feed}>
-    {#each data.feed as { message, agent } (message.id)}
+    {#each data.feed as { message, agent, continued, last } (message.id)}
       <ChatMessage
+        {continued}
         name={message.author === 'owner' ? 'You' : message.author}
         avatar={agent?.picture ?? null}
         status={agent?.status}
@@ -122,7 +130,7 @@ $effect(() => {
           {/snippet}
         </MessageParts>
       </ChatMessage>
-      <SeenLine names={message.seen_by} />
+      {#if last}<SeenLine names={message.seen_by} />{/if}
     {/each}
   </div>
   <div class="compose">
@@ -152,9 +160,8 @@ $effect(() => {
     display: grid;
     flex: 1;
     align-content: start;
-    gap: var(--space-4);
     min-height: 0;
-    padding: var(--space-6) var(--space-7);
+    padding: var(--space-2) var(--space-7) var(--space-6);
     overflow-y: auto;
   }
 

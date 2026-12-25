@@ -22,11 +22,17 @@ test('is a button with a click handler, not current by default', async () => {
   expect(button).not.toHaveAttribute('aria-current');
 });
 
-test('a sub item draws the thread branch as a pixel icon, not a font glyph', () => {
-  render(SidebarItem, { sub: true, onclick: () => {}, children: text('WA login flow') });
+test('a sub item draws a CSS tree guide that ends on the last row, not a font glyph', () => {
+  render(SidebarItem, {
+    sub: true,
+    last: true,
+    onclick: () => {},
+    children: text('WA login flow'),
+  });
+
   const button = screen.getByRole('button');
 
-  expect(button.querySelector('.branch svg.icon')).not.toBeNull();
+  expect(button.querySelector('.tree-branch[data-last="true"]')).not.toBeNull();
   expect(button).not.toHaveTextContent('└');
 });
 

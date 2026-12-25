@@ -31,7 +31,7 @@ const picture = (name: string) => agents.find((a) => a.name === name)?.picture ?
               agent={segment.channel.title}
               icon="hash"
               href={segment.channel.href}
-            />{:else}{segment.text}{/if}{/each}{:else if part.kind === 'mention'}<Mention
+            />{:else}<span class="t">{segment.text}</span>{/if}{/each}{:else if part.kind === 'mention'}<Mention
           agent={part.agent}
           src={picture(part.agent)}
         />{:else if part.kind === 'team_mention'}<span class="team">{part.team}</span>{/if}
@@ -47,13 +47,13 @@ const picture = (name: string) => agents.find((a) => a.name === name)?.picture ?
 </div>
 
 <style>
+  /* Only the message's own text keeps its line breaks: template whitespace collapses. */
   .line {
-    white-space: pre-wrap;
     overflow-wrap: anywhere;
   }
 
-  .line:empty {
-    display: none;
+  .t {
+    white-space: pre-wrap;
   }
 
   .team {

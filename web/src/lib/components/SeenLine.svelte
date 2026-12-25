@@ -8,7 +8,7 @@ let { names }: { names: string[] } = $props();
 
 <style>
   .seen {
-    padding-left: 42px;
+    padding-left: 44px;
     color: var(--grey-dim);
     font-size: var(--text-small);
   }

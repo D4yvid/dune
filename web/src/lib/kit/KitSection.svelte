@@ -30,6 +30,5 @@ const id = $derived(`kit-${title.toLowerCase().replace(/[^a-z0-9]+/g, '-')}`);
   .kit-panel {
     padding: var(--space-5) var(--space-6);
     background: var(--bg0);
-    border-left: var(--accent-w) solid var(--bg3);
   }
 </style>

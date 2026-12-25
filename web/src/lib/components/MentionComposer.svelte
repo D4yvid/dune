@@ -195,7 +195,6 @@ function onkeydown(event: KeyboardEvent) {
     margin: 0 0 var(--space-2);
     padding: var(--space-2) 0;
     border: 1px solid var(--bg3);
-    border-left: var(--accent-w) solid var(--purple);
     background: var(--bg-dim);
     list-style: none;
   }

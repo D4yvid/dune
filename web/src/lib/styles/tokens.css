@@ -46,6 +46,10 @@
   /* Shape and layout */
   --accent-w: 2px;
   --icon-gap: var(--space-4);
+  /* Every one-line field (text, search, select) is this tall. */
+  --field-height: 32px;
+  /* Every sidebar row is this tall, so tree guides meet row to row. */
+  --item-height: 28px;
   --rail-w: 64px;
   --side-w: 260px;
   --right-w: 290px;
