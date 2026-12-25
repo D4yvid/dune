@@ -59,7 +59,8 @@ pub async fn execute(args: ClientArgs) -> anyhow::Result<()> {
     };
     let ws = auth::open(&args, password.as_deref()).await?;
 
-    converse(ws, input).await
+    // The password line counts: error messages give real stdin line numbers.
+    converse(ws, input, u32::from(password.is_some())).await
 }
 
 /// The ids of the commands sent and not yet answered, and the next id number.
@@ -97,7 +98,7 @@ impl Outstanding {
     }
 }
 
-async fn converse(mut ws: Ws, mut input: Input) -> anyhow::Result<()> {
+async fn converse(mut ws: Ws, mut input: Input, read: u32) -> anyhow::Result<()> {
     let hello = ClientFrame::Hello(Hello {
         protocol: PROTOCOL_MAX,
         client: DEVICE_NAME.to_owned(),
@@ -108,7 +109,10 @@ async fn converse(mut ws: Ws, mut input: Input) -> anyhow::Result<()> {
     ws.send(Message::text(serde_json::to_string(&hello)?))
         .await?;
 
-    let mut outstanding = Outstanding::default();
+    let mut outstanding = Outstanding {
+        lines: read,
+        ..Outstanding::default()
+    };
     let mut deadline: Option<Instant> = None;
 
     loop {

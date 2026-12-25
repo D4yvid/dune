@@ -374,7 +374,7 @@ are refused). It keeps its device token in `--token-file`, so the password is
 only needed the first time, or when the stored token was revoked.
 `--password-stdin` reads it from the first stdin line (and always consumes that
 line). A stdin line that is not a command is reported on stderr as `not a
-command (line N)`, without its text; the client goes on and exits non-zero at
+command (line N)` (N counts the password line), without its text; the client goes on and exits non-zero at
 the end.
 
 Keep the password off the shell command line (history): read it without echo.

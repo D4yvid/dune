@@ -138,7 +138,7 @@ async fn a_bad_line_is_reported_without_its_text_and_the_client_goes_on() {
     assert!(!run.success);
     assert_eq!(result_ids(&run.lines), ["c1", "c2"]);
     assert!(
-        run.stderr.contains("not a command (line 2)"),
+        run.stderr.contains("not a command (line 3)"),
         "{}",
         run.stderr
     );
