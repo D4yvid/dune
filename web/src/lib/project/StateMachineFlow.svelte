@@ -56,7 +56,7 @@ function routes(links: typeof tree.links) {
       const rank = far.indexOf(l);
       out.set(l.key, {
         exit: (sorted.indexOf(l) - (n - 1) / 2) * SPREAD,
-        turn: n === 1 ? 0.5 : 0.2 + (0.6 * rank) / (n - 1),
+        turn: n === 1 ? 0.5 : 0.3 + (0.4 * rank) / (n - 1),
       });
     }
   }
@@ -134,7 +134,10 @@ let edges = $derived<Edge[]>(
     background: none;
   }
 
+  /* On the turn of its line, halfway between the two states, above the boxes. */
   .flow :global(.pixel-edge-label) {
+    z-index: 1001;
+    white-space: nowrap;
     padding: 0 var(--space-2);
     border: 1px solid var(--edge);
     background: var(--bg0);

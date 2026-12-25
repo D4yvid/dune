@@ -9,7 +9,7 @@ import { describeTransition, movesOf, type StateMachine } from '../adapters/stat
 export type Placed = { key: string; state: string; copy: boolean; x: number; y: number };
 export type Link = { key: string; source: string; target: string; label: string };
 
-export const COLUMN = 380;
+export const COLUMN = 480;
 export const ROW = 120;
 
 type Branch = { key: string; state: string; copy: boolean; depth: number; children: Branch[] };

@@ -34,7 +34,7 @@ const arrow = $derived(
   <path class="arrow" d={arrow} />
 </g>
 {#if data?.label}
-  <EdgeLabel x={Math.round((cx + tx) / 2)} y={ty} class="pixel-edge-label" style="--edge: var(--{data.color})">
+  <EdgeLabel x={cx} y={Math.round((sy + ty) / 2)} class="pixel-edge-label" style="--edge: var(--{data.color})">
     {data.label}
   </EdgeLabel>
 {/if}
