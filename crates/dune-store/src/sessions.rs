@@ -1,0 +1,139 @@
+use crate::error::StoreError;
+use crate::reader::Reader;
+use crate::util::{from_db, to_db};
+use rusqlite::{Row, Transaction, params};
+
+/// A session row. `state` is the wire name of the session state.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SessionRow {
+    pub id: String,
+    pub project_id: Option<String>,
+    pub profile_id: String,
+    pub title: String,
+    pub state: String,
+    pub error: Option<String>,
+    pub acp_session_id: Option<String>,
+    pub resume_token: Option<String>,
+    pub holder_socket: Option<String>,
+    pub last_applied_seq: u64,
+    pub created_at: u64,
+    pub updated_at: u64,
+}
+
+const COLUMNS: &str = "id, project_id, profile_id, title, state, error, acp_session_id, \
+                       resume_token, holder_socket, last_applied_seq, created_at, updated_at";
+
+fn row_to_session(row: &Row) -> Result<SessionRow, StoreError> {
+    Ok(SessionRow {
+        id: row.get(0)?,
+        project_id: row.get(1)?,
+        profile_id: row.get(2)?,
+        title: row.get(3)?,
+        state: row.get(4)?,
+        error: row.get(5)?,
+        acp_session_id: row.get(6)?,
+        resume_token: row.get(7)?,
+        holder_socket: row.get(8)?,
+        last_applied_seq: from_db(row.get(9)?)?,
+        created_at: from_db(row.get(10)?)?,
+        updated_at: from_db(row.get(11)?)?,
+    })
+}
+
+/// The profile and project must exist (foreign keys are enforced).
+pub fn insert_session(tx: &Transaction, session: &SessionRow) -> Result<(), StoreError> {
+    tx.execute(
+        "INSERT INTO sessions (id, project_id, profile_id, title, state, error, \
+         acp_session_id, resume_token, holder_socket, last_applied_seq, created_at, updated_at) \
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12)",
+        params![
+            session.id,
+            session.project_id,
+            session.profile_id,
+            session.title,
+            session.state,
+            session.error,
+            session.acp_session_id,
+            session.resume_token,
+            session.holder_socket,
+            to_db(session.last_applied_seq)?,
+            to_db(session.created_at)?,
+            to_db(session.updated_at)?
+        ],
+    )?;
+
+    Ok(())
+}
+
+/// Sessions of one project, or all of them, newest update first.
+pub fn list_sessions(
+    reader: &Reader,
+    project: Option<&str>,
+) -> Result<Vec<SessionRow>, StoreError> {
+    let sql = format!(
+        "SELECT {COLUMNS} FROM sessions WHERE (?1 IS NULL OR project_id = ?1) \
+         ORDER BY updated_at DESC, id"
+    );
+    let mut stmt = reader.prepare(&sql)?;
+    let mut rows = stmt.query(params![project])?;
+    let mut sessions = Vec::new();
+
+    while let Some(row) = rows.next()? {
+        sessions.push(row_to_session(row)?);
+    }
+
+    Ok(sessions)
+}
+
+pub fn get_session(reader: &Reader, id: &str) -> Result<Option<SessionRow>, StoreError> {
+    let sql = format!("SELECT {COLUMNS} FROM sessions WHERE id = ?1");
+    let mut stmt = reader.prepare(&sql)?;
+    let mut rows = stmt.query(params![id])?;
+
+    rows.next()?.map(row_to_session).transpose()
+}
+
+fn expect_one(changed: usize) -> Result<(), StoreError> {
+    if changed == 0 {
+        return Err(StoreError::NotFound);
+    }
+
+    Ok(())
+}
+
+/// Sets the state and its error text (cleared when `None`).
+pub fn set_state(
+    tx: &Transaction,
+    id: &str,
+    state: &str,
+    error: Option<&str>,
+    now: u64,
+) -> Result<(), StoreError> {
+    expect_one(tx.execute(
+        "UPDATE sessions SET state = ?2, error = ?3, updated_at = ?4 WHERE id = ?1",
+        params![id, state, error, to_db(now)?],
+    )?)
+}
+
+/// Records how to reach the agent again: ACP session id, resume token, holder socket.
+pub fn set_connection(
+    tx: &Transaction,
+    id: &str,
+    acp_session_id: &str,
+    resume_token: Option<&str>,
+    holder_socket: &str,
+    now: u64,
+) -> Result<(), StoreError> {
+    expect_one(tx.execute(
+        "UPDATE sessions SET acp_session_id = ?2, resume_token = ?3, holder_socket = ?4, \
+         updated_at = ?5 WHERE id = ?1",
+        params![id, acp_session_id, resume_token, holder_socket, to_db(now)?],
+    )?)
+}
+
+pub fn set_title(tx: &Transaction, id: &str, title: &str, now: u64) -> Result<(), StoreError> {
+    expect_one(tx.execute(
+        "UPDATE sessions SET title = ?2, updated_at = ?3 WHERE id = ?1",
+        params![id, title, to_db(now)?],
+    )?)
+}

@@ -1,0 +1,191 @@
+#![allow(clippy::unwrap_used, clippy::expect_used)]
+
+use dune_store::profiles::{self, ProfileRow};
+use dune_store::projects::{self, ProjectRow};
+use dune_store::sessions::{self, SessionRow};
+use dune_store::{Store, StoreError};
+
+fn open_store() -> (tempfile::TempDir, Store) {
+    let dir = tempfile::tempdir().unwrap();
+    let store = Store::open(&dir.path().join("dune.db")).unwrap();
+
+    (dir, store)
+}
+
+fn project(id: &str, name: &str, path: &str) -> ProjectRow {
+    ProjectRow {
+        id: id.into(),
+        name: name.into(),
+        path: path.into(),
+        created_at: 10,
+        settings: "{}".into(),
+    }
+}
+
+fn profile(id: &str, name: &str) -> ProfileRow {
+    ProfileRow {
+        id: id.into(),
+        name: name.into(),
+        engine: "claude".into(),
+        account: "main".into(),
+        model: Some("opus".into()),
+        command: Some(r#"["acp","--x"]"#.into()),
+        created_at: 11,
+    }
+}
+
+fn session(id: &str, project_id: Option<&str>) -> SessionRow {
+    SessionRow {
+        id: id.into(),
+        project_id: project_id.map(Into::into),
+        profile_id: "pr1".into(),
+        title: "first".into(),
+        state: "idle".into(),
+        error: None,
+        acp_session_id: None,
+        resume_token: None,
+        holder_socket: None,
+        last_applied_seq: 0,
+        created_at: 12,
+        updated_at: 12,
+    }
+}
+
+async fn seeded() -> (tempfile::TempDir, Store) {
+    let (dir, store) = open_store();
+
+    store
+        .write(|tx| {
+            projects::insert_project(tx, &project("p1", "alpha", "/work/alpha"))?;
+            profiles::insert_profile(tx, &profile("pr1", "default"))
+        })
+        .await
+        .unwrap();
+
+    (dir, store)
+}
+
+#[tokio::test]
+async fn project_round_trips() {
+    let (_dir, store) = seeded().await;
+    let reader = store.reader().unwrap();
+
+    assert_eq!(
+        projects::get_project(&reader, "p1").unwrap(),
+        Some(project("p1", "alpha", "/work/alpha"))
+    );
+    assert_eq!(projects::get_project(&reader, "zz").unwrap(), None);
+    assert_eq!(projects::list_projects(&reader).unwrap().len(), 1);
+}
+
+#[tokio::test]
+async fn duplicate_project_name_or_path_is_a_conflict() {
+    let (_dir, store) = seeded().await;
+
+    let same_name = store
+        .write(|tx| projects::insert_project(tx, &project("p2", "alpha", "/work/b")))
+        .await;
+    let same_path = store
+        .write(|tx| projects::insert_project(tx, &project("p3", "beta", "/work/alpha")))
+        .await;
+
+    assert!(matches!(same_name, Err(StoreError::Conflict)));
+    assert!(matches!(same_path, Err(StoreError::Conflict)));
+}
+
+#[tokio::test]
+async fn profile_round_trips_and_rejects_duplicate_name() {
+    let (_dir, store) = seeded().await;
+    let reader = store.reader().unwrap();
+
+    assert_eq!(
+        profiles::get_profile(&reader, "pr1").unwrap(),
+        Some(profile("pr1", "default"))
+    );
+    assert_eq!(profiles::list_profiles(&reader).unwrap().len(), 1);
+
+    let dup = store
+        .write(|tx| profiles::insert_profile(tx, &profile("pr2", "default")))
+        .await;
+
+    assert!(matches!(dup, Err(StoreError::Conflict)));
+}
+
+#[tokio::test]
+async fn session_round_trips_and_lists_by_project() {
+    let (_dir, store) = seeded().await;
+
+    store
+        .write(|tx| {
+            sessions::insert_session(tx, &session("s1", Some("p1")))?;
+            sessions::insert_session(tx, &session("s2", None))
+        })
+        .await
+        .unwrap();
+
+    let reader = store.reader().unwrap();
+
+    assert_eq!(
+        sessions::get_session(&reader, "s1").unwrap(),
+        Some(session("s1", Some("p1")))
+    );
+    assert_eq!(sessions::list_sessions(&reader, None).unwrap().len(), 2);
+
+    let scoped = sessions::list_sessions(&reader, Some("p1")).unwrap();
+
+    assert_eq!(scoped.len(), 1);
+    assert_eq!(scoped[0].id, "s1");
+}
+
+#[tokio::test]
+async fn session_with_unknown_profile_is_refused() {
+    let (_dir, store) = seeded().await;
+    let mut bad = session("s1", None);
+
+    bad.profile_id = "missing".into();
+
+    assert!(
+        store
+            .write(move |tx| sessions::insert_session(tx, &bad))
+            .await
+            .is_err()
+    );
+}
+
+#[tokio::test]
+async fn state_connection_and_title_updates_apply() {
+    let (_dir, store) = seeded().await;
+
+    store
+        .write(|tx| {
+            sessions::insert_session(tx, &session("s1", Some("p1")))?;
+            sessions::set_state(tx, "s1", "error", Some("boom"), 20)?;
+            sessions::set_connection(tx, "s1", "acp-1", Some("tok"), "/run/h.sock", 21)?;
+            sessions::set_title(tx, "s1", "renamed", 22)
+        })
+        .await
+        .unwrap();
+
+    let row = sessions::get_session(&store.reader().unwrap(), "s1")
+        .unwrap()
+        .unwrap();
+
+    assert_eq!(row.state, "error");
+    assert_eq!(row.error.as_deref(), Some("boom"));
+    assert_eq!(row.acp_session_id.as_deref(), Some("acp-1"));
+    assert_eq!(row.resume_token.as_deref(), Some("tok"));
+    assert_eq!(row.holder_socket.as_deref(), Some("/run/h.sock"));
+    assert_eq!(row.title, "renamed");
+    assert_eq!(row.updated_at, 22);
+}
+
+#[tokio::test]
+async fn updating_a_missing_session_is_not_found() {
+    let (_dir, store) = seeded().await;
+
+    let result = store
+        .write(|tx| sessions::set_state(tx, "nope", "idle", None, 1))
+        .await;
+
+    assert!(matches!(result, Err(StoreError::NotFound)));
+}
