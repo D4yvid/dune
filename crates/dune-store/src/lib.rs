@@ -1,10 +1,15 @@
 //! SQLite store: one writer thread, read-only readers, gated migrations.
 
+pub mod chunks;
 pub mod devices;
 mod error;
 mod migrate;
 pub mod owner;
+pub mod profiles;
+pub mod projects;
 mod reader;
+pub mod sessions;
+mod util;
 mod writer;
 
 pub use error::StoreError;
@@ -39,6 +44,7 @@ impl Store {
 
         let mut conn = Connection::open(path)?;
 
+        conn.pragma_update(None, "foreign_keys", true)?;
         migrate::migrate(&mut conn)?;
         enable_wal(&conn)?;
 

@@ -1,0 +1,1 @@
+{"v":1,"seq":33,"ts":1735000000020,"type":"result","data":{"id":"c8","reply":{"kind":"session","session":{"id":"s1","project_id":"proj1","profile_id":"p1","engine":"claude-code","title":"Fix the build","state":"idle","error":null,"created_at":1735000000000,"updated_at":1735000000012}}}}

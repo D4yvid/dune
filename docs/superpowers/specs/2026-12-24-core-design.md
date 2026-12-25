@@ -2,7 +2,11 @@
 
 Status: approved by the owner (2026-12-24)
 Design: `docs/DESIGN.md` (the system design this spec details)
-Plans: `docs/superpowers/plans/2026-12-24-foundation.md` (plan 1 of 3); agents and machines plans follow.
+Plans (milestone 1 is 4 plans):
+- plan 1, foundation: `docs/superpowers/plans/2026-12-24-foundation.md` (merged);
+- plan 2, agent runtime: `docs/superpowers/plans/2026-12-25-agents.md` (launcher, holders, ACP client, Claude and Codex adapters, sessions, projects, debug client);
+- plan 3, agent services: process registry, MCP and search tools, engine install via Nix, `/init`, quota, worktrees, Antigravity;
+- plan 4, machines: `dune node`, PTY tasks, `run_task`, environment history, guard.
 
 ## 1. Scope
 
@@ -32,7 +36,7 @@ Copied moe code keeps attribution in file headers and a NOTICE entry, is transla
 ## 3. Processes
 
 - `dune serve`: the daemon. Owns the store, the event hub, the API listener, the MCP socket, the supervisor. Restartable at any time without stopping agents.
-- `dune hold <session>`: detached (own process group), owns one agent process, journals ACP traffic with sequence numbers, replays from a sequence on attach over a Unix socket; idle TTL; resumes the ACP session on next use (moe ADR 0003, 0032, 0033).
+- `dune hold <session>`: detached (own process group), owns one agent process, journals ACP traffic with sequence numbers, replays from a sequence on attach over a Unix socket; idle TTL (while attached, the daemon itself stops an agent left idle for 30 minutes with nothing in flight, if it reported a resume token; one without a token is kept, since it could not resume); resumes the ACP session on next use (moe ADR 0003, 0032, 0033).
 - `dune acp claude|codex`: adapters, run by a holder as the agent command.
 - `dune task-run`: detached runner for `run_task` (local or remote over ssh), queues via flock slots.
 - `dune mcp`: stdio MCP server spawned per agent session, connecting back to the daemon over the Unix socket with a per-session token.

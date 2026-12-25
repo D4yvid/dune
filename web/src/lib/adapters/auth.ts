@@ -30,6 +30,7 @@ const ERROR_CODES: Record<ErrorCode, true> = {
   rate_limited: true,
   busy: true,
   internal: true,
+  conflict: true,
 };
 
 function isErrorCode(value: unknown): value is ErrorCode {

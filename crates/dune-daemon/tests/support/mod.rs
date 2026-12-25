@@ -4,8 +4,10 @@
 
 use std::net::SocketAddr;
 use std::path::PathBuf;
+use std::sync::Arc;
 use std::time::Duration;
 
+use dune_daemon::agents::{SessionManager, SessionTimings, Spawner};
 use dune_daemon::auth::hash_password;
 use dune_daemon::config::ServerConfig;
 use dune_daemon::hub::Hub;
@@ -20,7 +22,17 @@ use tokio_tungstenite::tungstenite::client::IntoClientRequest;
 use tokio_tungstenite::tungstenite::http::{HeaderValue, Request};
 
 pub mod fixtures;
+pub mod intruder;
+pub mod projects_env;
+mod rejects;
+pub mod restart_env;
+pub mod sessions_doubles;
+pub mod sessions_env;
+pub mod spawner_env;
 mod ws_client;
+
+#[allow(unused_imports)]
+pub use rejects::{rejected, rejected_status};
 
 pub use ws_client::WsClient;
 
@@ -31,6 +43,8 @@ pub struct TestServer {
     pub addr: SocketAddr,
     /// The server's event hub, to publish events from a test.
     pub hub: Hub,
+    /// The server's session tasks, to count the live ones.
+    pub sessions: Arc<SessionManager>,
     http: reqwest::Client,
     stop: Option<oneshot::Sender<()>>,
     serve: Option<JoinHandle<anyhow::Result<()>>>,
@@ -42,6 +56,13 @@ pub struct Setup {
     pub fixtures: bool,
     pub with_owner: bool,
     pub limits: Limits,
+    /// How often the fixtures script publishes; `None` keeps the default.
+    pub fixtures_tick: Option<Duration>,
+    /// How agents start; `None` runs without agents.
+    pub spawner: Option<Arc<dyn Spawner>>,
+    /// Engine profile rows written to the store before the server starts.
+    pub profiles: Vec<dune_store::profiles::ProfileRow>,
+    pub sessions: SessionTimings,
 }
 
 impl Default for Setup {
@@ -50,6 +71,10 @@ impl Default for Setup {
             fixtures: false,
             with_owner: true,
             limits: Limits::default(),
+            fixtures_tick: None,
+            spawner: None,
+            profiles: Vec::new(),
+            sessions: SessionTimings::default(),
         }
     }
 }
@@ -81,7 +106,11 @@ pub async fn start_with_limits(limits: Limits) -> TestServer {
 }
 
 pub async fn start_with(setup: Setup) -> TestServer {
-    let dir = tempfile::tempdir().unwrap();
+    start_in(tempfile::tempdir().unwrap(), setup).await
+}
+
+/// A server on the data directory `dir` (a fresh one, or one an earlier server used).
+pub async fn start_in(dir: TempDir, setup: Setup) -> TestServer {
     let data_dir: PathBuf = dir.path().to_owned();
     let store = Store::open(&data_dir.join("dune.db")).unwrap();
 
@@ -94,9 +123,24 @@ pub async fn start_with(setup: Setup) -> TestServer {
             .unwrap();
     }
 
+    for profile in setup.profiles {
+        store
+            .write(move |tx| dune_store::profiles::insert_profile(tx, &profile))
+            .await
+            .unwrap();
+    }
+
     drop(store);
 
-    let config = test_config(data_dir, setup.fixtures, setup.limits);
+    let mut config = test_config(data_dir, setup.fixtures, setup.limits);
+
+    config.spawner = setup.spawner;
+    config.sessions = setup.sessions;
+
+    if let Some(tick) = setup.fixtures_tick {
+        config.fixtures_tick = tick;
+    }
+
     let (stop, stopped) = oneshot::channel::<()>();
     let bound = server::start(config, async {
         let _ = stopped.await;
@@ -107,6 +151,7 @@ pub async fn start_with(setup: Setup) -> TestServer {
     TestServer {
         addr: bound.addr,
         hub: bound.hub,
+        sessions: bound.sessions,
         http: reqwest::Client::new(),
         stop: Some(stop),
         serve: Some(tokio::spawn(bound.serve)),
@@ -125,6 +170,8 @@ pub fn test_config(data_dir: PathBuf, fixtures: bool, limits: Limits) -> ServerC
         fixtures_tick: Duration::from_millis(50),
         owner_password: None,
         limits,
+        spawner: None,
+        sessions: SessionTimings::default(),
     }
 }
 
@@ -231,34 +278,4 @@ pub fn with_bearer(mut request: Request<()>, token: &str) -> Request<()> {
 
     request.headers_mut().insert("authorization", value);
     request
-}
-
-/// HTTP status of a rejected upgrade.
-pub fn rejected_status(result: Result<WsClient, tungstenite::Error>) -> u16 {
-    rejected(result).0
-}
-
-/// HTTP status, JSON body and `Retry-After` of a rejected upgrade.
-pub fn rejected(
-    result: Result<WsClient, tungstenite::Error>,
-) -> (u16, serde_json::Value, Option<String>) {
-    match result {
-        Err(tungstenite::Error::Http(response)) => {
-            let body = response
-                .body()
-                .as_deref()
-                .and_then(|body| serde_json::from_slice(body).ok())
-                .unwrap_or_default();
-
-            let retry_after = response
-                .headers()
-                .get("retry-after")
-                .and_then(|value| value.to_str().ok())
-                .map(str::to_owned);
-
-            (response.status().as_u16(), body, retry_after)
-        }
-        Err(other) => panic!("unexpected error: {other}"),
-        Ok(_) => panic!("upgrade unexpectedly succeeded"),
-    }
 }

@@ -1,0 +1,131 @@
+//! The production spawner: every call is one request to the launcher socket.
+
+use std::path::{Path, PathBuf};
+use std::time::Duration;
+
+use dune_launcher::client::send;
+use dune_launcher::protocol::{ErrorCode, Reply, Request};
+use dune_launcher::sandbox::sandbox_work_dir;
+
+use super::{HolderHandle, HolderRequest, SpawnError, SpawnFuture, Spawner};
+
+/// A holder start waits for the holder to listen (the launcher gives up after ten seconds).
+const SPAWN_LIMIT: Duration = Duration::from_secs(120);
+/// A clone may take ten minutes in the launcher.
+const CLONE_LIMIT: Duration = Duration::from_secs(660);
+
+/// Talks to `dune launcher` over its Unix socket.
+#[derive(Clone, Debug)]
+pub struct LauncherSpawner {
+    socket: PathBuf,
+    projects_root: PathBuf,
+}
+
+impl LauncherSpawner {
+    /// `projects_root` is the launcher's projects folder, used to shorten paths in messages.
+    pub fn new(socket: PathBuf, projects_root: PathBuf) -> Self {
+        Self {
+            socket,
+            projects_root,
+        }
+    }
+
+    async fn ask(&self, request: Request, limit: Duration) -> Result<Reply, SpawnError> {
+        let sent = tokio::time::timeout(limit, send(&self.socket, &request)).await;
+
+        match sent {
+            Ok(Ok(Reply::Error { error, message })) => Err(map_error(error, message)),
+            Ok(Ok(reply)) => Ok(reply),
+            Ok(Err(error)) => Err(SpawnError::Internal(format!(
+                "cannot reach the launcher at {}: {error}",
+                self.socket.display()
+            ))),
+            Err(_) => Err(SpawnError::Internal(
+                "the launcher did not answer in time".into(),
+            )),
+        }
+    }
+
+    async fn project(&self, request: Request, limit: Duration) -> Result<PathBuf, SpawnError> {
+        match self.ask(request, limit).await? {
+            Reply::Project { path } => Ok(path),
+            other => Err(unexpected(&other)),
+        }
+    }
+
+    /// Stops the holder of `session`; with `remove`, its folders go too.
+    async fn kill(&self, session: &str, remove: bool) -> Result<(), SpawnError> {
+        let request = Request::KillHolder {
+            session: session.to_owned(),
+            remove,
+        };
+
+        match self.ask(request, SPAWN_LIMIT).await? {
+            Reply::Killed { .. } => Ok(()),
+            other => Err(unexpected(&other)),
+        }
+    }
+}
+
+fn map_error(error: ErrorCode, message: String) -> SpawnError {
+    match error {
+        ErrorCode::BadRequest => SpawnError::BadRequest(message),
+        ErrorCode::Conflict => SpawnError::Conflict(message),
+        ErrorCode::Forbidden => SpawnError::Forbidden(message),
+        ErrorCode::Failed => SpawnError::Internal(message),
+    }
+}
+
+fn unexpected(reply: &Reply) -> SpawnError {
+    SpawnError::Internal(format!("unexpected launcher reply: {}", reply.to_line()))
+}
+
+impl Spawner for LauncherSpawner {
+    fn spawn_holder(&self, request: HolderRequest) -> SpawnFuture<'_, HolderHandle> {
+        let cwd = sandbox_work_dir(request.project.as_deref());
+
+        Box::pin(async move {
+            match self.ask(Request::SpawnHolder(request), SPAWN_LIMIT).await? {
+                Reply::Holder { socket, .. } => Ok(HolderHandle { socket, cwd }),
+                other => Err(unexpected(&other)),
+            }
+        })
+    }
+
+    fn create_project<'a>(&'a self, name: &'a str) -> SpawnFuture<'a, PathBuf> {
+        let request = Request::CreateProject {
+            name: name.to_owned(),
+        };
+
+        Box::pin(self.project(request, SPAWN_LIMIT))
+    }
+
+    fn clone_project<'a>(&'a self, name: &'a str, url: &'a str) -> SpawnFuture<'a, PathBuf> {
+        let request = Request::CloneProject {
+            name: name.to_owned(),
+            url: url.to_owned(),
+        };
+
+        Box::pin(self.project(request, CLONE_LIMIT))
+    }
+
+    fn import_project<'a>(&'a self, path: &'a Path) -> SpawnFuture<'a, PathBuf> {
+        let request = Request::ImportProject {
+            path: path.to_owned(),
+        };
+
+        Box::pin(self.project(request, SPAWN_LIMIT))
+    }
+
+    fn kill_holder<'a>(&'a self, session: &'a str) -> SpawnFuture<'a, ()> {
+        Box::pin(self.kill(session, false))
+    }
+
+    fn close_session<'a>(&'a self, session: &'a str) -> SpawnFuture<'a, ()> {
+        Box::pin(self.kill(session, true))
+    }
+
+    fn projects_root(&self) -> Option<&Path> {
+        Some(&self.projects_root)
+    }
+}

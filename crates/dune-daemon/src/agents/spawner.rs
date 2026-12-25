@@ -1,0 +1,78 @@
+//! What the daemon needs to start agents and make project folders. Two backends implement it: the
+//! launcher (production, sandboxed) and a direct one (tests and native development).
+
+use std::fmt::Debug;
+use std::future::Future;
+use std::path::{Path, PathBuf};
+use std::pin::Pin;
+
+use dune_proto::ErrorCode;
+
+/// Start a holder for a session; the same request the launcher takes.
+pub type HolderRequest = dune_launcher::protocol::SpawnHolder;
+
+/// A started holder.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct HolderHandle {
+    /// The holder's Unix socket.
+    pub socket: PathBuf,
+    /// The agent's working directory as the agent sees it (inside the sandbox, `/work/…`): the
+    /// `cwd` of its ACP session.
+    pub cwd: PathBuf,
+}
+
+/// Why a spawner call failed; each kind maps to an [`ErrorCode`].
+#[derive(Clone, Debug, PartialEq, Eq, thiserror::Error)]
+pub enum SpawnError {
+    #[error("{0}")]
+    BadRequest(String),
+    #[error("{0}")]
+    Conflict(String),
+    #[error("{0}")]
+    Forbidden(String),
+    #[error("{0}")]
+    Internal(String),
+}
+
+impl SpawnError {
+    pub fn code(&self) -> ErrorCode {
+        match self {
+            Self::BadRequest(_) => ErrorCode::BadRequest,
+            Self::Conflict(_) => ErrorCode::Conflict,
+            Self::Forbidden(_) => ErrorCode::Forbidden,
+            Self::Internal(_) => ErrorCode::Internal,
+        }
+    }
+}
+
+/// The future of one spawner call.
+pub type SpawnFuture<'a, T> = Pin<Box<dyn Future<Output = Result<T, SpawnError>> + Send + 'a>>;
+
+/// Starts holders and makes project folders.
+pub trait Spawner: Send + Sync + Debug {
+    fn spawn_holder(&self, request: HolderRequest) -> SpawnFuture<'_, HolderHandle>;
+
+    /// A new git repository `<root>/<name>`; returns its path.
+    fn create_project<'a>(&'a self, name: &'a str) -> SpawnFuture<'a, PathBuf>;
+
+    /// Clones `url` into `<root>/<name>`; returns its path.
+    fn clone_project<'a>(&'a self, name: &'a str, url: &'a str) -> SpawnFuture<'a, PathBuf>;
+
+    /// Checks that `path` is a folder directly inside the root; returns its canonical path.
+    fn import_project<'a>(&'a self, path: &'a Path) -> SpawnFuture<'a, PathBuf>;
+
+    /// Kills the holder of `session` (its whole process group), for a holder that no longer
+    /// answers its socket. No holder is not an error.
+    fn kill_holder<'a>(&'a self, session: &'a str) -> SpawnFuture<'a, ()>;
+
+    /// Stops the holder of a closed session, like [`Spawner::kill_holder`], and removes its
+    /// session dir (the holder log included). Its scratch dir stays: a closed session can be
+    /// reopened and resumed. The default only stops the holder.
+    fn close_session<'a>(&'a self, session: &'a str) -> SpawnFuture<'a, ()> {
+        self.kill_holder(session)
+    }
+
+    /// The folder projects live in, when this process knows it: client messages show it as
+    /// `<projects>`.
+    fn projects_root(&self) -> Option<&Path>;
+}

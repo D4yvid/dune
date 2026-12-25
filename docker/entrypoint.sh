@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# Starts the Nix daemon, then runs `dune serve` as the unprivileged `dune` user.
+# Starts the Nix daemon, then the root launcher, which runs `dune serve` as the
+# unprivileged `dune` user and spawns sandboxed agents for it.
 set -euo pipefail
 
 # The daemon itself must use the store directly, not NIX_REMOTE=daemon.
@@ -104,9 +105,8 @@ if [ -n "${DUNE_SERVER_PASSWORD_FILE:-}" ]; then
 fi
 
 # All settings come from DUNE_* variables (see docs/install/docker.md);
-# arguments to the container are passed to `dune serve`. The umask keeps every
-# file dune creates (including the database) private to its user.
-umask 077
-exec setpriv --reuid dune --regid dune --init-groups \
-  env HOME="$DUNE_DATA_DIR" \
-  dune serve "$@"
+# arguments to the container are passed to `dune serve`. The launcher stays
+# root: it runs `dune serve` as `dune` (umask 077, so every file dune creates,
+# the database included, is private to it), restarts it when it exits, and is
+# the only process that starts agents, as dune-agent in their sandbox.
+exec dune launcher -- "$@"

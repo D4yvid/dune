@@ -1,0 +1,59 @@
+//! The privileged launcher (`dune launcher`), the only process that runs as root.
+//!
+//! It supervises `dune serve` (run as the serve user) and, over a Unix socket only that user
+//! may use, spawns session holders as the agent user inside a bubblewrap sandbox and creates,
+//! clones and imports projects. The policy, the sandbox arguments, the wire format and the
+//! command lines are pure and tested without root; what needs root is kept thin.
+
+use std::path::PathBuf;
+
+pub mod client;
+pub mod policy;
+pub mod projects;
+pub mod protocol;
+pub mod sandbox;
+pub mod server;
+pub mod spawn;
+pub mod supervise;
+pub mod tail;
+pub mod users;
+
+mod fsdirs;
+mod fsremove;
+mod holder;
+mod holders;
+mod reaper;
+mod start;
+
+pub use holders::{Holders, Pending};
+pub use start::{LauncherConfig, run};
+
+/// A user, with its primary group.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Identity {
+    pub name: String,
+    pub uid: u32,
+    pub gid: u32,
+}
+
+/// What the request handlers need, resolved once at start.
+#[derive(Debug)]
+pub struct Context {
+    /// Projects live directly inside it (`/work`).
+    pub projects_root: PathBuf,
+    /// The agent user's real home; inside a sandbox it is a fresh tmpfs.
+    pub agent_home: PathBuf,
+    /// The dune binary: the holder, and what `engine_argv[0] == "dune"` means.
+    pub dune_bin: PathBuf,
+    pub agent: Identity,
+    /// The user `dune serve` runs as: the only allowed peer, and the group of session dirs.
+    pub serve: Identity,
+    pub setpriv: PathBuf,
+    pub bwrap: PathBuf,
+    /// `sh` and `git` for project commands, resolved at start from root's `PATH`: commands
+    /// outside the sandbox never resolve tools through the agent's own Nix profile.
+    pub sh: PathBuf,
+    pub git: PathBuf,
+    pub holders: Holders,
+    pub pending: Pending,
+}

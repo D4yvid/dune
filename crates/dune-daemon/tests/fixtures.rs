@@ -3,12 +3,16 @@
 mod support;
 
 use std::collections::HashSet;
+use std::time::Duration;
 
 use dune_proto::model::channel::MessagePart;
 use dune_proto::model::team::AgentStatus;
 use dune_proto::{Command, Reply};
-use support::fixtures::{connected, list_threads, wa_thread_id};
+use support::fixtures::{connected, connected_with_tick, list_threads, wa_thread_id};
 use support::start;
+
+/// A script tick no test lives long enough to see.
+const QUIET: Duration = Duration::from_secs(86_400);
 
 #[tokio::test]
 async fn welcome_flags_fixtures_mode() {
@@ -137,7 +141,9 @@ async fn thread_messages_include_mentions_and_an_approval_part() {
 
 #[tokio::test]
 async fn thread_messages_page_backwards_with_before_and_limit() {
-    let (_server, mut ws) = connected().await;
+    // The live script appends to this thread; keep it quiet so the three
+    // pages are cut from the same snapshot.
+    let (_server, mut ws) = connected_with_tick(QUIET).await;
     let thread_id = wa_thread_id(&mut ws).await;
     let page = |before: Option<String>, limit| Command::ThreadMessages {
         thread_id: thread_id.clone(),

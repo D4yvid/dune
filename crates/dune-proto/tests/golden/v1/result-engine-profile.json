@@ -1,0 +1,1 @@
+{"v":1,"seq":31,"ts":1735000000020,"type":"result","data":{"id":"c6","reply":{"kind":"engine.profile","profile":{"id":"p1","name":"Claude (work)","engine":"claude-code","account":"work","model":"sonnet","command":null}}}}

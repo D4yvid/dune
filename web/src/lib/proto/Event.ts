@@ -5,6 +5,8 @@ import type { InboxItem } from "./InboxItem";
 import type { Machine } from "./Machine";
 import type { Message } from "./Message";
 import type { ResultData } from "./ResultData";
+import type { Session } from "./Session";
+import type { SessionItem } from "./SessionItem";
 import type { WorkItem } from "./WorkItem";
 
 /**
@@ -12,4 +14,4 @@ import type { WorkItem } from "./WorkItem";
  *
  * Decoding is lenient: any unknown `type` becomes [`Event::Unknown`].
  */
-export type Event = { "type": "result", "data": ResultData } | { "type": "error", "data": ErrorData } | { "type": "resync", "data": { head_seq: number, } } | { "type": "message.posted", "data": Message } | { "type": "message.seen", "data": { message_id: string, agent: string, } } | { "type": "agent.updated", "data": Agent } | { "type": "inbox.updated", "data": { items: Array<InboxItem>, } } | { "type": "work_item.updated", "data": WorkItem } | { "type": "machine.updated", "data": Machine };
+export type Event = { "type": "result", "data": ResultData } | { "type": "error", "data": ErrorData } | { "type": "resync", "data": { head_seq: number, } } | { "type": "message.posted", "data": Message } | { "type": "message.seen", "data": { message_id: string, agent: string, } } | { "type": "agent.updated", "data": Agent } | { "type": "inbox.updated", "data": { items: Array<InboxItem>, } } | { "type": "work_item.updated", "data": WorkItem } | { "type": "machine.updated", "data": Machine } | { "type": "session.updated", "data": Session } | { "type": "session.item", "data": { session_id: string, index: number, item: SessionItem, } };

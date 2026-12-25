@@ -46,12 +46,13 @@ RUN printf '%s\n' \
 #   names keeps the set explicit (nix-env replaces them in place) instead of
 #   adding conflicting variants;
 # - setpriv (util-linux) drops privileges and usermod (shadow) maps the agent
-#   user's uid/gid in the entrypoint.
+#   user's uid/gid in the entrypoint;
+# - bwrap (bubblewrap) runs each agent in its own sandbox (docs/adr/0001).
 # Build steps run Nix directly on the store: no daemon is up during the build.
 RUN NIX_REMOTE= nix-env --profile /nix/var/nix/profiles/default -iA \
       nixpkgs.ripgrep nixpkgs.jq nixpkgs.gitMinimal nixpkgs.curl \
       nixpkgs.coreutils-full nixpkgs.findutils \
-      nixpkgs.util-linux nixpkgs.shadow
+      nixpkgs.util-linux nixpkgs.bubblewrap nixpkgs.shadow
 
 # `dune` serves (system uid/gid 900); `dune-agent` runs agents with no login
 # shell and no ssh keys. The entrypoint maps `dune-agent` to DUNE_UID/DUNE_GID
@@ -72,7 +73,10 @@ RUN for f in passwd group shadow; do \
  && chmod 1777 /nix/var/nix/profiles/per-user /nix/var/nix/gcroots/per-user \
  && chown 900:900 /var/lib/dune \
  && chmod 700 /var/lib/dune \
- && chown 1000:1000 /home/dune-agent /work
+ && chown 1000:1000 /home/dune-agent /work \
+ # The base image has no /run: `dune` must reach the launcher socket in
+ # /run/dune (that folder is root:dune 750 and agents cannot enter it).
+ && install -d -m 755 /run
 
 COPY --from=build /src/target/release/dune /usr/local/bin/dune
 COPY docker/entrypoint.sh /usr/local/bin/dune-entrypoint

@@ -223,7 +223,7 @@ entry and empty entries. The numeric limits must be at least 1.
 | `DUNE_SERVER_PASSWORD_FILE` | File with the owner password (wins) | unset |
 | `DUNE_WORK_DIR` | Compose only: host folder mounted at `/work` | `~/work` |
 | `DUNE_UID`, `DUNE_GID` | Host user the `dune-agent` user is mapped to | `1000`, `1000` |
-| `DUNE_PROJECTS_ROOT` | Projects root inside the container (not used by the daemon yet) | `/work` |
+| `DUNE_PROJECTS_ROOT` | Projects root inside the container: the launcher creates, clones and imports projects directly inside it | `/work` |
 | `DUNE_TRUSTED_PROXIES` | Comma-separated IPs and CIDR ranges of proxies whose `X-Forwarded-For` is believed (see above) | none |
 | `DUNE_IPV6_PREFIX` | IPv6 clients share one budget per prefix of this length (32 to 128) | `64` |
 | `DUNE_SUBNET`, `DUNE_GATEWAY` | Compose only: subnet and gateway of the `dune` network | `172.30.42.0/24`, `172.30.42.1` |
@@ -260,6 +260,199 @@ ids (`id -u`, `id -g`) when they are not 1000: at start the entrypoint maps the
 `dune-agent` user to them and adds the `dune` user to that group.
 The entrypoint refuses 0 (root) and 900 (the `dune` user's ids, which would
 let agents read the database).
+
+## The launcher
+
+The container's main process is `dune launcher`, which stays root. It is the
+only process that acts as another user:
+
+- It runs `dune serve` as `dune` (umask 077, `HOME` set to `DUNE_DATA_DIR`)
+  and restarts it whenever it exits: after 1 second, doubling up to 30
+  seconds, and back to 1 second once a run lasted a minute. `docker stop`
+  sends SIGTERM: the launcher passes it to `dune serve`, waits up to 8
+  seconds, then kills every agent session and exits.
+- It listens on `/run/dune/launcher.sock`. The folder is `root:dune` with
+  mode 750 and the socket has mode 660, and the launcher also checks the
+  peer's uid: only `dune serve` may use it. Agents cannot even enter the
+  folder.
+- It starts each agent session as `dune-agent`: `setpriv` drops to that user
+  and runs the session's holder (`dune hold`) outside the sandbox, and the
+  holder starts the agent through `bwrap`. The sandbox does not contain the
+  holder's folder (`hold.sock`, `hold.log`), so an agent cannot replace the
+  socket, and with its own `/proc` it cannot see the holder. When the holder
+  dies, even by SIGKILL, the sandbox's PID namespace and every agent process
+  in it die too. Agents and project commands get umask 022, so `dune` can
+  read project files.
+- It creates (`mkdir` and `git init`) and clones projects as `dune-agent`,
+  directly inside `/work`, and imports existing folders there. Paths with
+  `..`, symlinks that leave `/work`, nested folders and clone URLs other than
+  `https://…` or `git@host:path` are refused.
+
+A sandbox sees only:
+
+- its project at `/work/<name>`, or a scratch folder at `/work/scratch` for a
+  session without a project;
+- the Nix store and profiles, read-only, and the Nix daemon socket;
+- a fresh `/proc`, `/dev`, an empty `/tmp` and an empty home;
+- its engine account folder (`/home/dune-agent/.config/dune/accounts/<name>`);
+- the dune binary and `/etc/{passwd,group,resolv.conf,hosts,nsswitch.conf}`
+  and `/etc/ssl`, read-only.
+
+The session folder (`/home/dune-agent/.local/state/dune/sessions/<id>`,
+`dune-agent:dune`, mode 2770) stays outside the sandbox. It holds `hold.sock`
+(mode 660) and `hold.log` (`dune-agent:dune`, mode 640, so `dune` can read it
+for diagnostics).
+
+Closing a session stops its holder and removes its session folder, `hold.log`
+included. The scratch folder of a session without a project
+(`/home/dune-agent/scratch/<id>`) survives the close, because a closed session
+can be reopened and resumed. Scratch folders pile up until dune can delete
+sessions; remove the ones of sessions you no longer need by hand.
+
+Its environment is only `PATH`, `HOME`, `USER`, `LANG`, `TERM`, `PWD` (set by
+bwrap), the engine account variable (`CLAUDE_CONFIG_DIR` for Claude,
+`CODEX_HOME` for Codex, none for other ACP engines) and the holder limits
+`DUNE_HOLD_IDLE_TTL` and `DUNE_HOLD_JOURNAL_CAP`. No `DUNE_SERVER_PASSWORD*`
+or other variable of the container reaches an agent.
+
+At start the launcher reads `/proc/self/uid_map`. When container root is host
+root it logs this warning once: `container root is host root: /proc/sys is
+writable from the container; use rootless Docker or userns-remap`. See
+"Security options" below.
+
+## Agents
+
+An agent session runs an engine (Claude Code, Codex or any command that speaks
+ACP) as `dune-agent` inside a bubblewrap sandbox; "The launcher" above says
+what a sandbox sees. dune does not install engines yet (engine installation
+from the UI comes with the agent services plan), so install and log in by
+hand.
+
+### Install an engine
+
+Sandboxes find engines on `/nix/var/nix/profiles/per-user/dune-agent/profile/bin`
+(then the image's default profile), so install into that profile, as the agent
+user, with its home set. Create the profile's folder first, as root: it is gone
+after an upgrade, like the engines, and `/nix/var/nix/profiles/per-user` is
+only writable by root once Nix has touched it.
+
+```sh
+docker compose exec dune install -d -o dune-agent -g dune-agent /nix/var/nix/profiles/per-user/dune-agent
+docker compose exec -u dune-agent -e HOME=/home/dune-agent dune \
+  nix profile add --profile /nix/var/nix/profiles/per-user/dune-agent/profile nixpkgs#claude-code
+docker compose exec -u dune-agent -e HOME=/home/dune-agent dune \
+  nix profile add --profile /nix/var/nix/profiles/per-user/dune-agent/profile nixpkgs#codex
+```
+
+The install downloads from the Nix cache (`cache.nixos.org`, `channels.nixos.org`),
+so the container needs network access; the same goes for `scripts/smoke-docker.sh`,
+which installs a small package this way. Unfree packages are allowed in the image. `/nix` is not a volume, so an
+upgrade (a new image) drops the engines: install them again.
+
+### Log in
+
+An engine account is a folder, `/home/dune-agent/.config/dune/accounts/<name>`
+(in the `dune-agent-home` volume, so logins survive upgrades). A profile names
+its account (use `default` when you have one) and the sandbox exposes only
+that folder, as `CLAUDE_CONFIG_DIR` for Claude Code and `CODEX_HOME` for
+Codex. Log in to it by hand, in a terminal, with the same variable:
+
+```sh
+docker compose exec -it -u dune-agent -e HOME=/home/dune-agent \
+  -e CLAUDE_CONFIG_DIR=/home/dune-agent/.config/dune/accounts/default \
+  dune /nix/var/nix/profiles/per-user/dune-agent/profile/bin/claude
+docker compose exec -it -u dune-agent -e HOME=/home/dune-agent \
+  -e CODEX_HOME=/home/dune-agent/.config/dune/accounts/default \
+  dune /nix/var/nix/profiles/per-user/dune-agent/profile/bin/codex login
+```
+
+Create the folder first if it does not exist
+(`mkdir -p /home/dune-agent/.config/dune/accounts/default` as `dune-agent`);
+the launcher creates it with the first session otherwise.
+
+### Create a profile and a session
+
+There is no UI yet. `dune client` is a debug client: it logs in with the owner
+password, reads one JSON command per line on stdin and prints every server
+event as one JSON line. It speaks plain HTTP only, so run it inside the
+container (`--url` defaults to `http://127.0.0.1:7420`; `https://` and `wss://`
+are refused). It keeps its device token in `--token-file`, so the password is
+only needed the first time, or when the stored token was revoked.
+`--password-stdin` reads it from the first stdin line (and always consumes that
+line). A stdin line that is not a command is reported on stderr as `not a
+command (line N)` (N counts the password line), without its text; the client goes on and exits non-zero at
+the end.
+
+Keep the password off the shell command line (history): read it without echo.
+
+```sh
+read -rs -p 'Owner password: ' DUNE_PW; echo
+printf '%s\n' "$DUNE_PW" \
+  '{"kind":"engine.profile.add","name":"claude-code","engine":"claude-code","account":"default","model":null,"command":null}' \
+  '{"kind":"project.create","name":"demo"}' \
+  | docker compose exec -T -u dune dune dune client --token-file /tmp/dune-token --password-stdin
+unset DUNE_PW
+```
+
+The replies carry the new profile and project ids. Start and drive a session
+with them (the engines are `claude-code`, `codex` and `acp-command`; the last
+one takes `"command":["…"]`, for example `["dune","acp","fake"]` for the
+scripted test agent):
+
+```sh
+printf '%s\n' '{"kind":"session.start","profile_id":"<profile id>","project_id":"<project id>","title":null,"prompt":"hello"}' \
+  | docker compose exec -T -u dune dune dune client --token-file /tmp/dune-token
+```
+
+At the end of stdin the client waits up to 10 seconds for the replies still
+outstanding, not for events: keep stdin open (`(printf …; sleep 30) | …`) to
+watch a turn. Other commands: `session.prompt`, `session.steer`,
+`session.stop`, `session.close`, `session.list`, `session.transcript`.
+
+A session whose engine is not installed for the agent user ends in the
+`error` state with `<engine> is not installed for the agent user`.
+
+## Security options
+
+Each agent runs as `dune-agent` inside a bubblewrap sandbox. The sandbox has
+its own PID namespace and `/proc`, and it cannot see the database, the data
+dir, other projects or other sessions' processes. Docker's defaults block
+what bubblewrap needs, so `compose.yaml` sets four `security_opt` lines
+([ADR 0001](../adr/0001-agent-sandbox-in-docker.md)):
+
+- `no-new-privileges:true`: no process in the container gains privileges
+  through setuid files or file capabilities.
+- `apparmor=unconfined`: Docker's default AppArmor profile denies every
+  mount, including the ones bubblewrap makes inside its own namespace.
+- `seccomp=./docker/seccomp-agents.json`: Docker's default seccomp profile,
+  plus `clone`, `unshare`, `mount`, `mount_setattr`, `umount2` and
+  `pivot_root` without `CAP_SYS_ADMIN`, so the agent user can create its
+  sandbox. `scripts/gen-seccomp-agents.sh` rebuilds the file from Docker's
+  profile. The path is relative to the folder you run `docker compose` in, so
+  run it next to `compose.yaml`.
+- `systempaths=unconfined`: Docker masks parts of `/proc`, and the kernel
+  refuses to mount a fresh `/proc` for the sandbox while those masks exist.
+  This removes them.
+
+These options apply to the whole container (root, the launcher, the daemon),
+not only to sandboxes:
+
+- the whole default AppArmor profile is gone, including its denials for
+  `/proc/sys`, `/sys/firmware`, `sysrq-trigger` and `kcore`, and its ptrace
+  and signal confinement;
+- any process can create user namespaces, which widens the kernel attack
+  surface;
+- `/proc/sys` and `/proc/sysrq-trigger` are writable by root in the
+  container. On a Docker host where container root is host root (no
+  userns-remap, not rootless), a compromised root process in the container
+  could take over the host.
+
+Inside the container, only the entrypoint and the launcher run as root.
+Still, prefer rootless Docker or userns-remap, so that container root is not
+host root. On an unprivileged LXC host it already is not.
+
+The container does not need `privileged` or `cap_add: SYS_ADMIN`. Do not add
+them.
 
 ## Upgrading
 
