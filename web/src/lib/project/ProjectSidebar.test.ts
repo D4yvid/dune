@@ -1,4 +1,5 @@
 import { render, screen, waitFor, within } from '@testing-library/svelte';
+import userEvent from '@testing-library/user-event';
 import { beforeEach, expect, test } from 'vitest';
 import { workspace } from '../adapters/index.ts';
 import ProjectSidebar from './ProjectSidebar.svelte';
@@ -7,7 +8,7 @@ beforeEach(() => localStorage.clear());
 
 const link = (name: string | RegExp) => screen.getByRole('link', { name });
 
-test('lists inbox, notifications, channels with threads and closed count, views, docs, tools', () => {
+test('lists inbox, notifications, channels with threads and closed count, views, docs, tools', async () => {
   render(ProjectSidebar, { projectId: 'club-device', activePath: '' });
 
   expect(screen.getByText('club-device')).toBeInTheDocument();
@@ -24,6 +25,7 @@ test('lists inbox, notifications, channels with threads and closed count, views,
   // Drawn like a sub item: the pixel branch icon, not a font glyph.
   expect(closed?.querySelector('svg')).not.toBeNull();
   expect(link('device live')).toHaveAttribute('href', '/p/club-device/v/device-live');
+  await userEvent.click(screen.getByRole('button', { name: 'plans' }));
   expect(link(/plan v2: WA login/)).toHaveAttribute('href', '/p/club-device/d/plan-v2');
   expect(within(link(/plan v2: WA login/)).getByText('approve')).toBeInTheDocument();
   expect(link('codegraph')).toHaveAttribute('href', '/p/club-device/t/codegraph');
@@ -42,7 +44,7 @@ test('marks the active entry', () => {
 });
 
 test("approving drops the inbox badge and the doc's approve badge", async () => {
-  render(ProjectSidebar, { projectId: 'club-device', activePath: '' });
+  render(ProjectSidebar, { projectId: 'club-device', activePath: '/p/club-device/d/plan-v2' });
 
   workspace.approve('club-m6');
 
@@ -50,4 +52,19 @@ test("approving drops the inbox badge and the doc's approve badge", async () => 
   expect(within(link(/plan v2: WA login/)).queryByText('approve')).toBeNull();
   expect(within(link(/WA login flow/)).queryByText('plan')).toBeNull();
   expect(screen.queryByRole('link', { name: /Plan v2 ready/ })).toBeNull();
+});
+
+test('DOCS opens the docs page; docs sit in folders, closed unless the open doc is inside', async () => {
+  render(ProjectSidebar, { projectId: 'club-device', activePath: '/p/club-device/d/plan-v2' });
+
+  expect(link('DOCS')).toHaveAttribute('href', '/p/club-device/d');
+  expect(screen.getByRole('button', { name: 'plans' })).toHaveAttribute('aria-expanded', 'true');
+  expect(link(/plan v2: WA login/)).toBeInTheDocument();
+  const specs = screen.getByRole('button', { name: 'specs' });
+
+  expect(specs).toHaveAttribute('aria-expanded', 'false');
+  expect(screen.queryByRole('link', { name: /spec: WA login/ })).toBeNull();
+  expect(link('logbook')).toBeInTheDocument();
+  await userEvent.click(specs);
+  expect(link(/spec: WA login/)).toHaveAttribute('href', '/p/club-device/d/spec-wa-login');
 });

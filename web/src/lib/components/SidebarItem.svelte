@@ -10,6 +10,7 @@ let {
   active = false,
   sub = false,
   dim = false,
+  expanded,
   href,
   onclick,
   title,
@@ -21,6 +22,8 @@ let {
   active?: boolean;
   sub?: boolean;
   dim?: boolean;
+  /** For a button that opens a group (a folder): whether it is open. */
+  expanded?: boolean;
   href?: string;
   onclick?: () => void;
   title?: string;
@@ -41,7 +44,7 @@ const current = $derived(active ? 'page' : undefined);
 {#if href}
   <a class={["item", { sub, dim }]} {href} {title} aria-current={current} data-text={size}>{@render body()}</a>
 {:else}
-  <button type="button" class={["item", { sub, dim }]} {onclick} {title} aria-current={current} data-text={size}>
+  <button type="button" class={["item", { sub, dim }]} {onclick} {title} aria-current={current} aria-expanded={expanded} data-text={size}>
     {@render body()}
   </button>
 {/if}

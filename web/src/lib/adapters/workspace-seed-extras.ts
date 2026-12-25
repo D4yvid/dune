@@ -26,6 +26,7 @@ export const clubDocs: DocEntry[] = [
     icon: 'file-text',
     markdown: plan,
     approval: 'club-m6',
+    folder: 'plans',
   },
   {
     id: 'spec-wa-login',
@@ -34,6 +35,7 @@ export const clubDocs: DocEntry[] = [
     icon: 'file-text',
     markdown: '# Spec: WA login\n\n- One login per device.\n- Tokens never on disk in clear.\n',
     approval: null,
+    folder: 'specs',
   },
   {
     id: 'logbook',
@@ -42,6 +44,7 @@ export const clubDocs: DocEntry[] = [
     icon: 'notebook',
     markdown: '# Logbook\n\n- **16:30** Tony renamed the login classes (31 refs).\n',
     approval: null,
+    folder: null,
   },
   {
     id: 'state-machines',
@@ -50,6 +53,7 @@ export const clubDocs: DocEntry[] = [
     icon: 'algorithm',
     markdown: '# State machines\n\n`idle → linking → linked → expired`\n',
     approval: null,
+    folder: 'specs/design',
   },
 ];
 

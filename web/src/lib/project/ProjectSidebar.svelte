@@ -4,6 +4,8 @@ import Badge from '../components/Badge.svelte';
 import SectionHeader from '../components/SectionHeader.svelte';
 import Icon from '../components/Icon.svelte';
 import SidebarItem from '../components/SidebarItem.svelte';
+import DocFolderList from './DocFolderList.svelte';
+import { docTree, folderOf } from './doc-tree.ts';
 import { liveWorkspace, pendingIn } from './live.svelte.ts';
 
 let { projectId, activePath }: { projectId: string; activePath: string } = $props();
@@ -41,6 +43,15 @@ const data = $derived.by(() => {
   };
 });
 const base = $derived(`/p/${projectId}`);
+/** Folders the owner opened or closed; the rest follow the open doc. */
+let toggled = $state<Record<string, boolean>>({});
+const activeFolders = $derived(
+  new Set(data.docs.filter((d) => activePath === `${base}/d/${d.id}`).flatMap(folderOf)),
+);
+const isOpen = (path: string) => toggled[path] ?? activeFolders.has(path);
+const toggle = (path: string) => {
+  toggled = { ...toggled, [path]: !isOpen(path) };
+};
 </script>
 
 <nav class="project" aria-label="Project">
@@ -86,15 +97,8 @@ const base = $derived(`/p/${projectId}`);
   {/if}
 
   {#if data.docs.length > 0}
-    <SectionHeader>DOCS</SectionHeader>
-    {#each data.docs as doc (doc.id)}
-      <SidebarItem icon={doc.icon} href="{base}/d/{doc.id}" active={activePath === `${base}/d/${doc.id}`}>
-        {doc.title}
-        {#snippet badge()}
-          {#if data.pendingDocs.has(doc.id)}<Badge tone="warn">approve</Badge>{/if}
-        {/snippet}
-      </SidebarItem>
-    {/each}
+    <SectionHeader href="{base}/d">DOCS</SectionHeader>
+    <DocFolderList folder={docTree(data.docs)} {base} {activePath} pending={data.pendingDocs} {isOpen} {toggle} />
   {/if}
 
   <SectionHeader>PROJECT</SectionHeader>

@@ -37,6 +37,8 @@ export type DocEntry = {
   icon: IconName;
   markdown: string;
   approval: string | null;
+  /** The folder the agent filed it in, as a path ('specs/auth'); null for a loose doc. */
+  folder: string | null;
 };
 /** An agent engine's subscription use: the rolling 5-hour window and the week. */
 export type AgentLimit = {

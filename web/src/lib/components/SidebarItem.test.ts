@@ -53,3 +53,14 @@ test('draws its icon at 18px beside 16.5px text', () => {
   expect(container.querySelector('a')).toHaveAttribute('data-text', 'default');
   expect(container.querySelector('a svg')).toHaveAttribute('width', '18');
 });
+
+test('a folder button says whether it is expanded', () => {
+  render(SidebarItem, {
+    icon: 'folder',
+    expanded: false,
+    onclick: () => {},
+    children: text('specs'),
+  });
+
+  expect(screen.getByRole('button', { name: 'specs' })).toHaveAttribute('aria-expanded', 'false');
+});

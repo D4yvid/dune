@@ -4,13 +4,24 @@ import type { TextSize } from './text-size.ts';
 
 let {
   size = 'default',
+  href,
   children,
   trailing,
-}: { size?: TextSize; children: Snippet; trailing?: Snippet } = $props();
+}: {
+  size?: TextSize;
+  /** Makes the label a link to a page for the whole section. */
+  href?: string;
+  children: Snippet;
+  trailing?: Snippet;
+} = $props();
 </script>
 
 <div class="sec" data-text={size}>
-  <span class="label">{@render children()}</span>
+  {#if href}
+    <a class="label link" {href}>{@render children()}</a>
+  {:else}
+    <span class="label">{@render children()}</span>
+  {/if}
   {#if trailing}
     <span class="trailing">{@render trailing()}</span>
   {/if}
@@ -33,6 +44,16 @@ let {
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
+  }
+
+  .link {
+    color: inherit;
+    text-decoration: none;
+  }
+
+  .link:hover {
+    color: var(--fg-bright);
+    text-decoration: underline;
   }
 
   .trailing {
