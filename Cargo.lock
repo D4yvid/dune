@@ -458,6 +458,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "dune-acp"
+version = "0.1.0"
+dependencies = [
+ "rustix",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "thiserror",
+ "tracing",
+]
+
+[[package]]
 name = "dune-core"
 version = "0.1.0"
 dependencies = [
@@ -476,6 +488,7 @@ dependencies = [
  "base64 0.23.1",
  "clap",
  "directories",
+ "dune-acp",
  "dune-proto",
  "dune-store",
  "futures-util",

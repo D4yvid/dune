@@ -4,3 +4,6 @@ dune is licensed under AGPL-3.0-only. See LICENSE.
 
 Ported from moe: the transcript fold in crates/dune-core/src/transcript/{apply,tools,permission}.rs
 (crates/moe-core/src/transcript/{apply,tools,permission}.rs).
+
+Ported from moe: the detached session holder in crates/dune-acp/src/{hold/*,process.rs}
+(crates/moe-acp/src/hold.rs and crates/moe-acp/src/platform/{unix,linux}.rs).
