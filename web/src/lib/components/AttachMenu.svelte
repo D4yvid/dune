@@ -32,27 +32,3 @@ function take(event: Event & { currentTarget: HTMLInputElement }) {
 <input class="visually-hidden" type="file" accept="image/*" capture="environment" tabindex="-1" bind:this={camera} onchange={take} />
 <input class="visually-hidden" type="file" multiple tabindex="-1" bind:this={picker} onchange={take} />
 
-<style>
-  :global(.dune-menu) {
-    z-index: 50;
-    min-width: 180px;
-    padding: var(--space-2) 0;
-    border: 1px solid var(--bg3);
-    background: var(--bg-dim);
-  }
-
-  :global(.dune-menu-item) {
-    display: flex;
-    align-items: center;
-    gap: var(--icon-gap);
-    min-height: 36px;
-    padding: 0 var(--space-5);
-    color: var(--fg);
-    cursor: pointer;
-  }
-
-  :global(.dune-menu-item[data-highlighted]) {
-    background: var(--bg-purple);
-    color: var(--fg-bright);
-  }
-</style>

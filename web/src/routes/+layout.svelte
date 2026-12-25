@@ -6,6 +6,7 @@ import '#lib/styles/touch-targets.css';
 import { onMount, type Snippet } from 'svelte';
 import { PwaRoot } from '#lib/pwa/index.ts';
 import { installOverlayScrollbars } from '#lib/shell/overlay-scrollbars.ts';
+import ContextMenuHost from '#lib/shell/ContextMenuHost.svelte';
 import { installEdgeGuard } from '#lib/shell/edge-guard.ts';
 import { installTokenCopy } from '#lib/shell/token-copy.ts';
 
@@ -26,4 +27,5 @@ onMount(() => {
 
 <PwaRoot>
   {@render children()}
+  <ContextMenuHost />
 </PwaRoot>

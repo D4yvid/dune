@@ -2,6 +2,7 @@
 import type { Snippet } from 'svelte';
 import type { AgentStatus } from '../proto/AgentStatus.ts';
 import Avatar from './Avatar.svelte';
+import { contextActions, copyText } from './context-actions.ts';
 import type { Hue } from './hue.ts';
 
 let {
@@ -29,9 +30,15 @@ let {
   hover?: Snippet<[Snippet]>;
   children: Snippet;
 } = $props();
+
+let text = $state<HTMLElement | null>(null);
 </script>
 
-<article class={['message', { continued }]} aria-label="{name}, {time}">
+<article
+  class={['message', { continued }]}
+  aria-label="{name}, {time}"
+  {@attach contextActions(() => [{ label: 'Copy message', icon: 'copy', run: () => copyText(text?.innerText ?? '') }])}
+>
   {#snippet picture()}
     <Avatar {name} src={avatar} size={32} {status} />
   {/snippet}
@@ -47,7 +54,7 @@ let {
         <time class="time" {datetime}>{time}</time>
       </header>
     {/if}
-    <div class="text">{@render children()}</div>
+    <div class="text" bind:this={text}>{@render children()}</div>
   </div>
 </article>
 

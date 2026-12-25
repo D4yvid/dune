@@ -79,5 +79,11 @@
   "smile",
   "message-reply",
   "camera",
-  "menu"
+  "menu",
+  "cut",
+  "clipboard",
+  "external-link",
+  "reload",
+  "arrow-left",
+  "square-cursor"
 ]

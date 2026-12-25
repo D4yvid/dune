@@ -462,3 +462,33 @@ textarea.grow::placeholder {
   color: var(--fg-bright);
   font: inherit;
 }
+
+/* Menus: a component's own (bits-ui) and the app's right click menu look the same. */
+.dune-menu {
+  z-index: 50;
+  min-width: 180px;
+  padding: var(--space-2) 0;
+  border: 1px solid var(--bg3);
+  background: var(--bg-dim);
+}
+
+.dune-menu-item {
+  display: flex;
+  align-items: center;
+  gap: var(--icon-gap);
+  min-height: 36px;
+  padding: 0 var(--space-5);
+  color: var(--fg);
+  cursor: pointer;
+}
+
+.dune-menu-item[data-highlighted] {
+  background: var(--bg-purple);
+  color: var(--fg-bright);
+}
+
+.dune-menu-separator {
+  height: 1px;
+  margin: var(--space-2) 0;
+  background: var(--bg3);
+}
