@@ -1,6 +1,8 @@
 <script lang="ts">
 import { workspace } from '../adapters/index.ts';
+import Avatar from '../components/Avatar.svelte';
 import Badge from '../components/Badge.svelte';
+import Icon from '../components/Icon.svelte';
 import SectionHeader from '../components/SectionHeader.svelte';
 import SidebarItem from '../components/SidebarItem.svelte';
 import DocFolderList from './DocFolderList.svelte';
@@ -55,7 +57,16 @@ const toggle = (path: string) => {
 </script>
 
 <nav class="project" aria-label="Project">
-  <SectionHeader>{data.project?.name ?? projectId}</SectionHeader>
+  <header class="segment">
+    <Avatar name={data.project?.name ?? projectId} src={data.project?.icon ?? null} size={22} />
+    <span class="name">{data.project?.name ?? projectId}</span>
+    <a
+      class={['cog', { active: activePath === `${base}/settings` }]}
+      href="{base}/settings"
+      aria-label="Project settings"
+      aria-current={activePath === `${base}/settings` ? 'page' : undefined}><Icon name="settings-cog" /></a
+    >
+  </header>
   {#if data.chat}
     <SidebarItem icon="message" href="{base}/c/{data.chat.id}" active={activePath === `${base}/c/${data.chat.id}`}>
       Chat
@@ -120,6 +131,45 @@ const toggle = (path: string) => {
 </nav>
 
 <style>
+  /* The project's own segment: logo, name and its settings, apart from the lists below. */
+  .segment {
+    display: flex;
+    align-items: center;
+    gap: var(--icon-gap);
+    height: var(--head-h);
+    margin-bottom: var(--space-3);
+    padding: 0 var(--space-3) 0 var(--space-6);
+    border-bottom: 1px solid var(--bg3);
+  }
+
+  .name {
+    flex: 1;
+    min-width: 0;
+    overflow: hidden;
+    color: var(--fg-bright);
+    font-weight: 700;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .cog {
+    display: grid;
+    place-items: center;
+    width: 32px;
+    height: 32px;
+    color: var(--grey);
+  }
+
+  .cog:hover {
+    background: var(--bg1);
+    color: var(--fg-bright);
+  }
+
+  .cog.active {
+    background: var(--bg-purple);
+    color: var(--fg-bright);
+  }
+
   .project {
     padding-bottom: var(--space-6);
   }

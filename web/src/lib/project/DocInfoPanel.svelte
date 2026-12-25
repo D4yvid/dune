@@ -1,7 +1,5 @@
 <script lang="ts">
 import { workspace } from '../adapters/index.ts';
-import Avatar from '../components/Avatar.svelte';
-import Icon from '../components/Icon.svelte';
 import PanelSection from '../components/PanelSection.svelte';
 import { agentById } from '../home/agents.ts';
 import { teamTone } from './team-tone.ts';
@@ -14,7 +12,6 @@ let {
   $props();
 
 const data = $derived.by(() => {
-  const doc = workspace.docs(projectId).find((d) => d.id === docId);
   const history = workspace.docHistory(docId);
   const agents = workspace.agents(projectId);
   const hues = Object.fromEntries(workspace.teams(projectId).map((t) => [t.id, teamTone(t.icon)]));
@@ -24,20 +21,12 @@ const data = $derived.by(() => {
     return { name, picture: agent?.picture ?? null, hue: agent ? hues[agent.team_id] : undefined };
   };
 
-  const text = doc?.markdown ?? '';
-
   return {
-    who,
     history: history.map((c) => ({
       ...c,
       who: who(c.agent),
       engine: agentById(c.engine)?.name ?? c.engine,
     })),
-    created: history.at(-1),
-    edited: history[0],
-    editors: [...new Set(history.map((c) => c.agent))],
-    words: text.split(/\s+/).filter(Boolean).length,
-    lines: text.split('\n').length,
   };
 });
 
@@ -50,44 +39,7 @@ const when = (at: number) =>
   });
 </script>
 
-{#snippet person(name: string)}
-  <span class="person"
-    ><Avatar {name} src={data.who(name).picture} size={18} /><span data-hue={data.who(name).hue} class="name"
-      >{name}</span
-    ></span
-  >
-{/snippet}
-
 <div class="info">
-  <PanelSection title="Document">
-  <dl class="stats">
-    {#if data.created}
-      <div class="stat">
-        <dt><Icon name="clock" />Created</dt>
-        <dd>{when(data.created.at)}{@render person(data.created.agent)}</dd>
-      </div>
-    {/if}
-    {#if data.edited}
-      <div class="stat">
-        <dt><Icon name="pencil" />Last edited</dt>
-        <dd>{when(data.edited.at)}{@render person(data.edited.agent)}</dd>
-      </div>
-    {/if}
-    <div class="stat">
-      <dt><Icon name="users" />Editors</dt>
-      <dd>{#each data.editors as name (name)}{@render person(name)}{:else}none{/each}</dd>
-    </div>
-    <div class="stat">
-      <dt><Icon name="git-branch" />Commits</dt>
-      <dd>{data.history.length}</dd>
-    </div>
-    <div class="stat">
-      <dt><Icon name="file-text" />Size</dt>
-      <dd>{data.words} words · {data.lines} lines</dd>
-    </div>
-  </dl>
-  </PanelSection>
-
   <PanelSection title="History">
   <ol class="timeline tl">
     {#each data.history as commit, i (commit.sha)}
@@ -117,44 +69,11 @@ const when = (at: number) =>
     padding-bottom: var(--space-6);
   }
 
-  .stats {
-    display: grid;
-    gap: var(--space-4);
-    margin: 0;
-    padding: var(--space-2) var(--space-6) var(--space-4);
-  }
 
-  .stat {
-    display: grid;
-    gap: var(--space-1);
-  }
 
-  dt {
-    display: flex;
-    align-items: center;
-    gap: var(--icon-gap);
-    color: var(--grey);
-    font-size: var(--text);
-  }
 
-  dd {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    gap: var(--space-2) var(--space-4);
-    margin: 0 0 0 calc(18px + var(--icon-gap));
-    color: var(--fg);
-  }
 
-  .person {
-    display: inline-flex;
-    align-items: center;
-    gap: var(--space-3);
-  }
 
-  .name {
-    color: var(--hue, var(--fg-bright));
-  }
 
   /* A git-log style line: each commit a square node on one rail, newest on top. */
   .timeline {

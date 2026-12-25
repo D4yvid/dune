@@ -1,6 +1,7 @@
 import { type AuthAdapter, deviceName, liveAuth, localAuth } from './auth.ts';
 import { browserStorage, localStore } from './local-store.ts';
 import { type ConversationsAdapter, localConversations } from './conversations.ts';
+import { localProjectSettings, type ProjectSettingsAdapter } from './project-settings.ts';
 import { localSetup, type SetupAdapter } from './setup.ts';
 import { localWorkspace, type WorkspaceAdapter } from './workspace.ts';
 
@@ -26,3 +27,6 @@ export const workspace: WorkspaceAdapter = localWorkspace(store);
 
 /** Conversations without a project (Home): local in both modes until the daemon has them. */
 export const conversations: ConversationsAdapter = localConversations(store);
+
+/** Per-project settings: local until the daemon has them. */
+export const projectSettings: ProjectSettingsAdapter = localProjectSettings(store);
