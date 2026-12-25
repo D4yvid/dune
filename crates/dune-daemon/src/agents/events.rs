@@ -144,6 +144,10 @@ impl Actor {
         }
 
         if self.reattaches < MAX_REATTACHES {
+            if let Link::Up(up) = &self.link {
+                self.reinstruct = up.instruct;
+            }
+
             self.reattaches += 1;
             self.events = None;
             self.begin_reattach(true);
@@ -163,11 +167,16 @@ impl Actor {
     }
 
     /// A response to a request this connection never sent: the prompt of a turn that began
-    /// before a re-attach. One with a `stopReason` ends the running turn.
+    /// before a re-attach. One with a `stopReason` ends the running turn when it answers that
+    /// turn's prompt (any prompt, for a turn an earlier run started).
     async fn on_orphan(&mut self, app: &SharedState, message: &serde_json::Value) {
         let result = &message["result"];
+        let answers = self.turn.as_ref().is_some_and(|turn| {
+            turn.request
+                .is_none_or(|request| message["id"].as_u64() == Some(request))
+        });
 
-        if self.turn.is_some() && result["stopReason"].is_string() {
+        if answers && result["stopReason"].is_string() {
             return self.end_turn(app, result).await;
         }
 

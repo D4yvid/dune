@@ -1,6 +1,5 @@
-//! Re-attaching to holders that outlived their connection: at daemon start, for every session
-//! whose holder still listens, and on a task's first load of such a session; and after a lost
-//! connection. The attach replays the holder's journal from the session's replay point, so every
+//! Re-attaching to holders that outlived their connection: a task that starts on a session
+//! whose holder still listens (see `revive`), and a task whose connection was lost. The attach replays the holder's journal from the session's replay point, so every
 //! line is folded exactly once.
 
 use std::collections::HashMap;
@@ -9,83 +8,17 @@ use std::path::Path;
 use dune_acp::client::{AcpClient, AcpError};
 use dune_proto::model::session::SessionState;
 use dune_proto::model::transcript::SessionItem;
-use dune_store::sessions::{self, SessionRow};
+use dune_store::sessions::SessionRow;
 use serde_json::Value;
-use tokio::net::UnixStream;
 use tokio::sync::mpsc::error::SendError;
+use tokio::sync::oneshot;
 use tokio::time::Instant;
 
 use super::ops::Reattach;
-use super::seed;
-use super::session::{Actor, Inner, Link, Seed, Turn, Up};
-use crate::server::{Failure, SharedState};
+use super::session::{Actor, Inner, Link, Turn, Up};
+use crate::server::SharedState;
 
 const GAP: &str = "some agent output was lost while dune was down";
-/// The states of sessions whose holder may still run their agent.
-const LIVE_STATES: [&str; 3] = ["idle", "working", "waiting_owner"];
-
-/// The holder socket of a session that may have a holder to re-attach to.
-fn candidate(row: &SessionRow) -> Option<&str> {
-    let live = LIVE_STATES.contains(&row.state.as_str()) && row.acp_session_id.is_some();
-
-    live.then_some(row.holder_socket.as_deref()).flatten()
-}
-
-async fn listens(socket: &str) -> bool {
-    UnixStream::connect(socket).await.is_ok()
-}
-
-/// A stored session for a new task; `live` when its holder still listens.
-pub(super) async fn load(state: &SharedState, id: &str) -> Result<Seed, Failure> {
-    let mut seed = seed::load(state, id).await?;
-
-    if let Some(socket) = candidate(&seed.row) {
-        seed.live = listens(socket).await;
-    }
-
-    Ok(seed)
-}
-
-/// At daemon start: a task re-attaches to every session whose holder still listens. A session
-/// whose holder is gone goes to `idle`; its next prompt spawns a new holder with the resume token.
-pub(crate) async fn reattach_all(state: SharedState) {
-    if state.spawner.is_none() {
-        return;
-    }
-
-    let rows = match state
-        .read(|reader| sessions::list_sessions(reader, None))
-        .await
-    {
-        Ok(rows) => rows,
-        Err(error) => return listing_failed(&error),
-    };
-
-    for row in rows {
-        if let Err(failure) = revive(&state, &row).await {
-            tracing::error!(session = %row.id, error = failure.message(), "cannot re-attach");
-        }
-    }
-}
-
-fn listing_failed(error: &anyhow::Error) {
-    tracing::error!(%error, "cannot list the sessions to re-attach");
-}
-
-/// Starts the task of a stored session whose holder listens, or puts it in `idle`.
-async fn revive(state: &SharedState, row: &SessionRow) -> Result<(), Failure> {
-    let Some(socket) = candidate(row) else {
-        return Ok(());
-    };
-
-    if listens(socket).await {
-        return state.sessions.revive(state, &row.id).await.map(drop);
-    }
-
-    seed::set_stored(state, &row.id, SessionState::Idle)
-        .await
-        .map(drop)
-}
 
 /// The attach, unless the holder has not journaled this session's output (it is some other
 /// holder, which is stopped).
@@ -136,17 +69,19 @@ impl Actor {
     pub(super) fn begin_reattach(&mut self, lost: bool) {
         if !lost && self.turn.is_none() && turn_open(&self.row, &self.transcript.items) {
             self.turns += 1;
+            // Its prompt was sent by an earlier run: any response to it is an orphan.
             self.turn = Some(Turn {
                 id: self.turns,
                 started: Instant::now(),
                 cancel_by: None,
+                request: None,
             });
         }
 
         self.generation += 1;
         self.link = Link::Connecting;
 
-        let (generation, inner) = (self.generation, self.inner.clone());
+        let (generation, inner, app) = (self.generation, self.inner.clone(), self.app.clone());
         let (socket, from) = (self.row.holder_socket.clone(), self.persist.applied());
 
         tokio::spawn(async move {
@@ -157,10 +92,12 @@ impl Actor {
                 result,
             });
 
-            // The session ended meanwhile; its agent is not wanted.
+            // The task ended meanwhile. While the server runs, the session was closed and its
+            // agent is not wanted; a server that stopped leaves the agent to the next run.
             if let Err(SendError(Inner::Reattached {
                 result: Ok(conn), ..
             })) = sent
+                && app.upgrade().is_some()
             {
                 conn.client.kill();
             }
@@ -174,11 +111,8 @@ impl Actor {
         lost: bool,
         result: Result<Reattach, AcpError>,
     ) {
+        // A newer attach is on its way: this connection is dropped, the agent stays.
         if generation != self.generation {
-            if let Ok(conn) = result {
-                conn.client.kill();
-            }
-
             return;
         }
 
@@ -189,7 +123,7 @@ impl Actor {
     }
 
     /// A lost connection that cannot be re-attached puts the session in `error`; at daemon
-    /// start, a holder that is gone leaves it `idle`.
+    /// start, a holder that is gone leaves it `idle`, and queued prompts bring a new one up.
     async fn not_reattached(&mut self, app: &SharedState, lost: bool, error: &str) {
         tracing::warn!(%error, session = %self.row.id, "cannot re-attach to the holder");
 
@@ -199,6 +133,13 @@ impl Actor {
 
         self.drop_link();
         self.set_state(app, SessionState::Idle, None).await;
+
+        if !self.queue.is_empty() {
+            // Nobody waits for this start: its answer is dropped.
+            let (reply, _) = oneshot::channel();
+
+            self.begin_connect(app, None, reply).await;
+        }
     }
 
     /// Takes the re-attached connection: a gap in the replay is reported, open permission
@@ -214,8 +155,8 @@ impl Actor {
         self.link = Link::Up(Up {
             client: conn.client,
             acp_id: self.row.acp_session_id.clone().unwrap_or_default(),
-            // The agent is the one that already had the harness rule.
-            instruct: false,
+            // The same agent: it owes the rule only if no prompt reached it yet.
+            instruct: std::mem::take(&mut self.reinstruct),
         });
         self.permissions = open_permissions(&self.transcript.items);
 

@@ -90,13 +90,18 @@ impl Inner {
     }
 
     pub(super) fn request(&self, method: &str, params: Value) -> Reply {
+        self.request_tracked(method, params).1
+    }
+
+    /// [`request`](Self::request), with the request id it sent.
+    pub(super) fn request_tracked(&self, method: &str, params: Value) -> (u64, Reply) {
         let id = self.next.fetch_add(1, Ordering::Relaxed);
         let (tx, rx) = oneshot::channel();
 
         if let Some(closed) = self.closed() {
             let _ = tx.send(Err(closed.error()));
 
-            return rx;
+            return (id, rx);
         }
 
         self.pending().insert(id, tx);
@@ -109,7 +114,7 @@ impl Inner {
             let _ = tx.send(Err(closed.error()));
         }
 
-        rx
+        (id, rx)
     }
 
     /// Resolves the request `id`; false when no such request is pending.

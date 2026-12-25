@@ -81,19 +81,21 @@ impl PromptQueue {
 }
 
 impl Actor {
-    /// Lists `text` as a pending user item; returns its index.
-    fn pending_item(&mut self, text: String) -> usize {
+    /// Lists `text` as a pending user item and saves it, so a restart keeps it; returns its
+    /// index.
+    async fn pending_item(&mut self, app: &SharedState, text: String) -> usize {
         let changes = self.transcript.push_user(text, now_ms(), true);
         let index = self.transcript.items.len().saturating_sub(1);
 
         self.changed(&changes);
+        self.save(app, false).await;
 
         index
     }
 
     /// Queues `text` behind the running turn (or the agent coming up).
-    pub(super) fn enqueue(&mut self, text: String) {
-        let index = self.pending_item(text.clone());
+    pub(super) async fn enqueue(&mut self, app: &SharedState, text: String) {
+        let index = self.pending_item(app, text.clone()).await;
 
         self.queue.push(Queued { text, index });
     }
@@ -132,7 +134,7 @@ impl Actor {
             return self.on_prompt(app, Some(text), reply).await;
         }
 
-        let index = self.pending_item(text.clone());
+        let index = self.pending_item(app, text.clone()).await;
 
         if let Link::Up(up) = &self.link {
             let message_index = u64::try_from(index).unwrap_or(u64::MAX);

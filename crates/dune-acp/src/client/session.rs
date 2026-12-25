@@ -77,7 +77,18 @@ impl AcpClient {
 
     /// `session/prompt`; resolves when the turn ends with `{stopReason, usage?}`.
     pub fn prompt(&self, session_id: &str, blocks: Vec<Value>, meta: Value) -> Reply {
-        self.request(
+        self.prompt_tracked(session_id, blocks, meta).1
+    }
+
+    /// [`prompt`](Self::prompt), with its JSON-RPC request id: a response that comes back as an
+    /// [`AcpEvent::Orphan`](super::AcpEvent::Orphan) after a re-attach can be matched with it.
+    pub fn prompt_tracked(
+        &self,
+        session_id: &str,
+        blocks: Vec<Value>,
+        meta: Value,
+    ) -> (u64, Reply) {
+        self.inner.request_tracked(
             "session/prompt",
             json!({"sessionId": session_id, "prompt": blocks, "_meta": {"dune": meta}}),
         )

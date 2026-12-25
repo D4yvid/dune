@@ -133,6 +133,22 @@ pub fn set_connection(
     )?)
 }
 
+/// Records when the agent connection was opened (ms since the epoch).
+pub fn set_connected_at(tx: &Transaction, id: &str, at: u64) -> Result<(), StoreError> {
+    expect_one(tx.execute(
+        "UPDATE sessions SET connected_at = ?2 WHERE id = ?1",
+        params![id, to_db(at)?],
+    )?)
+}
+
+/// When the session's agent connection was opened; `None` for an unknown session.
+pub fn connected_at(reader: &Reader, id: &str) -> Result<Option<u64>, StoreError> {
+    let mut stmt = reader.prepare("SELECT connected_at FROM sessions WHERE id = ?1")?;
+    let mut rows = stmt.query(params![id])?;
+
+    rows.next()?.map(|row| from_db(row.get(0)?)).transpose()
+}
+
 pub fn set_title(tx: &Transaction, id: &str, title: &str, now: u64) -> Result<(), StoreError> {
     expect_one(tx.execute(
         "UPDATE sessions SET title = ?2, updated_at = ?3 WHERE id = ?1",

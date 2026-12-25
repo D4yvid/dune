@@ -20,12 +20,11 @@ pub(super) use super::ops::{Closing, Flow, Inner, Link, Turn, Up, Waiting};
 use super::outbox::Outbox;
 use super::persist::Persist;
 use super::queue::PromptQueue;
-use super::report::page;
 use crate::server::{AppState, SharedState};
 
 pub(crate) struct Actor {
     /// Weak, so a stopped server drops its state (and its store lock) while sessions still run.
-    app: Weak<AppState>,
+    pub(super) app: Weak<AppState>,
     token: u64,
     pub(super) row: SessionRow,
     pub(super) profile: ProfileRow,
@@ -45,6 +44,8 @@ pub(crate) struct Actor {
     pub(super) queue: PromptQueue,
     /// Re-attaches after a lost connection since the agent last sent a line.
     pub(super) reattaches: u32,
+    /// The harness rule still has to lead the next prompt once the agent is re-attached.
+    pub(super) reinstruct: bool,
     /// Unanswered permission requests: the id as text (as the item has it) to the JSON id.
     pub(super) permissions: HashMap<String, Value>,
     pub(super) waiting: Option<Waiting>,
@@ -56,7 +57,7 @@ pub(crate) struct Actor {
     pub(super) timings: SessionTimings,
 }
 
-enum Input {
+pub(super) enum Input {
     Op(Option<Op>),
     Event(Option<AcpEvent>),
     Inner(Option<Inner>),
@@ -116,6 +117,7 @@ impl Actor {
             turns: 0,
             queue,
             reattaches: 0,
+            reinstruct: seed.instruct,
             permissions: HashMap::new(),
             waiting: None,
             closing: None,
@@ -167,79 +169,6 @@ impl Actor {
         }
     }
 
-    async fn step(&mut self, app: &SharedState, input: Input) -> Flow {
-        match input {
-            Input::Op(None) => Flow::Exit,
-            Input::Op(Some(op)) => self.on_op(app, op).await,
-            Input::Event(event) => {
-                let event = event.unwrap_or(AcpEvent::Disconnected);
-
-                self.on_event(app, event).await
-            }
-            Input::Inner(Some(Inner::Connected { generation, result })) => {
-                self.on_connected(app, generation, result).await;
-
-                Flow::Stay
-            }
-            Input::Inner(Some(Inner::TurnDone {
-                generation,
-                turn,
-                result,
-            })) => self.on_turn_done(app, generation, turn, result).await,
-            Input::Inner(Some(Inner::Steered {
-                index,
-                text,
-                result,
-            })) => {
-                self.on_steered(app, index, text, result).await;
-
-                Flow::Stay
-            }
-            Input::Inner(Some(Inner::Reattached {
-                generation,
-                lost,
-                result,
-            })) => {
-                self.on_reattached(app, generation, lost, result).await;
-
-                Flow::Stay
-            }
-            // The task holds a sender itself, so this channel never ends.
-            Input::Inner(None) => Flow::Stay,
-            timer => self.on_timer(app, timer).await,
-        }
-    }
-
-    async fn on_timer(&mut self, app: &SharedState, timer: Input) -> Flow {
-        match timer {
-            Input::Save => {
-                self.save(app, false).await;
-
-                Flow::Stay
-            }
-            Input::Flush => {
-                self.flush(app);
-
-                Flow::Stay
-            }
-            Input::CloseTimeout => {
-                tracing::warn!(session = %self.row.id, "the agent did not exit after the kill");
-
-                self.kill_holder(app).await;
-                self.finish_close(app).await
-            }
-            Input::CancelTimeout => {
-                self.on_cancel_timeout(app).await;
-
-                Flow::Stay
-            }
-            // The next command loads the session from the store again; a failed save keeps the
-            // task, which retries it.
-            Input::Evict if self.save(app, true).await => Flow::Exit,
-            _ => Flow::Stay,
-        }
-    }
-
     /// When the task may end for lack of use: never while an agent is connected or coming up,
     /// or a close or a turn runs.
     fn evict_at(&self) -> Option<Instant> {
@@ -249,33 +178,6 @@ impl Actor {
             && self.turn.is_none();
 
         quiet.then(|| self.active + self.timings.idle_ttl)
-    }
-
-    async fn on_op(&mut self, app: &SharedState, op: Op) -> Flow {
-        match op {
-            Op::Prompt { text, reply } => self.on_prompt(app, text, reply).await,
-            Op::Steer { text, reply } => self.on_steer(app, text, reply).await,
-            Op::Stop { reply } => {
-                self.on_stop(app).await;
-
-                let _ = reply.send(Ok(dune_proto::Reply::Ok));
-            }
-            Op::Answer {
-                request_id,
-                option_id,
-                reply,
-            } => {
-                let answered = self.answer(app, &request_id, &option_id).await;
-
-                let _ = reply.send(answered);
-            }
-            Op::Close { reply } => return self.on_close(app, reply).await,
-            Op::Transcript { from, limit, reply } => {
-                let _ = reply.send(Ok(page(&self.transcript.items, from, limit)));
-            }
-        }
-
-        Flow::Stay
     }
 }
 

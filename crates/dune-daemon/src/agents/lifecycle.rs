@@ -144,7 +144,10 @@ impl Actor {
         let written = app
             .store
             .write(move |tx| {
-                sessions::set_connection(tx, &id, &acp, token.as_deref(), &socket, now_ms())
+                let now = now_ms();
+
+                sessions::set_connection(tx, &id, &acp, token.as_deref(), &socket, now)?;
+                sessions::set_connected_at(tx, &id, now)
             })
             .await;
 

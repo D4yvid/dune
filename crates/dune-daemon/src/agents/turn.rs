@@ -8,7 +8,7 @@ use serde_json::{Value, json};
 use tokio::time::Instant;
 
 use super::instructions::instructions;
-use super::queue::cancelled_outcome;
+use super::queue::{PromptQueue, cancelled_outcome};
 use super::session::{Actor, Answer, Flow, Inner, Link, Turn};
 use crate::hub::now_ms;
 use crate::server::{Failure, SharedState};
@@ -45,12 +45,12 @@ impl Actor {
         match (&self.link, text) {
             // Queued prompts go first: the new one waits behind them.
             (Link::Down, Some(text)) if !self.queue.is_empty() => {
-                self.enqueue(text);
+                self.enqueue(app, text).await;
 
                 return self.begin_connect(app, None, reply).await;
             }
             (Link::Down, text) => return self.begin_connect(app, text, reply).await,
-            (_, Some(text)) if occupied => self.enqueue(text),
+            (_, Some(text)) if occupied => self.enqueue(app, text).await,
             (_, Some(text)) => self.send_prompt(app, text).await,
             (_, None) => {}
         }
@@ -87,22 +87,19 @@ impl Actor {
         blocks.push(text_block(&text));
         self.turns += 1;
 
-        let reply = up.client.prompt(&up.acp_id, blocks, json!({}));
-        let (generation, turn, inner) = (self.generation, self.turns, self.inner.clone());
+        let (request, reply) = up.client.prompt_tracked(&up.acp_id, blocks, json!({}));
+        let (turn, inner) = (self.turns, self.inner.clone());
 
         tokio::spawn(async move {
             let result = reply.await.unwrap_or(Err(AcpError::Exited));
-            let _ = inner.send(Inner::TurnDone {
-                generation,
-                turn,
-                result,
-            });
+            let _ = inner.send(Inner::TurnDone { turn, result });
         });
 
         self.turn = Some(Turn {
             id: turn,
             started: Instant::now(),
             cancel_by: None,
+            request: Some(request),
         });
         // The prompt is stored before its turn's output: a daemon that restarts mid-turn shows it.
         self.save(app, false).await;
@@ -112,13 +109,12 @@ impl Actor {
     pub(super) async fn on_turn_done(
         &mut self,
         app: &SharedState,
-        generation: u64,
         turn: u64,
         result: Result<Value, AcpError>,
     ) -> Flow {
-        let current = self.turn.as_ref().is_some_and(|running| running.id == turn);
-
-        if generation != self.generation || !current {
+        // The turn id alone decides: a response that raced a lost connection still ends its turn
+        // (the re-attach replays only the lines after it).
+        if !self.turn.as_ref().is_some_and(|running| running.id == turn) {
             return Flow::Stay;
         }
 
@@ -154,6 +150,9 @@ impl Actor {
 
         self.changed(&changes);
         self.permissions.clear();
+        // A steer the agent answered but never took is still pending: it is queued with the
+        // rest, in transcript order.
+        self.queue = PromptQueue::from_items(&self.transcript.items);
         self.save(app, false).await;
         self.set_state(app, SessionState::Idle, None).await;
         self.pump(app).await;

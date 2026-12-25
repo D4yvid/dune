@@ -89,3 +89,24 @@ async fn prompt_steer_and_cancel_send_the_right_methods() {
     assert_eq!(lines[2]["params"], json!({"sessionId": "s1"}));
     join(holder);
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_tracked_prompt_reports_the_request_id_it_sent() {
+    let dir = tempfile::tempdir().unwrap();
+    let seen = dir.path().join("seen");
+    let holder = start(
+        &format!(r#"read a; echo "$a" > {}"#, seen.display()),
+        config(),
+    );
+    let (client, mut events, _hello) = AcpClient::attach(&holder.sock, 0).await.unwrap();
+    let (id, reply) = client.prompt_tracked("s1", Vec::new(), json!({}));
+
+    drop(reply);
+    events_until_exit(&mut events).await;
+
+    let sent: Value = serde_json::from_str(&std::fs::read_to_string(&seen).unwrap()).unwrap();
+
+    assert_eq!(sent["id"], json!(id));
+    assert_eq!(sent["method"], "session/prompt");
+    join(holder);
+}

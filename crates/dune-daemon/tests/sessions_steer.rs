@@ -174,3 +174,29 @@ async fn a_stop_ends_a_turn_the_agent_never_answers() {
         ["the agent did not end the turn after the stop"]
     );
 }
+
+/// The first turn answers a steer without ever taking it; the second echoes a prompt that
+/// carries the steered text.
+const UNTAKEN: [&str; 2] = [
+    r#"read l; reply "$(rid "$l")" '{}'; reply "$p" '{"stopReason":"end_turn"}'"#,
+    r#"case "$l" in *more*) update '{"sessionUpdate":"agent_message_chunk","content":{"type":"text","text":"got more"}}';; esac; reply "$p" '{"stopReason":"end_turn"}'"#,
+];
+
+#[tokio::test]
+async fn a_steer_the_agent_never_took_is_sent_after_the_turn() {
+    let mut env = env_with(vec![shell_profile(&UNTAKEN)], None).await;
+    let id = start(&mut env.client, Some("hi")).await.id;
+
+    assert!(matches!(
+        steer(&mut env, &id, "more").await,
+        Reply::Session { .. }
+    ));
+
+    let items = until_said(&mut env, &id, "got more", 5).await;
+
+    assert!(
+        items.iter().any(|item| is_user(item, "more", false)),
+        "{items:?}"
+    );
+    assert_eq!(turns(&items).len(), 2, "{items:?}");
+}

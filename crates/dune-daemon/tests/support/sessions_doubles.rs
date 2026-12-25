@@ -4,7 +4,7 @@
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
@@ -104,6 +104,8 @@ impl Spawner for Slow {
 pub struct Stub {
     pub dir: PathBuf,
     pub deaf: bool,
+    /// The stand-in answers every prompt with `end_turn`, then drops the connection.
+    pub flaky: bool,
     pub kills: Arc<Mutex<Vec<String>>>,
     /// Kill frames the deaf holder read.
     pub kill_frames: Arc<AtomicUsize>,
@@ -114,6 +116,7 @@ impl Stub {
         Self {
             dir: dir.to_owned(),
             deaf,
+            flaky: false,
             kills: Arc::default(),
             kill_frames: Arc::default(),
         }
@@ -128,8 +131,8 @@ impl Spawner for Stub {
     fn spawn_holder(&self, request: HolderRequest) -> SpawnFuture<'_, HolderHandle> {
         let socket = self.dir.join(format!("{}.sock", request.session));
 
-        if self.deaf {
-            deaf_holder(&socket, Arc::clone(&self.kill_frames));
+        if self.deaf || self.flaky {
+            stand_in(&socket, Arc::clone(&self.kill_frames), self.flaky);
         }
 
         let cwd = self.dir.clone();
@@ -163,24 +166,41 @@ impl Spawner for Stub {
 /// A holder stand-in on `socket` that opens any ACP session and never acts on a kill; it counts
 /// the kill frames in `kills`.
 pub fn deaf_holder(socket: &Path, kills: Arc<AtomicUsize>) {
+    stand_in(socket, kills, false);
+}
+
+/// The stand-in holder; a `flaky` one answers each prompt with `end_turn` and then drops the
+/// connection right after that line. Its seq goes on across connections.
+fn stand_in(socket: &Path, kills: Arc<AtomicUsize>, flaky: bool) {
     let listener = UnixListener::bind(socket).unwrap();
+    let seq = Arc::new(AtomicU64::new(0));
 
     tokio::spawn(async move {
         while let Ok((stream, _)) = listener.accept().await {
-            tokio::spawn(serve_deaf(stream, Arc::clone(&kills)));
+            tokio::spawn(serve_stand_in(
+                stream,
+                Arc::clone(&kills),
+                flaky,
+                Arc::clone(&seq),
+            ));
         }
     });
 }
 
-async fn serve_deaf(stream: tokio::net::UnixStream, kills: Arc<AtomicUsize>) {
+async fn serve_stand_in(
+    stream: tokio::net::UnixStream,
+    kills: Arc<AtomicUsize>,
+    flaky: bool,
+    seq: Arc<AtomicU64>,
+) {
     let mut stream = BufReader::new(stream);
     let mut line = String::new();
-    let mut seq = 0;
+    let last = seq.load(Ordering::SeqCst);
 
     stream.read_line(&mut line).await.unwrap();
     stream
         .get_mut()
-        .write_all(format!("{}\n", hello_frame(1, 0)).as_bytes())
+        .write_all(format!("{}\n", hello_frame(1, last)).as_bytes())
         .await
         .unwrap();
 
@@ -202,15 +222,15 @@ async fn serve_deaf(stream: tokio::net::UnixStream, kills: Arc<AtomicUsize>) {
         let result = match message["method"].as_str() {
             Some("initialize") => json!({"protocolVersion": 1, "agentCapabilities": {}}),
             Some("session/new") => json!({"sessionId": "s"}),
+            Some("session/prompt") if flaky => json!({"stopReason": "end_turn"}),
             _ => continue,
         };
         let answer = json!({"jsonrpc": "2.0", "id": message["id"], "result": result});
+        let next = seq.fetch_add(1, Ordering::SeqCst) + 1;
+        let frame = format!("{}\n", line_frame(next, &answer.to_string()));
+        let written = stream.get_mut().write_all(frame.as_bytes()).await;
 
-        seq += 1;
-
-        let frame = format!("{}\n", line_frame(seq, &answer.to_string()));
-
-        if stream.get_mut().write_all(frame.as_bytes()).await.is_err() {
+        if written.is_err() || (flaky && message["method"] == "session/prompt") {
             return;
         }
     }

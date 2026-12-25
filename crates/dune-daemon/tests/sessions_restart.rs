@@ -29,15 +29,21 @@ fn ends_the_turn(items: &[SessionItem]) {
     );
 }
 
-#[tokio::test]
-async fn the_daemon_restarts_mid_turn_and_the_turn_completes_once() {
+/// `sleep 4`, a daemon that goes away after `tick 1` (gracefully, or as in a crash), and a new
+/// one on the same data dir.
+async fn restart_mid_turn(crash: bool) {
     let mut env = env().await;
     let id = warmed_up(&mut env).await;
 
     prompt(&mut env.client, &id, "sleep 4").await;
     events_until(&mut env.client, |event| says(event, "tick 1")).await;
 
-    let mut env = env.stop().await.start().await;
+    let parked = if crash {
+        env.crash().await
+    } else {
+        env.stop().await
+    };
+    let mut env = parked.start().await;
     let items = idle_transcript(&mut env, &id, 10).await;
 
     ticks_once(&items, 4);
@@ -53,6 +59,53 @@ async fn the_daemon_restarts_mid_turn_and_the_turn_completes_once() {
 }
 
 #[tokio::test]
+async fn the_daemon_restarts_mid_turn_and_the_turn_completes_once() {
+    restart_mid_turn(false).await;
+}
+
+#[tokio::test]
+async fn the_daemon_crashes_mid_turn_and_the_turn_completes_once() {
+    restart_mid_turn(true).await;
+}
+
+#[tokio::test]
+async fn a_prompt_queued_just_before_a_restart_is_sent_after_the_turn() {
+    let mut env = env().await;
+    let id = warmed_up(&mut env).await;
+
+    prompt(&mut env.client, &id, "sleep 2").await;
+    events_until(&mut env.client, |event| says(event, "tick 1")).await;
+    prompt(&mut env.client, &id, "later").await;
+
+    let mut env = env.stop().await.start().await;
+    let items = until_said(&mut env, &id, "echo: later", 10).await;
+    let turns = turns(&items);
+    let [_, slept, later] = turns.as_slice() else {
+        panic!("expected three turns, got {items:?}");
+    };
+
+    assert!(said(slept).contains("tick 2"), "{slept:?}");
+    assert!(said(later).starts_with("echo: later"), "{later:?}");
+}
+
+#[tokio::test]
+async fn a_restart_before_the_first_prompt_keeps_the_harness_rule() {
+    let mut env = env().await;
+    let id = start(&mut env.client, None).await.id;
+    let mut env = env.stop().await.start().await;
+
+    settles(&mut env, &id, SessionState::Idle, 5).await;
+    prompt(&mut env.client, &id, "hi").await;
+
+    let items = until_said(&mut env, &id, "echo", 5).await;
+
+    assert!(
+        said(&items).starts_with("echo: dune harness rule"),
+        "{items:?}"
+    );
+}
+
+#[tokio::test]
 async fn a_replay_gap_is_reported_in_the_transcript() {
     let (root, holders) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
     // A one-byte journal keeps only the newest line.
@@ -63,10 +116,11 @@ async fn a_replay_gap_is_reported_in_the_transcript() {
     prompt(&mut env.client, &id, "sleep 3").await;
     events_until(&mut env.client, |event| says(event, "tick 1")).await;
 
-    let parked = env.stop().await;
+    // A crash: no last save, so the stored replay point is from before `tick 1`.
+    let parked = env.crash().await;
 
     // Ticks the journal drops are written while no daemon is attached.
-    tokio::time::sleep(Duration::from_millis(1500)).await;
+    tokio::time::sleep(Duration::from_millis(2000)).await;
 
     let mut env = parked.start().await;
     let items = idle_transcript(&mut env, &id, 10).await;

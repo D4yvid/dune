@@ -136,8 +136,10 @@ async fn failed_open(error: AcpError, events: &mut UnboundedReceiver<AcpEvent>) 
 
     let tail = tokio::time::timeout(EXIT_WAIT, exit).await.ok().flatten();
 
+    // An agent that exited at once may also break the pipe of the request first: its exit
+    // explains either.
     match (error, tail) {
-        (AcpError::Exited, Some(tail)) => ConnectError::Exited(tail),
+        (AcpError::Exited | AcpError::Socket(_), Some(tail)) => ConnectError::Exited(tail),
         (error, _) => ConnectError::Agent(format!("the agent did not open a session: {error}")),
     }
 }

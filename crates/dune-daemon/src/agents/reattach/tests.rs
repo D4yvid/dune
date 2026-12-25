@@ -2,6 +2,7 @@ use dune_proto::model::transcript::PermissionOption;
 use serde_json::json;
 
 use super::*;
+use crate::agents::revive::{candidate, prompted_since};
 
 fn row(state: &str, socket: Option<&str>) -> SessionRow {
     SessionRow {
@@ -87,4 +88,17 @@ fn a_turn_is_open_until_its_turn_end_past_queued_prompts() {
     assert!(!turn_open(&working, &[user(false), turn_end(), user(true)]));
     assert!(!turn_open(&working, &[]));
     assert!(!turn_open(&row("idle", Some("/s")), &[user(false)]));
+}
+
+#[test]
+fn only_a_prompt_since_the_connection_counts() {
+    let at = |at: u64, pending: bool| SessionItem::User {
+        text: "x".to_owned(),
+        at,
+        pending,
+    };
+
+    assert!(!prompted_since(&[], 10));
+    assert!(!prompted_since(&[at(9, false), at(12, true)], 10));
+    assert!(prompted_since(&[at(9, false), at(10, false)], 10));
 }

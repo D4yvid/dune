@@ -21,9 +21,9 @@ use super::{Setup, TestServer, start_in};
 
 /// A daemon that was stopped: its data dir and its spawner's dirs, its holders still running.
 pub struct Parked {
-    dir: TempDir,
-    root: TempDir,
-    state: TempDir,
+    pub dir: TempDir,
+    pub root: TempDir,
+    pub state: TempDir,
 }
 
 impl Env {
@@ -43,18 +43,70 @@ impl Env {
 
         Parked { dir, root, state }
     }
+
+    /// Drops the daemon's serving future without a graceful shutdown, as a crash would; waits
+    /// until its store is free.
+    pub async fn crash(self) -> Parked {
+        let Env {
+            mut server,
+            client,
+            root,
+            state,
+        } = self;
+
+        drop(client);
+        // Its idle keep-alive connection would keep the old server's state alive.
+        server.http = reqwest::Client::new();
+
+        if let Some(serve) = server.serve.take() {
+            serve.abort();
+            let _ = serve.await;
+        }
+
+        let db = server.db_path();
+
+        for _ in 0..100 {
+            if dune_store::Store::open(&db).is_ok() {
+                break;
+            }
+
+            tokio::time::sleep(Duration::from_millis(50)).await;
+        }
+
+        let TestServer { _dir: dir, .. } = server;
+
+        Parked { dir, root, state }
+    }
 }
 
 impl Parked {
     /// A new daemon on the same data dir, with a direct spawner on the same dirs.
     pub async fn start(self) -> Env {
+        let spawner = Arc::new(spawner(self.root.path(), self.state.path()));
+
+        self.start_with(spawner).await
+    }
+
+    /// A new daemon on the same data dir with `spawner`.
+    pub async fn start_with(self, spawner: Arc<dyn Spawner>) -> Env {
         let Parked { dir, root, state } = self;
         let setup = Setup {
-            spawner: Some(Arc::new(spawner(root.path(), state.path()))),
+            spawner: Some(spawner),
             ..Setup::default()
         };
 
         connect(start_in(dir, setup).await, root, state).await
+    }
+
+    /// Sets a session's stored state while no daemon runs.
+    pub async fn set_state(&self, id: &str, state: &str) {
+        let store = dune_store::Store::open(&self.dir.path().join("dune.db")).unwrap();
+        let (id, state) = (id.to_owned(), state.to_owned());
+
+        store
+            .write(move |tx| dune_store::sessions::set_state(tx, &id, &state, None, 1))
+            .await
+            .unwrap();
     }
 }
 
@@ -168,4 +220,40 @@ pub async fn warmed_up(env: &mut Env) -> String {
     wait_state(&mut env.client, SessionState::Idle).await;
 
     session.id
+}
+
+/// Polls the transcript for up to `secs` seconds until its agent text contains `text`, then
+/// waits for the session to be idle; returns the transcript then.
+pub async fn until_said(env: &mut Env, id: &str, text: &str, secs: u64) -> Vec<SessionItem> {
+    for _ in 0..secs * 10 {
+        if said(&transcript(&mut env.client, id).await).contains(text) {
+            return idle_transcript(env, id, secs).await;
+        }
+
+        tokio::time::sleep(Duration::from_millis(100)).await;
+    }
+
+    panic!(
+        "the agent never said {text:?}: {:?}",
+        transcript(&mut env.client, id).await
+    );
+}
+
+/// Stops the holder at `socket` while no daemon is attached, and waits until it is gone.
+pub async fn kill_holder_at(socket: &Path) {
+    let (client, _events, _hello) = dune_acp::client::AcpClient::attach(socket, 0)
+        .await
+        .unwrap();
+
+    client.kill();
+
+    for _ in 0..100 {
+        if !super::sessions_env::listens(socket) {
+            return;
+        }
+
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+
+    panic!("the holder did not stop");
 }

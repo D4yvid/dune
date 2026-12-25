@@ -1,0 +1,170 @@
+//! Re-attach edge cases: a response right before a lost connection, a late answer to a turn
+//! that was ended without it, leftovers of an earlier run, and commands right after a restart.
+#![allow(clippy::unwrap_used)]
+
+mod support;
+
+use std::sync::Arc;
+use std::time::Duration;
+
+use dune_acp::client::AcpClient;
+use dune_daemon::agents::{SessionTimings, Spawner};
+use dune_proto::Reply;
+use dune_proto::model::session::SessionState;
+use dune_proto::model::transcript::SessionItem;
+use support::restart_env::*;
+use support::sessions_doubles::{Stub, shell_profile};
+use support::sessions_env::*;
+
+#[tokio::test]
+async fn a_response_right_before_a_lost_connection_still_ends_the_turn() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut stub = Stub::new(dir.path(), false);
+
+    // The stand-in drops the connection right after each prompt response.
+    stub.flaky = true;
+
+    let mut env = env_with(vec![fake_profile()], Some(Arc::new(stub))).await;
+    let id = start(&mut env.client, Some("hi")).await.id;
+
+    for _ in 0..5 {
+        idle_transcript(&mut env, &id, 5).await;
+        prompt(&mut env.client, &id, "again").await;
+    }
+
+    let items = idle_transcript(&mut env, &id, 5).await;
+
+    assert_eq!(turns(&items).len(), 6, "{items:?}");
+    assert_eq!(errors(&items), Vec::<String>::new());
+}
+
+/// The first prompt stays unanswered until a second prompt comes; then its answer comes, and a
+/// second later the answer to the second prompt.
+const LATE: &str = r#"p1=$p
+read l
+read l; p2=$(rid "$l")
+reply "$p1" '{"stopReason":"end_turn"}'
+sleep 1
+update '{"sessionUpdate":"agent_message_chunk","content":{"type":"text","text":"late"}}'
+reply "$p2" '{"stopReason":"end_turn"}'"#;
+
+#[tokio::test]
+async fn a_late_answer_to_a_force_ended_turn_does_not_end_the_next_one() {
+    let timings = SessionTimings {
+        cancel_grace: Duration::from_millis(300),
+        ..SessionTimings::default()
+    };
+    let mut env = env_timed(vec![shell_profile(&[LATE])], None, timings).await;
+    let id = start(&mut env.client, Some("hi")).await.id;
+
+    // A second client takes the holder's only slot: the daemon re-attaches, and the first
+    // prompt's request is no longer pending on its connection.
+    let socket = holder_socket(env.state.path(), &id);
+    let (intruder, _events, _hello) = AcpClient::attach(&socket, 0).await.unwrap();
+
+    tokio::time::sleep(Duration::from_millis(200)).await;
+    drop(intruder);
+    settles(&mut env, &id, SessionState::Working, 5).await;
+    tokio::time::sleep(Duration::from_millis(300)).await;
+
+    assert_eq!(stop(&mut env, &id).await, Reply::Ok);
+
+    idle_transcript(&mut env, &id, 5).await;
+    prompt(&mut env.client, &id, "two").await;
+
+    let items = until_said(&mut env, &id, "late", 5).await;
+    let turns = turns(&items);
+    let [_, second] = turns.as_slice() else {
+        panic!("expected two turns, got {items:?}");
+    };
+
+    assert_eq!(said(second), "late");
+    assert!(matches!(
+        second.last(),
+        Some(SessionItem::TurnEnd { stop_reason, .. }) if stop_reason == "end_turn"
+    ));
+}
+
+#[tokio::test]
+async fn a_holder_left_starting_by_an_earlier_run_is_stopped() {
+    let (root, holders) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
+    let shared: Arc<dyn Spawner> = Arc::new(spawner(root.path(), holders.path()));
+    let mut env = env_with(vec![fake_profile()], Some(Arc::clone(&shared))).await;
+    let id = start(&mut env.client, None).await.id;
+    let socket = holder_socket(holders.path(), &id);
+    let parked = env.stop().await;
+
+    // As if the daemon had died while the agent was coming up.
+    parked.set_state(&id, "starting").await;
+
+    let mut env = parked.start_with(shared).await;
+    let session = settles(&mut env, &id, SessionState::Error, 5).await;
+
+    assert_eq!(
+        session.error.as_deref(),
+        Some("dune restarted while the agent was starting; send the prompt again")
+    );
+    assert!(eventually(|| !listens(&socket)).await);
+}
+
+#[tokio::test]
+async fn queued_prompts_of_a_dead_holder_are_sent_after_a_restart() {
+    let mut env = env().await;
+    let id = warmed_up(&mut env).await;
+
+    prompt(&mut env.client, &id, "sleep 3").await;
+    events_until(&mut env.client, |event| says(event, "tick 1")).await;
+    prompt(&mut env.client, &id, "later").await;
+
+    let socket = holder_socket(env.state.path(), &id);
+    let parked = env.stop().await;
+
+    kill_holder_at(&socket).await;
+
+    let mut env = parked.start().await;
+    let items = until_said(&mut env, &id, "later", 10).await;
+
+    assert!(items.iter().any(|item| matches!(
+        item,
+        SessionItem::User { text, pending: false, .. } if text == "later"
+    )));
+}
+
+#[tokio::test]
+async fn a_stop_right_after_a_restart_reaches_the_turn() {
+    let mut env = env().await;
+    let id = warmed_up(&mut env).await;
+
+    prompt(&mut env.client, &id, "sleep 10").await;
+    events_until(&mut env.client, |event| says(event, "tick 1")).await;
+
+    let mut env = env.stop().await.start().await;
+
+    assert_eq!(stop(&mut env, &id).await, Reply::Ok);
+
+    let items = idle_transcript(&mut env, &id, 5).await;
+
+    assert!(
+        matches!(
+            items.last(),
+            Some(SessionItem::TurnEnd { stop_reason, .. }) if stop_reason == "cancelled"
+        ),
+        "{items:?}"
+    );
+}
+
+#[tokio::test]
+async fn a_daemon_stopped_during_its_reattach_leaves_the_agent_running() {
+    let mut env = env().await;
+    let id = warmed_up(&mut env).await;
+
+    prompt(&mut env.client, &id, "sleep 3").await;
+    events_until(&mut env.client, |event| says(event, "tick 1")).await;
+
+    let brief = env.stop().await.start().await;
+    let mut env = brief.stop().await.start().await;
+    let items = idle_transcript(&mut env, &id, 10).await;
+
+    assert!(said(&items).contains("tick 3"), "{items:?}");
+    assert_eq!(errors(&items), Vec::<String>::new());
+}

@@ -49,7 +49,7 @@ fn newer_schema_refuses_to_open_and_leaves_file_untouched() {
         result,
         Err(StoreError::SchemaTooNew {
             found: 99,
-            supported: 2
+            supported: SCHEMA_VERSION
         })
     ));
     assert_eq!(std::fs::read(&path).unwrap(), before);

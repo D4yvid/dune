@@ -133,6 +133,8 @@ pub async fn start(
         .clone()
         .map(|fixtures| AbortOnDrop(spawn_script(hub.clone(), fixtures, config.fixtures_tick)));
 
+    // Kept until the sessions have saved, so their tasks can still reach the store.
+    let keep = Arc::clone(&state);
     let app = router(state).into_make_service_with_connect_info::<SocketAddr>();
     let stop = {
         let slots = slots.clone();
@@ -153,6 +155,8 @@ pub async fn start(
             .context("server failed")?;
         // Sessions were told to close (1001); give them time to finish.
         slots.drain(DRAIN_LIMIT).await;
+        keep.sessions.save_all().await;
+        drop(keep);
 
         Ok(())
     };

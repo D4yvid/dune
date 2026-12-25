@@ -4,6 +4,7 @@
 mod connect;
 mod direct;
 mod direct_run;
+mod dispatch;
 mod events;
 mod holder_pids;
 mod ids;
@@ -21,13 +22,16 @@ pub(crate) mod projects;
 mod queue;
 mod reattach;
 mod report;
+mod revive;
+mod routes;
 mod seed;
 mod session;
 mod spawner;
+mod stored;
 mod turn;
 
 pub use direct::DirectSpawner;
 pub use launcher::LauncherSpawner;
 pub use manager::{SessionManager, SessionTimings};
-pub(crate) use reattach::reattach_all;
+pub(crate) use revive::reattach_all;
 pub use spawner::{HolderHandle, HolderRequest, SpawnError, SpawnFuture, Spawner};

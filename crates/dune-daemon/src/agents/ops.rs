@@ -35,6 +35,10 @@ pub(crate) enum Op {
     Stop {
         reply: Answer,
     },
+    /// Saves what can be saved now (the server is stopping).
+    Save {
+        reply: Answer,
+    },
     Answer {
         request_id: String,
         option_id: String,
@@ -60,6 +64,8 @@ pub(crate) struct Seed {
     /// The session's holder still listens: the task re-attaches to it instead of waiting for a
     /// prompt to spawn a new one.
     pub live: bool,
+    /// The live holder's agent still owes the harness rule.
+    pub instruct: bool,
 }
 
 /// Results of work the task started, tagged with the connection generation they belong to (moe
@@ -69,9 +75,9 @@ pub(super) enum Inner {
         generation: u64,
         result: Result<Conn, ConnectError>,
     },
+    /// The prompt response of a turn. It counts while that turn runs, even when it came over a
+    /// connection that was lost since; a turn ended without it ignores it.
     TurnDone {
-        generation: u64,
-        /// The turn the response belongs to: one that was ended without it is ignored.
         turn: u64,
         result: Result<Value, AcpError>,
     },
@@ -103,6 +109,8 @@ pub(super) struct Turn {
     pub started: Instant,
     /// Set by a stop: when the session ends the turn itself if the agent has not.
     pub cancel_by: Option<Instant>,
+    /// The JSON-RPC id of its prompt; `None` for a turn an earlier run started.
+    pub request: Option<u64>,
 }
 
 pub(super) enum Link {
