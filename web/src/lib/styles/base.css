@@ -82,46 +82,50 @@ html[data-focus-ring] :focus-visible {
 }
 
 /*
- * Pixel scrollbars: a square track, a square thumb inset by 2px with a
- * 2px bevel, no rounding and no fades. Firefox has no scrollbar parts, so
- * it only gets the colours.
+ * Native scrollbars take no room: the overlay ones (shell/overlay-scrollbars.ts)
+ * float over the content instead.
  */
+* {
+  scrollbar-width: none;
+}
+
 ::-webkit-scrollbar {
-  width: 12px;
-  height: 12px;
+  display: none;
 }
 
-::-webkit-scrollbar-track,
-::-webkit-scrollbar-corner {
-  background: var(--bg-dim);
+.overlay-scrollbars {
+  position: fixed;
+  inset: 0;
+  z-index: 10000;
+  pointer-events: none;
+  opacity: 0;
+  /* Fades in held steps, never a smooth tween. */
+  transition: opacity 240ms steps(4, end);
 }
 
-::-webkit-scrollbar-thumb {
-  border: 2px solid var(--bg-dim);
-  border-radius: 0;
-  background: var(--bg3);
-  box-shadow:
-    inset 2px 2px 0 var(--grey-dim),
-    inset -2px -2px 0 var(--bg1);
+.overlay-scrollbars[data-visible="true"] {
+  opacity: 1;
+  transition-duration: 0ms;
 }
 
-::-webkit-scrollbar-thumb:hover {
+.overlay-thumb {
+  position: absolute;
+  top: 0;
+  left: 0;
   background: var(--grey-dim);
-  box-shadow:
-    inset 2px 2px 0 var(--grey),
-    inset -2px -2px 0 var(--bg3);
+  box-shadow: inset 2px 2px 0 var(--grey);
+  pointer-events: auto;
+  touch-action: none;
 }
 
-::-webkit-scrollbar-thumb:active {
+.overlay-thumb:hover,
+.overlay-scrollbars[data-dragging="true"] .overlay-thumb {
   background: var(--purple);
   box-shadow: none;
 }
 
-@supports not selector(::-webkit-scrollbar) {
-  * {
-    scrollbar-color: var(--bg3) var(--bg-dim);
-    scrollbar-width: thin;
-  }
+.overlay-scrollbars[data-visible="false"] .overlay-thumb {
+  pointer-events: none;
 }
 
 /* Team hues: `data-hue` sets --hue for the element to paint with. */
