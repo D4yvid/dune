@@ -52,6 +52,14 @@ fi
 in_dune dune curl -fsS http://127.0.0.1:7420/v1/health
 echo
 
+echo "==> the port is published on loopback only by default"
+published=$(compose port dune 7420)
+echo "$published"
+case "$published" in
+  127.0.0.1:*) ;;
+  *) echo "smoke failed: port published on $published" >&2; exit 1 ;;
+esac
+
 echo "==> owner password"
 in_dune -u dune dune dune owner set-password --stdin <<< 'smoke-test-pw'
 
@@ -108,7 +116,7 @@ listing=$(in_dune -u dune-agent dune ls /var/lib/dune 2>&1 || true)
 grep -q 'Permission denied' <<< "$listing" \
   || { echo "smoke failed: expected permission denied, got: $listing" >&2; exit 1; }
 echo "permission denied, as expected"
-in_dune dune stat -c 'data dir mode %a, db mode %a' /var/lib/dune /var/lib/dune/dune.db | tr '\n' ' '; echo
+echo "data dir mode $(in_dune dune stat -c %a /var/lib/dune), db mode $(in_dune dune stat -c %a /var/lib/dune/dune.db)"
 
 echo "==> the entrypoint refuses agent ids of root or of the dune user"
 for ids in DUNE_UID=0 DUNE_UID=900 DUNE_GID=900; do

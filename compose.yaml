@@ -6,10 +6,10 @@ services:
     image: ${DUNE_IMAGE:-ghcr.io/d4yvid/dune:latest}
     init: true
     ports:
-      # With a trusted reverse proxy or Tailscale Serve on this host, publish
-      # on loopback only so nothing else can reach dune as the gateway:
-      # - "127.0.0.1:7420:7420"
-      - "7420:7420"
+      # Loopback only by default: a reverse proxy or Tailscale Serve on this
+      # host reaches it, nothing else does. Set DUNE_BIND=0.0.0.0 to reach it
+      # from the LAN without a proxy (docs/install/docker.md).
+      - "${DUNE_BIND:-127.0.0.1}:7420:7420"
     networks:
       - dune
     restart: unless-stopped
@@ -29,7 +29,7 @@ services:
       # Rate limits (docs/install/docker.md). Behind a reverse proxy or
       # Tailscale Serve on this host, trust only the gateway of the `dune`
       # network (connections through the published port come from it) and
-      # publish the port on 127.0.0.1 (see `ports` above):
+      # keep the port on 127.0.0.1 (see `ports` above):
       # DUNE_TRUSTED_PROXIES: 172.30.42.1
       # DUNE_HTTP_RATE_BURST: "30"
       # DUNE_HTTP_RATE_PER_SEC: "2"

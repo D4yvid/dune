@@ -22,7 +22,8 @@ docker compose up -d --build
 ```
 
 Once the image is published you can use `docker compose pull && docker compose
-up -d` instead of building. The service listens on port 7420.
+up -d` instead of building. The service listens on port 7420, published on the
+host's loopback address only (`127.0.0.1:7420`).
 
 Check it: `curl http://localhost:7420/v1/health` answers
 `{"status":"ok","version":"..."}`.
@@ -59,7 +60,16 @@ working. Revoke every device you no longer trust after a password change.
 ## Reaching it from your devices
 
 Recommended: HTTPS in front of port 7420, through Tailscale Serve or a reverse
-proxy on the host. Add the public origin with `DUNE_ALLOWED_ORIGINS`.
+proxy on the host. Add the public origin with `DUNE_ALLOWED_ORIGINS`. Both reach
+the loopback port, so the default needs no change.
+
+Without a proxy, publish the port on every address of the host to reach it from
+your LAN: set `DUNE_BIND=0.0.0.0` (for example in a `.env` file next to
+`compose.yaml`) and run `docker compose up -d` again. Anyone on that network
+can then reach the login, over plain HTTP: prefer a proxy or Tailscale.
+
+A WebSocket from a browser origin that is not listed in `DUNE_ALLOWED_ORIGINS`
+is refused with `403 {"code":"forbidden"}`.
 
 `DUNE_INSECURE_HTTP=true` sends the cookie without `Secure`; use it only for
 testing on a private network.
@@ -86,9 +96,33 @@ addresses; when its table is full and no entry is idle, new addresses get
   that has 500 commands rejected within 10 seconds is closed with code 1008.
   The limit is per connection: a device may open several connections, and
   each upgrade counts against the HTTP bucket above;
+- WebSocket ping and pong frames take from the same command bucket: a ping
+  over it gets no answer and a ping flood is closed with code 1008 like a
+  command flood;
 - password checks: at most 4 Argon2 checks run at once across all clients; a
   login that gets no slot within 2 seconds is refused with `429` and
-  `Retry-After: 1`.
+  `Retry-After: 1`. A login while no owner password is set still runs one
+  Argon2 check, so its timing does not tell whether an owner exists.
+
+## WebSocket sessions
+
+- At most 256 sessions are open at once across all devices
+  (`DUNE_MAX_SESSIONS`); an upgrade over that is refused with
+  `503 {"code":"unavailable"}` and `Retry-After: 1`.
+- At most 16 sessions are open at once per device
+  (`DUNE_MAX_DEVICE_SESSIONS`); one more is accepted and closed at once with
+  code 1013 (try again later), so a browser can tell why.
+- A new connection must send `hello` within 10 seconds
+  (`DUNE_WS_HELLO_TIMEOUT_MS`), or it is closed with code 1008.
+- The server pings every connection every 30 seconds
+  (`DUNE_WS_PING_INTERVAL_MS`) and drops one that leaves 2 pings in a row
+  unanswered (`DUNE_WS_MISSED_PONGS`), so dead connections (a laptop that
+  went to sleep, a dropped network) free their slot.
+- A text message may be at most 1 MiB; a bigger one up to 2 MiB is answered
+  with close code 1009. A frame over 2 MiB is not read at all: the connection
+  is dropped without a close frame. At most 2 MiB is buffered per session.
+- On shutdown (`docker stop`) every session is closed with code 1001 (going
+  away) before the server exits; clients reconnect and resume.
 
 The address dune sees is the TCP peer. Behind Docker's port publishing that
 can be one shared address (the Docker gateway) for all clients, so they share
@@ -105,8 +139,8 @@ sends in that header, so a client cannot pick its own address.
   gateway of the compose network. `compose.yaml` pins that network to
   `172.30.42.0/24` with the gateway `172.30.42.1`, so set
   `DUNE_TRUSTED_PROXIES=172.30.42.1`, make the proxy set `X-Forwarded-For`
-  (Tailscale Serve does), and **publish the port on loopback only**
-  (`127.0.0.1:7420:7420` in `ports`). Otherwise traffic that Docker relays to
+  (Tailscale Serve does), and **keep the port published on loopback only**
+  (the default; leave `DUNE_BIND` unset). Otherwise traffic that Docker relays to
   the container (for example over IPv6) also arrives from the gateway, and
   any client could choose its address. If the subnet collides with another
   network on the host, set `DUNE_SUBNET` and `DUNE_GATEWAY` and trust the new
@@ -151,6 +185,12 @@ entry and empty entries. The numeric limits must be at least 1.
 | `DUNE_WS_COMMAND_BURST` | WebSocket commands per connection allowed back to back | `100` |
 | `DUNE_WS_COMMAND_PER_SEC` | WebSocket commands per connection and second after the burst | `20` |
 | `DUNE_PASSWORD_CHECKS` | Password checks (Argon2) running at once across all clients | `4` |
+| `DUNE_MAX_SESSIONS` | WebSocket sessions open at once across all devices | `256` |
+| `DUNE_MAX_DEVICE_SESSIONS` | WebSocket sessions open at once per device | `16` |
+| `DUNE_WS_HELLO_TIMEOUT_MS` | Milliseconds a new WebSocket may take to send `hello` | `10000` |
+| `DUNE_WS_PING_INTERVAL_MS` | Milliseconds between the server's WebSocket pings | `30000` |
+| `DUNE_WS_MISSED_PONGS` | Unanswered pings in a row after which a connection is dropped | `2` |
+| `DUNE_BIND` | Compose only: host address the port is published on | `127.0.0.1` |
 
 ## Volumes and the work folder
 

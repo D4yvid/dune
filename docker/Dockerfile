@@ -1,6 +1,13 @@
+# Base images are pinned by the digest of their multi-arch index (amd64 and
+# arm64), so a rebuild uses the same bytes until the pin is moved on purpose.
+# To update one, resolve the tag's current index digest and replace it here:
+#   docker buildx imagetools inspect rust:alpine | grep -m1 Digest
+#   docker buildx imagetools inspect nixos/nix:latest | grep -m1 Digest
+# then rebuild and run scripts/smoke-docker.sh.
+
 # Stage 1: a static (musl) dune binary. The Nix image has no FHS glibc, so a
 # glibc-linked binary would not start there.
-FROM rust:alpine AS build
+FROM rust:alpine@sha256:1906bb6dd3d6de828a5b0707f06fb35c1f1de4e79c3bceb0193df54e7caa6d32 AS build
 RUN apk add --no-cache build-base
 WORKDIR /src
 COPY Cargo.toml Cargo.lock ./
@@ -9,10 +16,10 @@ RUN cargo build --release --locked -p dune-daemon
 
 # Stage 2: the official Nix image. Nix runs as a multi-user daemon so the
 # `dune-agent` user can own a Nix profile (engine installs come later).
-FROM nixos/nix:latest
+FROM nixos/nix:latest@sha256:c6d705b3a31501522d4492c4c136d785618a593ea0f30a6be1cbf3e5d8e0fc90
 
 # nixos/nix ships a nixpkgs channel for root; point every user at it. This is
-# the image's channel at build time (unstable), not a pinned revision.
+# the channel inside the pinned image (unstable at the time it was built).
 ENV PATH=/usr/local/bin:/nix/var/nix/profiles/default/bin:/root/.nix-profile/bin \
     NIX_PATH=/nix/var/nix/profiles/per-user/root/channels \
     NIX_REMOTE=daemon \
