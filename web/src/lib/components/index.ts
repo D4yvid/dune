@@ -26,6 +26,7 @@ export { default as RichText } from './RichText.svelte';
 export { default as ChatMessage } from './ChatMessage.svelte';
 export { default as QuickTile } from './QuickTile.svelte';
 export { default as AgentPopover } from './AgentPopover.svelte';
+export { default as AgentProfile } from './AgentProfile.svelte';
 export { default as ApprovalCard } from './ApprovalCard.svelte';
 export { default as InboxCard } from './InboxCard.svelte';
 export { default as LimitRow } from './LimitRow.svelte';

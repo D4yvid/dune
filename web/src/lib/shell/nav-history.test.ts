@@ -1,28 +1,19 @@
 import { expect, test } from 'vitest';
 import { navHistory } from './nav-history.svelte.ts';
 
-const at = (index: number) => history.replaceState({ 'sveltekit:history': index }, '');
+const at = (historyIndex: number) =>
+  history.replaceState({ 'sveltekit:metadata': { historyIndex } }, '');
 
-test('back once a page is behind; forward only after going back; a new page drops the ones ahead', () => {
+test('back once a page is behind the one the app opened at', () => {
   at(4);
-  navHistory.track('enter');
-  expect([navHistory.canBack, navHistory.canForward]).toEqual([false, false]);
+  navHistory.track();
+  expect(navHistory.canBack).toBe(false);
 
   at(5);
-  navHistory.track('link');
-  at(6);
-  navHistory.track('link');
-  expect([navHistory.canBack, navHistory.canForward]).toEqual([true, false]);
-
-  at(5);
-  navHistory.track('popstate');
-  expect([navHistory.canBack, navHistory.canForward]).toEqual([true, true]);
-
-  at(6);
-  navHistory.track('goto');
-  expect(navHistory.canForward).toBe(false);
+  navHistory.track();
+  expect(navHistory.canBack).toBe(true);
 
   at(4);
-  navHistory.track('popstate');
-  expect([navHistory.canBack, navHistory.canForward]).toEqual([false, true]);
+  navHistory.track();
+  expect(navHistory.canBack).toBe(false);
 });

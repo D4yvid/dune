@@ -66,13 +66,18 @@ test('a channel route is a pushed level showing the thread', async () => {
   expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent('agents › WA login flow');
 });
 
-test("the inbox is a pushed level with only the project's items", async () => {
+test("the inbox is a pushed level: the project's overview, with its inbox", async () => {
   const { load } = await import('./[project]/inbox/+page.ts');
   const { default: Page } = await import('./[project]/inbox/+page.svelte');
   render(Page, { data: { project: 'club-device' } });
 
   expect(load({ params: { project: 'club-device' } }).pushed).toBe(true);
-  expect(screen.getByText('1 pending')).toBeInTheDocument();
+  expect(screen.getByRole('heading', { name: 'Inbox' })).toBeInTheDocument();
+  expect(
+    screen
+      .getAllByRole('link')
+      .some((a) => a.getAttribute('href')?.startsWith('/p/club-device/c/')),
+  ).toBe(true);
 });
 
 test('a doc is a pushed level showing the doc', async () => {

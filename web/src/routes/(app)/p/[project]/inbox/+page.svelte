@@ -1,8 +1,9 @@
 <script lang="ts">
-import InboxView from '#lib/project/InboxView.svelte';
+import ProjectOverview from '#lib/project/ProjectOverview.svelte';
 import ProjectGate from '#lib/project/ProjectGate.svelte';
 
 let { data }: { data: { project: string } } = $props();
 </script>
 
-<ProjectGate projectId={data.project}><InboxView projectId={data.project} /></ProjectGate>
+<!-- The project's inbox is its overview: what waits on the owner, beside who is working. -->
+<ProjectGate projectId={data.project}><ProjectOverview projectId={data.project} /></ProjectGate>

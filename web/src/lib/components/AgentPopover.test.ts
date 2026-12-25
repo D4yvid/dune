@@ -10,12 +10,15 @@ const tony = required(
   'Tony',
 );
 
-test('shows the profile, what the agent is doing and a way into its session', async () => {
+test('shows the profile, what the agent is doing, its latest steps and a way into its session', async () => {
   render(AgentPopover, {
     agent: tony,
     open: true,
     sessionHref: '/p/club-device/a/Tony',
-    now: 'Read(LinkState.kt)',
+    tail: [
+      { kind: 'note', icon: 'zap', text: 'check cancel' },
+      { kind: 'tool', name: 'read', summary: 'LinkState.kt', status: 'running' },
+    ],
     children: text('Tony avatar'),
   });
 
@@ -24,7 +27,8 @@ test('shows the profile, what the agent is doing and a way into its session', as
   expect(screen.getByText('claude · opus')).toBeInTheDocument();
   expect(screen.getByText('devbox')).toBeInTheDocument();
   expect(screen.getByText('12 lessons')).toBeInTheDocument();
-  expect(screen.getByText('Read(LinkState.kt)')).toBeInTheDocument();
+  expect(screen.getByText('check cancel')).toBeInTheDocument();
+  expect(screen.getByText('LinkState.kt')).toBeInTheDocument();
   expect(screen.getByRole('link', { name: 'Open session' })).toHaveAttribute(
     'href',
     '/p/club-device/a/Tony',

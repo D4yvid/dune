@@ -15,7 +15,7 @@ import PaneHeader from '../components/PaneHeader.svelte';
 import SeenLine from '../components/SeenLine.svelte';
 import NotFound from '../shell/NotFound.svelte';
 import { viewport } from '../shell/viewport.svelte.ts';
-import { sessionHref, sessionNow } from './sessions.ts';
+import { sessionHref, sessionTail } from './sessions.ts';
 import { liveWorkspace } from './live.svelte.ts';
 import { projectMentionables } from './mentionables.ts';
 import { teamTone } from './team-tone.ts';
@@ -94,7 +94,7 @@ $effect(() => {
 
 {#snippet card(agent: Agent | undefined, picture: Snippet)}
   {#if agent}
-    <AgentPopover {agent} sessionHref={sessionHref(projectId, agent.name)} now={sessionNow(agent)}>{@render picture()}</AgentPopover>
+    <AgentPopover {agent} sessionHref={sessionHref(projectId, agent.name)} tail={sessionTail(agent)}>{@render picture()}</AgentPopover>
   {:else}
     {@render picture()}
   {/if}

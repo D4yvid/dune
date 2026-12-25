@@ -24,7 +24,7 @@ let {
 <div class="row">
   {#if hover}{@render hover(picture)}{:else}{@render picture()}{/if}
   <div class="text">
-    <span class="name" data-hue={tone}>{agent.name}</span>
+    <span class="name" data-hue={tone} data-agent-card={agent.name}>{agent.name}</span>
     <span class="status">
       <span>{agent.activity ?? 'idle'}</span>
       {#if agent.machine}<span class="machine"><Icon name="server" /> {agent.machine}</span>{/if}
@@ -51,6 +51,7 @@ let {
 
   .name {
     color: var(--hue, var(--fg-bright));
+    cursor: pointer;
     line-height: 1.15;
   }
 

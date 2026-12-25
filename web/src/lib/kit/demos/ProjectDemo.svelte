@@ -2,6 +2,7 @@
 import { clubAgents, clubMessages } from '../../adapters/workspace-seed.ts';
 import { seedMachines } from '../../adapters/workspace-seed-more.ts';
 import AgentPopover from '../../components/AgentPopover.svelte';
+import AgentProfile from '../../components/AgentProfile.svelte';
 import ApprovalCard from '../../components/ApprovalCard.svelte';
 import Avatar from '../../components/Avatar.svelte';
 import InboxCard from '../../components/InboxCard.svelte';
@@ -87,9 +88,24 @@ const busy = seedMachines.filter((m) => m.used_by.length > 0);
   </div>
 </KitSection>
 
+<KitSection title="AgentProfile">
+  {#if tony}
+    <div style:width="320px">
+      <AgentProfile
+        agent={tony}
+        sessionHref="#"
+        tail={[
+          { kind: 'note', icon: 'zap', text: 'cancel may reset to IDLE' },
+          { kind: 'tool', name: 'read', summary: 'LinkState.kt', status: 'running' },
+        ]}
+      />
+    </div>
+  {/if}
+</KitSection>
+
 <KitSection title="AgentPopover">
   {#if tony}
-    <AgentPopover agent={tony} sessionHref="#" now="Read(LinkState.kt)">
+    <AgentPopover agent={tony} sessionHref="#" tail={[{ kind: 'tool', name: 'read', summary: 'LinkState.kt', status: 'running' }]}>
       <Avatar name={tony.name} src={tony.picture} size={32} status={tony.status} />
     </AgentPopover>
   {/if}

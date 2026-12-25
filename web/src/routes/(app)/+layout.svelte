@@ -16,6 +16,7 @@ import ViewOptionsPanel from '#lib/project/ViewOptionsPanel.svelte';
 import MachinePanel from '#lib/project/MachinePanel.svelte';
 import WorktreesPanel from '#lib/project/WorktreesPanel.svelte';
 import ProjectSidebar from '#lib/project/ProjectSidebar.svelte';
+import AgentCardHost from '#lib/project/AgentCardHost.svelte';
 import ConversationList from '#lib/shell/ConversationList.svelte';
 import SettingsNav from '#lib/shell/SettingsNav.svelte';
 import Rail from '#lib/shell/Rail.svelte';
@@ -53,10 +54,10 @@ let revision = $state(0);
 /** Whether an in-app page is behind this one (false when the app opened here). */
 let hasHistory = false;
 
-afterNavigate(({ from, type }) => {
+afterNavigate(({ from }) => {
   if (from) hasHistory = true;
 
-  navHistory.track(type);
+  navHistory.track();
 });
 
 function back() {
@@ -103,7 +104,12 @@ const railProjects = $derived.by(() => {
 
   return workspace.projects();
 });
-const HOME_PAGES: Record<string, string> = { '/(app)/new-chat': 'new', '/(app)/inbox': 'inbox' };
+// Home itself is a new chat: its start page, so New chat is the one selected.
+const HOME_PAGES: Record<string, string> = {
+  '/(app)': 'new',
+  '/(app)/new-chat': 'new',
+  '/(app)/inbox': 'inbox',
+};
 const chatId = $derived(HOME_PAGES[page.route.id ?? ''] ?? page.params.id ?? null);
 const inboxCount = $derived.by(() => {
   void revision;
@@ -175,6 +181,7 @@ const rightPanel = $derived.by(() => {
     {/snippet}
     {@render children()}
   </AppShell>
+  {#if projectId}<AgentCardHost {projectId} />{/if}
 {/if}
 
 <style>

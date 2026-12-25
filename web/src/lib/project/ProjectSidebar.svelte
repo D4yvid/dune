@@ -64,11 +64,8 @@ const toggle = (path: string) => {
   <header class="segment">
     <Avatar name={data.project?.name ?? projectId} src={data.project?.icon ?? null} size={22} />
     <span class="name">{data.project?.name ?? projectId}</span>
-    <button type="button" class="step" aria-label="Back" disabled={!navHistory.canBack} onclick={navHistory.back}
+    <button type="button" class="step" aria-label="Go back" title="Go back" disabled={!navHistory.canBack} onclick={navHistory.back}
       ><Icon name="chevron-left" /></button
-    >
-    <button type="button" class="step" aria-label="Forward" disabled={!navHistory.canForward} onclick={navHistory.forward}
-      ><Icon name="chevron-right" /></button
     >
     <a
       class={['cog', { active: activePath === `${base}/settings` }]}
@@ -82,7 +79,8 @@ const toggle = (path: string) => {
       Chat
     </SidebarItem>
   {/if}
-  <SidebarItem icon="inbox" href="{base}/inbox" active={activePath === `${base}/inbox`}>
+  <!-- Opening the project lands on its inbox (the overview), so Inbox is the one selected. -->
+  <SidebarItem icon="inbox" href="{base}/inbox" active={activePath === `${base}/inbox` || activePath === base}>
     Inbox
     {#snippet badge()}{#if data.inbox.length > 0}<Badge tone="red">{data.inbox.length}</Badge>{/if}{/snippet}
   </SidebarItem>

@@ -10,7 +10,7 @@ import { type IconName, iconPaths } from '../icons/paths.ts';
 import type { Agent } from '../proto/Agent.ts';
 import type { Machine } from '../proto/Machine.ts';
 import { pickerAgents } from '../home/agents.ts';
-import { sessionHref, sessionNow } from './sessions.ts';
+import { sessionHref, sessionTail } from './sessions.ts';
 import { liveWorkspace } from './live.svelte.ts';
 import { resetIn } from './reset-in.ts';
 import { teamTone } from './team-tone.ts';
@@ -70,7 +70,7 @@ const usersOf = (usedBy: string[]): Agent[] => data.agents.filter((a) => usedBy.
       {#each members as agent (agent.name)}
         <MemberRow {agent} tone={teamTone(team.icon)}>
           {#snippet hover(picture)}
-            <AgentPopover {agent} sessionHref={sessionHref(projectId, agent.name)} now={sessionNow(agent)}>{@render picture()}</AgentPopover>
+            <AgentPopover {agent} sessionHref={sessionHref(projectId, agent.name)} tail={sessionTail(agent)}>{@render picture()}</AgentPopover>
           {/snippet}
         </MemberRow>
       {/each}

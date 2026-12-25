@@ -1,7 +1,7 @@
 <script lang="ts">
 import { workItems, workspace } from '../adapters/index.ts';
 import Avatar from '../components/Avatar.svelte';
-import Icon from '../components/Icon.svelte';
+import InboxCard from '../components/InboxCard.svelte';
 import { liveWorkspace } from './live.svelte.ts';
 import { sessionHref } from './sessions.ts';
 import StateGlyph from './work/StateGlyph.svelte';
@@ -18,7 +18,13 @@ const data = $derived.by(() => {
 
   return {
     project: workspace.project(projectId),
-    inbox: workspace.inbox(projectId),
+    inbox: workspace.inbox(projectId).map((item) => {
+      const threads = workspace.threads(projectId);
+      const thread = threads.find((t) => t.id === item.thread_id);
+      const channel = threads.find((t) => t.id === thread?.parent);
+
+      return { item, where: `#${[channel?.title, thread?.title].filter(Boolean).join(' › ')}` };
+    }),
     working: agents.filter((a) => a.status === 'working' || a.status === 'waiting_owner'),
     agents: agents.length,
     open: items.filter((w) => w.state !== 'done').length,
@@ -31,11 +37,12 @@ const base = $derived(`/p/${projectId}`);
 </script>
 
 <div class="overview">
+<div class="inner">
   <header class="title">
     <Avatar name={data.project?.name ?? projectId} src={data.project?.icon ?? null} size={48} />
     <div>
       <h1>{data.project?.name ?? projectId}</h1>
-      <p class="hint">Pick something on the left. Esc brings you back here.</p>
+      <p class="hint">Pick something on the left; Esc brings you back here.</p>
     </div>
   </header>
 
@@ -48,10 +55,12 @@ const base = $derived(`/p/${projectId}`);
 
   {#if data.inbox.length > 0}
     <section>
-      <h2>Waiting on you</h2>
-      {#each data.inbox as item (item.id)}
-        <a class="row" href="{base}/c/{item.thread_id}"><Icon name="inbox" /><span class="text">{item.title}</span></a>
-      {/each}
+      <h2>Inbox</h2>
+      <div class="cards">
+        {#each data.inbox as { item, where } (item.id)}
+          <InboxCard kind={item.kind} title={item.title} summary={item.summary} href="{base}/c/{item.thread_id}" {where} />
+        {/each}
+      </div>
     </section>
   {/if}
 
@@ -59,7 +68,7 @@ const base = $derived(`/p/${projectId}`);
     <section>
       <h2>Working now</h2>
       {#each data.working as agent (agent.name)}
-        <a class="row" href={sessionHref(projectId, agent.name)}>
+        <a class="row" href={sessionHref(projectId, agent.name)} data-agent-hover={agent.name}>
           <Avatar name={agent.name} src={agent.picture} size={18} />
           <span class="text">{agent.name}</span>
           <span class="dim">{agent.activity ?? agent.role}</span>
@@ -82,19 +91,30 @@ const base = $derived(`/p/${projectId}`);
     </section>
   {/if}
 </div>
+</div>
 
 <style>
+  /* Centred both ways; auto margins, not centring, so a tall overview still scrolls from its top. */
   .overview {
     display: flex;
     flex: 1;
+    min-height: 0;
+    padding: var(--space-8) var(--space-7);
+    overflow-y: auto;
+  }
+
+  .inner {
+    display: flex;
     flex-direction: column;
     gap: var(--space-7);
     width: 100%;
     max-width: 720px;
-    min-height: 0;
-    margin: 0 auto;
-    padding: var(--space-8) var(--space-7);
-    overflow-y: auto;
+    margin: auto;
+  }
+
+  .cards {
+    display: grid;
+    gap: var(--space-4);
   }
 
   .title {
@@ -127,20 +147,22 @@ const base = $derived(`/p/${projectId}`);
     background: var(--bg-dim);
   }
 
-  dt {
-    font-size: var(--text-small);
-  }
 
   dd {
     margin: 0;
     color: var(--fg-bright);
   }
 
+  /* Each list is a card of its own; the whole overview keeps the one body size. */
+  section {
+    padding: var(--space-5);
+    border: 1px solid var(--bg3);
+    background: var(--bg-dim);
+  }
+
   h2 {
-    margin-bottom: var(--space-3);
-    font-size: var(--text-small);
-    letter-spacing: 0.05em;
-    text-transform: uppercase;
+    margin-bottom: var(--space-4);
+    font-size: var(--text);
   }
 
   .row {
@@ -154,7 +176,7 @@ const base = $derived(`/p/${projectId}`);
   }
 
   .row:hover {
-    background: var(--bg1);
+    background: var(--bg2);
     color: var(--fg-bright);
   }
 
