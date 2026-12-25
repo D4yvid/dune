@@ -152,6 +152,13 @@ fn spawner(
     projects_root: Option<PathBuf>,
     data_dir: &Path,
 ) -> anyhow::Result<Option<Arc<dyn Spawner>>> {
+    if projects_root
+        .as_deref()
+        .is_some_and(|root| root.as_os_str().is_empty())
+    {
+        anyhow::bail!("--projects-root must not be empty");
+    }
+
     if launcher.is_some() && unsandboxed {
         anyhow::bail!("--launcher and --unsandboxed-agents exclude each other: pick one");
     }
@@ -276,5 +283,14 @@ mod tests {
             .unwrap();
 
         assert_eq!(spawner.projects_root(), Some(Path::new("/work")));
+    }
+
+    #[test]
+    fn an_empty_projects_root_is_refused() {
+        for launcher in [Some(PathBuf::from("/run/l.sock")), None] {
+            let refused = spawner(launcher, true, Some(PathBuf::new()), Path::new("/d"));
+
+            assert!(refused.is_err());
+        }
     }
 }

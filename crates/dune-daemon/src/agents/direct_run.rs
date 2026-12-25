@@ -15,9 +15,9 @@ const LOG: &str = "hold.log";
 const READY_LIMIT: Duration = Duration::from_secs(10);
 const POLL: Duration = Duration::from_millis(50);
 const TAIL_LINES: usize = 20;
-/// How much of a command's stderr is kept in memory.
 /// How long stderr gets to reach EOF once the command's group has been killed.
 const DRAIN_GRACE: Duration = Duration::from_secs(1);
+/// How much of a command's stderr is kept in memory.
 const CAPTURE_BYTES: usize = 64 << 10;
 
 /// How much of a failed command's output is shown.
@@ -61,7 +61,11 @@ pub async fn run(argv: &[&OsStr], limit: Duration) -> Result<(), RunFailure> {
     let waited = tokio::time::timeout(limit, child.wait()).await;
 
     // Whatever ended the command, its group goes too: a background helper (an ssh control
-    // master, say) must not outlive it or keep stderr open.
+    // master, say) must not outlive it or keep stderr open. The leader is already reaped here
+    // (tokio's `wait`), so the pgid could in theory belong to someone else; that needs the pid to
+    // be recycled within microseconds while no group member keeps it reserved, and a live
+    // helper is exactly what keeps it reserved. The launcher's kill-before-reap
+    // (`wait_exited_without_reaping`) is blocking and cannot share tokio's child, so this stays.
     if let Some(pid) = pid {
         let _ = dune_acp::process::kill_group(pid);
     }

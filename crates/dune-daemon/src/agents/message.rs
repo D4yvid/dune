@@ -30,6 +30,10 @@ pub(super) fn client_message(message: &str, root: Option<&Path>) -> String {
 
 /// Replaces `root` with `<projects>` where it is followed by `/` or the end of the text.
 fn hide_root(message: &str, root: &str) -> String {
+    if root.is_empty() {
+        return message.to_owned();
+    }
+
     let mut out = String::with_capacity(message.len());
     let mut rest = message;
 

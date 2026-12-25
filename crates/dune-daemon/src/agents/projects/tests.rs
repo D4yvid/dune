@@ -128,3 +128,16 @@ async fn the_list_counts_working_and_waiting_sessions_per_project() {
 
     assert_eq!(counts, [("a", 2, 1), ("b", 1, 0)]);
 }
+
+#[test]
+fn an_empty_root_leaves_the_message_unchanged() {
+    let (sent, received) = std::sync::mpsc::channel();
+
+    std::thread::spawn(move || {
+        let _ = sent.send(client_message("in /a/b", Some(Path::new(""))));
+    });
+
+    let shown = received.recv_timeout(std::time::Duration::from_secs(2));
+
+    assert_eq!(shown.as_deref(), Ok("in /a/b"));
+}
