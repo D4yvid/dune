@@ -338,7 +338,9 @@ docker compose exec -u dune-agent -e HOME=/home/dune-agent dune \
   nix profile add --profile /nix/var/nix/profiles/per-user/dune-agent/profile nixpkgs#codex
 ```
 
-Unfree packages are allowed in the image. `/nix` is not a volume, so an
+The install downloads from the Nix cache (`cache.nixos.org`, `channels.nixos.org`),
+so the container needs network access; the same goes for `scripts/smoke-docker.sh`,
+which installs a small package this way. Unfree packages are allowed in the image. `/nix` is not a volume, so an
 upgrade (a new image) drops the engines: install them again.
 
 ### Log in
@@ -366,15 +368,24 @@ the launcher creates it with the first session otherwise.
 
 There is no UI yet. `dune client` is a debug client: it logs in with the owner
 password, reads one JSON command per line on stdin and prints every server
-event as one JSON line. It keeps its device token in `--token-file`, so the
-password is only needed the first time (`--password-stdin` reads it from the
-first stdin line).
+event as one JSON line. It speaks plain HTTP only, so run it inside the
+container (`--url` defaults to `http://127.0.0.1:7420`; `https://` and `wss://`
+are refused). It keeps its device token in `--token-file`, so the password is
+only needed the first time, or when the stored token was revoked.
+`--password-stdin` reads it from the first stdin line (and always consumes that
+line). A stdin line that is not a command is reported on stderr as `not a
+command (line N)`, without its text; the client goes on and exits non-zero at
+the end.
+
+Keep the password off the shell command line (history): read it without echo.
 
 ```sh
-printf '%s\n' 'my password' \
+read -rs -p 'Owner password: ' DUNE_PW; echo
+printf '%s\n' "$DUNE_PW" \
   '{"kind":"engine.profile.add","name":"claude-code","engine":"claude-code","account":"default","model":null,"command":null}' \
   '{"kind":"project.create","name":"demo"}' \
   | docker compose exec -T -u dune dune dune client --token-file /tmp/dune-token --password-stdin
+unset DUNE_PW
 ```
 
 The replies carry the new profile and project ids. Start and drive a session
