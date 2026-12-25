@@ -314,6 +314,87 @@ root it logs this warning once: `container root is host root: /proc/sys is
 writable from the container; use rootless Docker or userns-remap`. See
 "Security options" below.
 
+## Agents
+
+An agent session runs an engine (Claude Code, Codex or any command that speaks
+ACP) as `dune-agent` inside a bubblewrap sandbox; "The launcher" above says
+what a sandbox sees. dune does not install engines yet (engine installation
+from the UI comes with the agent services plan), so install and log in by
+hand.
+
+### Install an engine
+
+Sandboxes find engines on `/nix/var/nix/profiles/per-user/dune-agent/profile/bin`
+(then the image's default profile), so install into that profile, as the agent
+user, with its home set. Create the profile's folder first, as root: it is gone
+after an upgrade, like the engines, and `/nix/var/nix/profiles/per-user` is
+only writable by root once Nix has touched it.
+
+```sh
+docker compose exec dune install -d -o dune-agent -g dune-agent /nix/var/nix/profiles/per-user/dune-agent
+docker compose exec -u dune-agent -e HOME=/home/dune-agent dune \
+  nix profile add --profile /nix/var/nix/profiles/per-user/dune-agent/profile nixpkgs#claude-code
+docker compose exec -u dune-agent -e HOME=/home/dune-agent dune \
+  nix profile add --profile /nix/var/nix/profiles/per-user/dune-agent/profile nixpkgs#codex
+```
+
+Unfree packages are allowed in the image. `/nix` is not a volume, so an
+upgrade (a new image) drops the engines: install them again.
+
+### Log in
+
+An engine account is a folder, `/home/dune-agent/.config/dune/accounts/<name>`
+(in the `dune-agent-home` volume, so logins survive upgrades). A profile names
+its account (use `default` when you have one) and the sandbox exposes only
+that folder, as `CLAUDE_CONFIG_DIR` for Claude Code and `CODEX_HOME` for
+Codex. Log in to it by hand, in a terminal, with the same variable:
+
+```sh
+docker compose exec -it -u dune-agent -e HOME=/home/dune-agent \
+  -e CLAUDE_CONFIG_DIR=/home/dune-agent/.config/dune/accounts/default \
+  dune /nix/var/nix/profiles/per-user/dune-agent/profile/bin/claude
+docker compose exec -it -u dune-agent -e HOME=/home/dune-agent \
+  -e CODEX_HOME=/home/dune-agent/.config/dune/accounts/default \
+  dune /nix/var/nix/profiles/per-user/dune-agent/profile/bin/codex login
+```
+
+Create the folder first if it does not exist
+(`mkdir -p /home/dune-agent/.config/dune/accounts/default` as `dune-agent`);
+the launcher creates it with the first session otherwise.
+
+### Create a profile and a session
+
+There is no UI yet. `dune client` is a debug client: it logs in with the owner
+password, reads one JSON command per line on stdin and prints every server
+event as one JSON line. It keeps its device token in `--token-file`, so the
+password is only needed the first time (`--password-stdin` reads it from the
+first stdin line).
+
+```sh
+printf '%s\n' 'my password' \
+  '{"kind":"engine.profile.add","name":"claude-code","engine":"claude-code","account":"default","model":null,"command":null}' \
+  '{"kind":"project.create","name":"demo"}' \
+  | docker compose exec -T -u dune dune dune client --token-file /tmp/dune-token --password-stdin
+```
+
+The replies carry the new profile and project ids. Start and drive a session
+with them (the engines are `claude-code`, `codex` and `acp-command`; the last
+one takes `"command":["…"]`, for example `["dune","acp","fake"]` for the
+scripted test agent):
+
+```sh
+printf '%s\n' '{"kind":"session.start","profile_id":"<profile id>","project_id":"<project id>","title":null,"prompt":"hello"}' \
+  | docker compose exec -T -u dune dune dune client --token-file /tmp/dune-token
+```
+
+At the end of stdin the client waits up to 10 seconds for the replies still
+outstanding, not for events: keep stdin open (`(printf …; sleep 30) | …`) to
+watch a turn. Other commands: `session.prompt`, `session.steer`,
+`session.stop`, `session.close`, `session.list`, `session.transcript`.
+
+A session whose engine is not installed for the agent user ends in the
+`error` state with `<engine> is not installed for the agent user`.
+
 ## Security options
 
 Each agent runs as `dune-agent` inside a bubblewrap sandbox. The sandbox has

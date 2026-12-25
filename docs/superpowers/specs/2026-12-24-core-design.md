@@ -2,7 +2,11 @@
 
 Status: approved by the owner (2026-12-24)
 Design: `docs/DESIGN.md` (the system design this spec details)
-Plans: `docs/superpowers/plans/2026-12-24-foundation.md` (plan 1 of 3); agents and machines plans follow.
+Plans (milestone 1 is 4 plans):
+- plan 1, foundation: `docs/superpowers/plans/2026-12-24-foundation.md` (merged);
+- plan 2, agent runtime: `docs/superpowers/plans/2026-12-25-agents.md` (launcher, holders, ACP client, Claude and Codex adapters, sessions, projects, debug client);
+- plan 3, agent services: process registry, MCP and search tools, engine install via Nix, `/init`, quota, worktrees, Antigravity;
+- plan 4, machines: `dune node`, PTY tasks, `run_task`, environment history, guard.
 
 ## 1. Scope
 

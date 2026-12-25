@@ -552,7 +552,7 @@ A dune instance that is not set up yet opens an onboarding flow in the frontend 
 
 Everything chosen here can be changed later from settings: add or remove engines, languages and tools at any time, globally or per project.
 
-API: `onboarding.state`, `onboarding.claim`, `engine.available|install|remove`, `tool.available|install|remove`, `engine.login.start|input|cancel` with live events for install progress and login state (`url_ready`, `code_needed`, `logged_in`, `failed`). Builds on plan 2 (engines, PTY) and plan 3 (task terminals); it gets its own plan after them.
+API: `onboarding.state`, `onboarding.claim`, `engine.available|install|remove`, `tool.available|install|remove`, `engine.login.start|input|cancel` with live events for install progress and login state (`url_ready`, `code_needed`, `logged_in`, `failed`). Builds on plan 3 (agent services: engine installation through Nix) and plan 4 (machines: PTY task terminals); it gets its own plan after them.
 
 ## 26. Milestones
 
