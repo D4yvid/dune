@@ -7,6 +7,8 @@ mod work;
 use dune_proto::model::inbox::{InboxItem, InboxKind};
 use dune_proto::model::machine::{Machine, MachineKind, MachineUsage};
 use dune_proto::model::project::Project;
+use dune_proto::model::team::{Agent, AgentStatus, Team};
+use std::sync::Arc;
 
 use super::Fixtures;
 
@@ -31,32 +33,49 @@ pub(super) fn v9() -> Fixtures {
     let (teams, agents) = teams::teams_and_agents();
     let (threads, messages) = threads::threads_and_messages();
 
+    let inbox = inbox();
+
     Fixtures {
-        projects: projects(),
+        projects: projects(&teams, &agents, &inbox),
         teams,
         agents,
         threads,
         messages,
-        inbox: inbox(),
+        posted: Arc::default(),
+        inbox,
         work_items: work::work_items(),
         machines: machines(),
     }
 }
 
-fn projects() -> Vec<Project> {
-    let project = |id: &str, pending, working| Project {
+/// The projects, with their sidebar counters derived from the scenario: the
+/// inbox items waiting on the owner and the agents whose status is `Working`.
+fn projects(teams: &[Team], agents: &[Agent], inbox: &[InboxItem]) -> Vec<Project> {
+    let working_in = |project: &str| {
+        agents
+            .iter()
+            .filter(|a| a.status == AgentStatus::Working)
+            .filter(|a| {
+                teams
+                    .iter()
+                    .any(|t| t.id == a.team_id && t.project_id == project)
+            })
+            .count()
+    };
+    let project = |id: &str| Project {
         id: text(id),
         name: text(id),
         icon: None,
-        pending_for_owner: pending,
-        agents_working: working,
+        pending_for_owner: count(inbox.iter().filter(|i| i.project_id == id).count()),
+        agents_working: count(working_in(id)),
     };
 
-    vec![
-        project("club-device", 1, 0),
-        project("dune", 0, 1),
-        project("infra", 1, 0),
-    ]
+    vec![project("club-device"), project("dune"), project("infra")]
+}
+
+/// Counters are tiny; saturate instead of casting.
+fn count(n: usize) -> u32 {
+    u32::try_from(n).unwrap_or(u32::MAX)
 }
 
 fn inbox() -> Vec<InboxItem> {

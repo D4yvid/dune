@@ -40,7 +40,7 @@ impl Store {
         let mut conn = Connection::open(path)?;
 
         migrate::migrate(&mut conn)?;
-        conn.pragma_update(None, "journal_mode", "WAL")?;
+        enable_wal(&conn)?;
 
         Ok(Self {
             path: path.to_owned(),
@@ -61,6 +61,20 @@ impl Store {
         T: Send + 'static,
     {
         self.writer.run(f).await
+    }
+}
+
+/// Switches to write-ahead logging and verifies SQLite agreed; the pragma
+/// answers with the mode actually in force (for example `memory` or `delete`
+/// when WAL is not possible), and running without WAL is not supported.
+fn enable_wal(conn: &Connection) -> Result<(), StoreError> {
+    let mode: String =
+        conn.pragma_update_and_check(None, "journal_mode", "WAL", |row| row.get(0))?;
+
+    if mode.eq_ignore_ascii_case("wal") {
+        Ok(())
+    } else {
+        Err(StoreError::WalUnavailable(mode))
     }
 }
 
@@ -91,5 +105,29 @@ fn take_lock(path: &Path) -> Result<File, StoreError> {
         Ok(()) => Ok(file),
         Err(fs4::TryLockError::WouldBlock) => Err(StoreError::Locked),
         Err(fs4::TryLockError::Error(err)) => Err(err.into()),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn wal_refused_by_sqlite_is_an_error() {
+        // An in-memory database cannot use WAL and answers `memory`.
+        let conn = Connection::open_in_memory().unwrap();
+
+        assert!(matches!(
+            enable_wal(&conn),
+            Err(StoreError::WalUnavailable(mode)) if mode == "memory"
+        ));
+    }
+
+    #[test]
+    fn wal_is_enabled_on_a_file_database() {
+        let dir = tempfile::tempdir().unwrap();
+        let conn = Connection::open(dir.path().join("t.db")).unwrap();
+
+        enable_wal(&conn).unwrap();
     }
 }

@@ -37,7 +37,8 @@ pub struct Subscription {
 
 #[derive(Debug)]
 struct State {
-    next_seq: u64,
+    /// Sequence number of the latest envelope, 0 if none.
+    head: u64,
     ring: VecDeque<Envelope>,
 }
 
@@ -63,7 +64,7 @@ impl Hub {
         let capacity = capacity.max(1);
         let (tx, _) = broadcast::channel(capacity);
         let state = State {
-            next_seq: 1,
+            head: 0,
             ring: VecDeque::with_capacity(capacity),
         };
 
@@ -78,31 +79,41 @@ impl Hub {
     }
 
     /// Assigns the next sequence number, stores the envelope and broadcasts
-    /// it. Runs under the lock so sequence order equals broadcast order.
-    pub fn publish(&self, event: Event) -> Envelope {
+    /// it, returning the number. Runs under the lock so sequence order equals
+    /// broadcast order.
+    ///
+    /// Returns only the sequence so the envelope is cloned once (ring plus
+    /// broadcast) instead of twice. If the counter would overflow `u64` (not
+    /// reachable in practice: 2^64 events) it saturates at `u64::MAX`, so
+    /// later events repeat that number rather than wrapping to a small one
+    /// that resumes would treat as old.
+    pub fn publish(&self, event: Event) -> u64 {
         let mut state = self.lock();
+        let seq = state.head.saturating_add(1);
         let envelope = Envelope {
             v: ENVELOPE_VERSION,
-            seq: state.next_seq,
+            seq,
             ts: now_ms(),
             event,
         };
 
-        state.next_seq += 1;
+        state.head = seq;
+
         if state.ring.len() == self.inner.capacity {
             state.ring.pop_front();
         }
+
         state.ring.push_back(envelope.clone());
         // An error only means nobody is listening, which is fine.
-        let _ = self.inner.tx.send(envelope.clone());
+        let _ = self.inner.tx.send(envelope);
 
-        envelope
+        seq
     }
 
     /// Sequence number of the latest published envelope, 0 if none.
     #[must_use]
     pub fn head_seq(&self) -> u64 {
-        self.lock().next_seq - 1
+        self.lock().head
     }
 
     /// Id of the daemon run this hub's sequence numbers belong to.
@@ -134,7 +145,7 @@ impl Hub {
     pub fn subscribe(&self, resume_from: Option<u64>) -> Subscription {
         let state = self.lock();
         let live = self.inner.tx.subscribe();
-        let head = state.next_seq - 1;
+        let head = state.head;
         let backlog = match resume_from {
             None => Backlog::Replay(Vec::new()),
             Some(seq) => replay_after(&state.ring, seq, head),
@@ -163,9 +174,9 @@ fn replay_after(ring: &VecDeque<Envelope>, seq: u64, head: u64) -> Backlog {
         return Backlog::Replay(Vec::new());
     }
     // `seq < head` means the ring is not empty.
-    let oldest = ring.front().map_or(head + 1, |e| e.seq);
+    let oldest = ring.front().map_or(head.saturating_add(1), |e| e.seq);
 
-    if seq + 1 < oldest {
+    if seq.saturating_add(1) < oldest {
         return Backlog::Resync { head_seq: head };
     }
 
@@ -178,4 +189,23 @@ pub(crate) fn now_ms() -> u64 {
         .map_or(0, |d| d.as_millis());
 
     u64::try_from(millis).unwrap_or(u64::MAX)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_sequence_saturates_instead_of_wrapping() {
+        let hub = Hub::new(4, "run".into());
+
+        hub.lock().head = u64::MAX - 1;
+
+        let seqs: Vec<u64> = (0..3)
+            .map(|_| hub.publish(Event::Resync { head_seq: 0 }))
+            .collect();
+
+        assert_eq!(seqs, vec![u64::MAX, u64::MAX, u64::MAX]);
+        assert_eq!(hub.head_seq(), u64::MAX);
+    }
 }

@@ -20,6 +20,8 @@ use tokio_tungstenite::tungstenite::http::{HeaderValue, Request};
 use tokio_tungstenite::tungstenite::{self, Message};
 use tokio_tungstenite::{MaybeTlsStream, WebSocketStream};
 
+pub mod fixtures;
+
 pub const PASSWORD: &str = "correct horse";
 pub const ALLOWED_ORIGIN: &str = "https://dune.example";
 const TIMEOUT: Duration = Duration::from_secs(5);

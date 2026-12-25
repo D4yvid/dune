@@ -3,45 +3,12 @@
 mod support;
 
 use std::collections::HashSet;
-use std::time::{Duration, Instant};
 
 use dune_proto::model::channel::MessagePart;
-use dune_proto::{Command, Event, Reply};
-use support::{WsClient, start};
-
-async fn connected() -> (support::TestServer, WsClient) {
-    let (server, ws, _) = connected_with_run().await;
-
-    (server, ws)
-}
-
-/// Like `connected`, also returning the `run_id` from the welcome.
-async fn connected_with_run() -> (support::TestServer, WsClient, String) {
-    let server = start(true).await;
-    let token = server.login("fixtures").await;
-    let mut ws = server.ws(&token).await;
-    let run_id = ws.hello(None).await.run_id;
-
-    (server, ws, run_id)
-}
-
-fn list_threads(project: &str) -> Command {
-    Command::ThreadList {
-        project_id: project.to_owned(),
-    }
-}
-
-async fn wa_thread_id(ws: &mut WsClient) -> String {
-    let Reply::ThreadList { threads } = ws.request("t", list_threads("club-device")).await else {
-        panic!("expected thread.list");
-    };
-
-    threads
-        .into_iter()
-        .find(|t| t.title == "WA login flow")
-        .expect("WA login flow thread")
-        .id
-}
+use dune_proto::model::team::AgentStatus;
+use dune_proto::{Command, Reply};
+use support::fixtures::{connected, list_threads, wa_thread_id};
+use support::start;
 
 #[tokio::test]
 async fn welcome_flags_fixtures_mode() {
@@ -61,8 +28,46 @@ async fn project_list_returns_the_three_v9_projects() {
     let names: Vec<&str> = projects.iter().map(|p| p.name.as_str()).collect();
 
     assert_eq!(names, ["club-device", "dune", "infra"]);
-    assert_eq!(projects[0].pending_for_owner, 1);
-    assert_eq!(projects[1].agents_working, 1);
+}
+
+#[tokio::test]
+async fn project_counters_are_derived_from_agents_and_the_inbox() {
+    let (_server, mut ws) = connected().await;
+    let Reply::ProjectList { projects } = ws.request("p", Command::ProjectList).await else {
+        panic!("expected project.list");
+    };
+    let Reply::InboxList { items } = ws.request("i", Command::InboxList).await else {
+        panic!("expected inbox.list");
+    };
+
+    for project in &projects {
+        let pending = items.iter().filter(|i| i.project_id == project.id).count();
+        let command = Command::TeamList {
+            project_id: project.id.clone(),
+        };
+        let Reply::TeamList { agents, .. } = ws.request("t", command).await else {
+            panic!("expected team.list");
+        };
+        let working = agents
+            .iter()
+            .filter(|a| a.status == AgentStatus::Working)
+            .count();
+
+        assert_eq!(
+            project.pending_for_owner,
+            u32::try_from(pending).unwrap(),
+            "{}",
+            project.id
+        );
+        assert_eq!(
+            project.agents_working,
+            u32::try_from(working).unwrap(),
+            "{}",
+            project.id
+        );
+    }
+
+    assert_eq!(projects[0].agents_working, 3);
 }
 
 #[tokio::test]
@@ -207,60 +212,4 @@ async fn machine_and_work_item_lists_match_the_scenario() {
     let states: HashSet<_> = items.iter().map(|i| format!("{:?}", i.state)).collect();
 
     assert_eq!(states.len(), 6);
-}
-
-#[tokio::test]
-async fn script_emits_live_machine_and_agent_updates() {
-    let (_server, mut ws) = connected().await;
-    let deadline = Instant::now() + Duration::from_secs(1);
-    let (mut machine, mut agent) = (false, false);
-
-    while !(machine && agent) {
-        assert!(Instant::now() < deadline, "no live updates within 1 s");
-
-        match ws.next_envelope().await.event {
-            Event::MachineUpdated(_) => machine = true,
-            Event::AgentUpdated(_) => agent = true,
-            _ => {}
-        }
-    }
-}
-
-#[tokio::test]
-async fn resume_with_the_same_run_replays_script_events() {
-    let (server, mut ws, run_id) = connected_with_run().await;
-    let token = server.login("second").await;
-    let first = ws.next_envelope().await;
-    let second = ws.next_envelope().await;
-    let third = ws.next_envelope().await;
-
-    assert_eq!(second.seq, first.seq + 1);
-
-    let mut other = server.ws(&token).await;
-    let welcome = other.resume(Some(second.seq), Some(&run_id)).await;
-
-    assert_eq!(welcome.run_id, run_id);
-    assert_eq!(other.next_envelope().await.seq, third.seq);
-}
-
-/// A `seq` from another daemon run means nothing here: resync instead.
-#[tokio::test]
-async fn resume_with_another_or_no_run_resyncs() {
-    let (server, mut ws) = connected().await;
-    let token = server.login("second").await;
-    let seen = ws.next_envelope().await;
-
-    for resume_run in [Some("an-earlier-run"), None] {
-        let mut other = server.ws(&token).await;
-
-        other.resume(Some(seen.seq), resume_run).await;
-        let envelope = other.next_envelope().await;
-
-        assert_eq!(envelope.seq, 0, "resume_run {resume_run:?}");
-        assert!(
-            matches!(envelope.event, Event::Resync { head_seq } if head_seq >= seen.seq),
-            "expected resync for {resume_run:?}, got {:?}",
-            envelope.event
-        );
-    }
 }

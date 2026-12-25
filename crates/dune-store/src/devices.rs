@@ -62,6 +62,7 @@ pub fn device_by_token_hash(
 pub fn list_devices(conn: &Connection) -> Result<Vec<DeviceRow>, StoreError> {
     let sql =
         format!("SELECT {COLUMNS} FROM devices WHERE revoked_at IS NULL ORDER BY created_at, id");
+
     let mut stmt = conn.prepare(&sql)?;
     let mut rows = stmt.query([])?;
     let mut devices = Vec::new();

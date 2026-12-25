@@ -111,3 +111,83 @@ async fn new_database_files_are_private_to_the_owner() {
     }
     drop(store);
 }
+
+#[test]
+fn backup_includes_committed_rows_still_in_the_wal() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("dune.db");
+    let conn = Connection::open(&path).unwrap();
+
+    conn.pragma_update(None, "journal_mode", "WAL").unwrap();
+    conn.pragma_update(None, "wal_autocheckpoint", 0).unwrap();
+    conn.execute_batch("CREATE TABLE dummy (x INTEGER); INSERT INTO dummy VALUES (42);")
+        .unwrap();
+
+    // `conn` stays open, so the row lives only in the -wal file.
+    let store = Store::open(&path).unwrap();
+    drop(store);
+
+    let backup = Connection::open(dir.path().join("dune.db.bak-v0")).unwrap();
+    let x: i64 = backup
+        .query_row("SELECT x FROM dummy", [], |row| row.get(0))
+        .unwrap();
+
+    assert_eq!(x, 42);
+    drop(conn);
+}
+
+#[test]
+fn backup_is_private_to_the_owner() {
+    use std::os::unix::fs::PermissionsExt;
+
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("dune.db");
+    let conn = Connection::open(&path).unwrap();
+
+    conn.execute_batch("CREATE TABLE dummy (x INTEGER);")
+        .unwrap();
+    drop(conn);
+    drop(Store::open(&path).unwrap());
+
+    let mode = std::fs::metadata(dir.path().join("dune.db.bak-v0"))
+        .unwrap()
+        .permissions()
+        .mode();
+
+    assert_eq!(mode & 0o077, 0, "backup has mode {mode:o}");
+}
+
+#[test]
+fn database_runs_in_wal_mode_with_reader_busy_timeout() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("dune.db");
+    let store = Store::open(&path).unwrap();
+    let reader = store.reader().unwrap();
+    let mode: String = reader
+        .pragma_query_value(None, "journal_mode", |row| row.get(0))
+        .unwrap();
+    let timeout: i64 = reader
+        .pragma_query_value(None, "busy_timeout", |row| row.get(0))
+        .unwrap();
+
+    assert_eq!(mode, "wal");
+    assert_eq!(timeout, 5000);
+}
+
+#[test]
+fn a_leftover_backup_is_replaced() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("dune.db");
+    let conn = Connection::open(&path).unwrap();
+
+    conn.execute_batch("CREATE TABLE dummy (x INTEGER);")
+        .unwrap();
+    drop(conn);
+    std::fs::write(dir.path().join("dune.db.bak-v0"), b"stale").unwrap();
+
+    drop(Store::open(&path).unwrap());
+
+    let backup = Connection::open(dir.path().join("dune.db.bak-v0")).unwrap();
+
+    backup.execute_batch("SELECT x FROM dummy").unwrap();
+}

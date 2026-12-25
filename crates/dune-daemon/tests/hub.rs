@@ -28,7 +28,7 @@ fn seqs(backlog: Backlog) -> Vec<u64> {
 #[test]
 fn seq_starts_at_one_and_increments() {
     let hub = Hub::new(8, RUN.into());
-    let got: Vec<u64> = (0..3).map(|n| hub.publish(event(n)).seq).collect();
+    let got: Vec<u64> = (0..3).map(|n| hub.publish(event(n))).collect();
 
     assert_eq!(got, vec![1, 2, 3]);
     assert_eq!(hub.head_seq(), 3);
@@ -90,7 +90,7 @@ async fn live_receives_after_subscribe() {
 
     let received = sub.live.recv().await.unwrap();
 
-    assert_eq!(received.seq, published.seq);
+    assert_eq!(received.seq, published);
 }
 
 #[test]
@@ -122,4 +122,70 @@ fn no_resume_point_ignores_the_run() {
         hub.resume(None, Some("run-b")).backlog,
         Backlog::Replay(vec![])
     );
+}
+
+#[test]
+fn resume_two_before_the_oldest_resyncs_and_one_before_replays() {
+    // Capacity 4 after 10 events keeps seq 7..=10, so the oldest is 7.
+    let hub = hub_with(4, 10);
+
+    assert_eq!(
+        hub.subscribe(Some(5)).backlog,
+        Backlog::Resync { head_seq: 10 }
+    );
+    assert_eq!(seqs(hub.subscribe(Some(6)).backlog), vec![7, 8, 9, 10]);
+}
+
+#[test]
+fn resume_just_past_the_head_resyncs() {
+    let hub = hub_with(8, 3);
+
+    assert_eq!(
+        hub.subscribe(Some(4)).backlog,
+        Backlog::Resync { head_seq: 3 }
+    );
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn backlog_plus_live_covers_every_seq_exactly_once_under_concurrent_publishing() {
+    const PUBLISHERS: u64 = 4;
+    const EACH: u64 = 250;
+    const TOTAL: u64 = PUBLISHERS * EACH;
+
+    let hub = Hub::new(2048, RUN.into());
+    let publishers: Vec<_> = (0..PUBLISHERS)
+        .map(|p| {
+            let hub = hub.clone();
+
+            tokio::spawn(async move {
+                for n in 0..EACH {
+                    hub.publish(event(p * EACH + n));
+                    tokio::task::yield_now().await;
+                }
+            })
+        })
+        .collect();
+
+    // Subscribe while the publishers are running.
+    tokio::task::yield_now().await;
+
+    let mut sub = hub.subscribe(Some(0));
+    let mut seen = seqs(sub.backlog);
+    let mut last = seen.last().copied().unwrap_or(0);
+
+    while last < TOTAL {
+        let envelope = sub.live.recv().await.unwrap();
+
+        // Live envelopes at or below the last replayed one are duplicates.
+        if envelope.seq > last {
+            last = envelope.seq;
+            seen.push(envelope.seq);
+        }
+    }
+
+    for publisher in publishers {
+        publisher.await.unwrap();
+    }
+
+    assert_eq!(seen, (1..=TOTAL).collect::<Vec<_>>());
 }

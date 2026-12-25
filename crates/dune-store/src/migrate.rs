@@ -40,10 +40,28 @@ pub(crate) fn check_version(path: &Path) -> Result<Option<u32>, StoreError> {
     }
 }
 
-/// Copies a non-empty, outdated database to `<path>.bak-v<old>`.
+/// Backs up a non-empty, outdated database to `<path>.bak-v<old>`.
+///
+/// Uses `VACUUM INTO`, so rows committed to the write-ahead log but not yet
+/// checkpointed are included (a plain file copy would miss them). The backup is
+/// created private to the owner before SQLite fills it.
 pub(crate) fn backup_if_needed(path: &Path, found: Option<u32>) -> Result<(), StoreError> {
     if let Some(old) = found.filter(|old| *old < SCHEMA_VERSION) {
-        std::fs::copy(path, sibling(path, &format!("bak-v{old}")))?;
+        let backup = sibling(path, &format!("bak-v{old}"));
+
+        // A leftover from an interrupted earlier attempt would make VACUUM INTO fail.
+        match std::fs::remove_file(&backup) {
+            Ok(()) => {}
+            Err(err) if err.kind() == std::io::ErrorKind::NotFound => {}
+            Err(err) => return Err(err.into()),
+        }
+
+        crate::create_private(&backup)?;
+
+        let conn = Connection::open(path)?;
+
+        // SQLite accepts an existing target only when it is empty.
+        conn.execute("VACUUM INTO ?1", [backup.to_string_lossy()])?;
     }
 
     Ok(())

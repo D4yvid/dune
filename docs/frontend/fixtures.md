@@ -91,7 +91,7 @@ branch.
 
 | Command | Reply |
 | --- | --- |
-| `project.list` | the projects `club-device`, `dune`, `infra` |
+| `project.list` | the projects `club-device`, `dune`, `infra`; `pending_for_owner` counts the project's inbox items and `agents_working` its agents with status `working` (derived, so they match `inbox.list` and `team.list`) |
 | `team.list` (`project_id`) | teams and agents; only `club-device` has teams |
 | `thread.list` (`project_id`) | threads of the project |
 | `thread.messages` (`thread_id`, `before`, `limit`) | the newest `limit` messages older than `before`, oldest first, and `has_more` |
@@ -108,9 +108,9 @@ The script publishes events every 2 seconds. Change this with `--fixtures-tick-m
 
 - `machine.updated`: new usage for `build-box` and `devbox`, every tick.
 - `agent.updated`: Leo's activity goes `fuzz 3/12` to `fuzz 12/12`, then starts again.
-- `work_item.updated`: item `wi-003` goes `ready`, `in_progress`, `review`, `done`, then resets.
+- `work_item.updated`: item `wi-003` (which starts `ready`) goes `in_progress`, `review`, `done`, `ready`, then repeats, so every event is a real change.
 - `message.posted`: every 5th tick, a Development agent posts in `thr-wa-login`.
-  Two `message.seen` events follow. These messages are not kept: `thread.messages` does not return them.
+  Two `message.seen` events follow. The messages are kept: `thread.messages` returns them after the static ones (the last 200 per thread; older ones are dropped, and paging `before` an evicted id returns an empty page).
 
 ## Types
 

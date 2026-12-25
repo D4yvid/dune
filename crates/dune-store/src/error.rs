@@ -12,8 +12,13 @@ pub enum StoreError {
     SchemaTooNew { found: u32, supported: u32 },
     #[error("the database is locked by another dune process")]
     Locked,
+    /// The writer thread ended, most likely because a write closure panicked.
+    /// That is fatal for writes: this and every later `write` returns it, while
+    /// readers keep working. Restart the daemon to recover.
     #[error("the store writer thread has stopped")]
     WriterGone,
+    #[error("SQLite refused write-ahead logging (journal mode is {0})")]
+    WalUnavailable(String),
     #[error("the database is not initialized; start `dune serve` once to create it")]
     NotInitialized,
     #[error("not found")]

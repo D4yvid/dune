@@ -82,7 +82,8 @@ fn leo_event(fixtures: &Fixtures, n: u64) -> Option<Event> {
 
 fn work_item_event(fixtures: &Fixtures, n: u64) -> Option<Event> {
     let mut item = fixtures.work_item(CYCLED_ITEM)?.clone();
-    let index = usize::try_from((n - 1) % 4).unwrap_or(0);
+    // Start from the state after the item's own, so the first event is a change.
+    let index = usize::try_from(n % 4).unwrap_or(0);
 
     item.state = CYCLE.get(index).copied().unwrap_or(WorkItemState::Ready);
 
@@ -109,6 +110,9 @@ fn message_events(fixtures: &Fixtures, n: u64) -> Vec<Event> {
         }],
         seen_by: Vec::new(),
     };
+
+    fixtures.record(message.clone());
+
     let seen = |agent: &str| Event::MessageSeen {
         message_id: id.clone(),
         agent: agent.to_owned(),
