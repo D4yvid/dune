@@ -903,53 +903,123 @@ The moe ADRs these follow:
 - [ ] **Step 3: Run the tests.** Expected: PASS.
 - [ ] **Step 4: Commit.** Message: `feat(launcher,daemon): project package sets through Nix`.
 
-### Task 15: `/init`
+### Task 15: `/init`: the coordinator and the specialists
+
+`/init` populates the whole project into dune, and it must work on projects dune did not create and has never seen. It is thorough and may run for a long time. It does not run as one agent: a **coordinator** sets the project up, then **specialists** (architect, designer, quality, security, developer) each study the codebase from their own discipline and write down its rules. For example, the designer captures the visual style, so new pages can be made to match it. (Owner decisions, 2026-12-25.)
 
 **Files:**
-- Create: `crates/dune-daemon/src/agents/init.rs`, `crates/dune-daemon/src/agents/init_brief.md`
-- Modify: `crates/dune-daemon/src/agents/{projects.rs,routes.rs}`, `crates/dune-daemon/src/server/commands.rs`
-- Test: `crates/dune-daemon/tests/init.rs`
+- Create:
+  - `crates/dune-daemon/src/agents/init/mod.rs`: commands and start;
+  - `crates/dune-daemon/src/agents/init/pipeline.rs`: the phase machine;
+  - `crates/dune-daemon/src/agents/init/specialists.rs`: parsing the list and the role catalog;
+  - `crates/dune-daemon/src/agents/init/briefs/{coordinator,finish,architect,designer,quality,security,developer}.md`;
+  - `crates/dune-store/migrations/0005_init_runs.sql`.
+- Modify:
+  - `crates/dune-daemon/src/agents/{projects.rs,routes.rs}`;
+  - `crates/dune-daemon/src/server/commands.rs`;
+  - `crates/dune-store/src/` (the `init_runs` queries);
+  - `crates/dune-proto` (the `project.init` fields, and `init.updated`), with the TS types regenerated.
+- Test: `crates/dune-daemon/tests/init.rs`, `crates/dune-daemon/tests/init_pipeline.rs`
 
 **Interfaces:**
-- Consumes: Tasks 8, 11 and 14.
+- Consumes:
+  - Task 8: worktree sessions with a base branch, and `session.merge`'s merge machinery, called in-process;
+  - Task 11: MCP;
+  - Task 14: `env_build`.
 - Produces:
-  - `project.init {project_id, profile_id}` (in `waits()`) starts a session with:
-    - `mode: worktree` and the default base;
-    - title `/init`;
-    - prompt `INIT_BRIEF = include_str!("init_brief.md")`.
+  - **`project.init {project_id, profile_id, role_profiles?: {<role>: profile_id}}`** (in `waits()`).
+    - It starts the coordinator: a session with `mode: worktree`, the default base, title `/init`, and prompt `briefs/coordinator.md`.
+    - It replies `init {run_id, coordinator_session}`.
+    - An unknown project, profile or role is `bad_request`. A run already active for the project is `conflict`.
+  - **`project.create` / `project.import` with `init_profile_id`** start the same run in the background, and still reply `project {project}`. A failed start is logged and does not fail the create.
+  - **Store (schema v5):**
+    - The `init_runs` table has the columns `id`, `project_id`, `coordinator_session`, `phase` (`coordinating|specialists|finishing|done|failed`), `specialists` (JSON: `[{role, session_id, state: running|done|failed|merged|conflict, note}]`), `created_at` and `updated_at`.
+    - The daemon resumes every run that is not `done` or `failed` at start, from its stored phase.
+  - **Event `init.updated {run}`** (additive), sent on every phase or specialist change.
+  - **The phase machine** in `pipeline.rs`, driven by the session events the manager already emits:
+    1. `coordinating`. When the coordinator's turn ends, dune reads the `## Specialists` section of `.dune/init-progress.md` in the coordinator's worktree.
+       - Each line is `- <role>: <one-line reason>`. Roles outside the catalog are dropped and noted.
+       - With no section, dune uses the default list: `architect`, `quality`, `developer`.
+    2. `specialists`.
+       - One worktree session per role, all running in parallel. Each one's **base is the coordinator's branch**, its title is `/init <role>`, and its prompt is `briefs/<role>.md`. Its profile is `role_profiles[role]`, or else `profile_id`.
+       - A specialist is `done` when its turn ends, and `failed` when its session goes to error or closes.
+    3. When every specialist is `done` or `failed`, dune merges each `done` branch into the coordinator's branch, one at a time, in catalog order.
+       - A clean merge marks it `merged`.
+       - A conflict marks it `conflict`, with the paths. That branch is kept, and nothing of it is merged.
+    4. `finishing`. dune prompts the coordinator session with `briefs/finish.md`, followed by a generated block listing each specialist's final state, its note, and the last answer of its session.
+    5. `done` when the coordinator's turn ends. The run goes to `failed` if the coordinator session goes to error or closes. The owner merges the coordinator's branch into the base with `session.merge`, as with any worktree session.
+  - **The briefs** (DESIGN §25). Each tells its agent to commit on its own branch with the Agent-used trailer, to never delete, move or rewrite existing project content, and, where its area has nothing, to say so instead of inventing it.
+    - **`coordinator.md`**, in this order:
+      1. **Progress file.** Keep `.dune/init-progress.md` up to date after every item. On a re-run, continue from it.
+      2. **Survey.** Read the whole repo:
+         - the layout, manifests, lockfiles and toolchain files;
+         - `flake.nix` and `shell.nix`;
+         - Dockerfiles and CI workflows;
+         - the README and the existing docs;
+         - the git history.
+      3. **Environment.**
+         - Write `.dune/packages.nix` as `{ pkgs }: pkgs.buildEnv { name = "dune-project-env"; paths = with pkgs; [ … ]; }`, with only what the core packages (ripgrep, git, curl, jq, coreutils, findutils) do not provide.
+         - Call `env_build` and fix the file until it builds.
+         - Run the build and the tests with the env's `bin` first on `PATH`.
+         - Write `.dune/tasks.toml` with `[tasks.verify]` and `run = "<command>"` *(plan call: the minimal shape; plan 4 extends it)*.
+      4. **Knowledge layout (DESIGN §11.1).** Create the missing folders. Existing docs are **kept in place**, linked from an index.
+      5. **Project-wide rules.** Write `.dune/rules.md` from the conventions already in use (linters and their configs, CONTRIBUTING, commit style, branch model). Each rule says how it is verified (DESIGN §12).
+      6. **Specialists.** Write the `## Specialists` section, choosing from the catalog with one reason each:
+         - `designer` only when the project has a UI;
+         - `security` when it has a network or user-facing surface.
 
-    It replies `session {session}`. An unknown project or profile is `bad_request`.
-  - `project.create` and `project.import` with `init_profile_id` start `/init` in the background once the project exists, and still reply `project {project}`. A failed init start is logged and does not fail the create. *(Plan call: milestone 1 has no default profile or project channel, so the owner names the profile and the summary is the session's last answer.)*
-  - `init_brief.md` (DESIGN §25) is a long, thorough brief: `/init` **populates the whole project into dune**, and it must work on projects dune did not create and has never seen (owner decision, 2026-12-25). It is expected to run for a long time. The brief tells the agent to work in phases, in order, and to commit at the end of each phase on its branch, with the Agent-used trailer:
-    0. **Progress file.** Keep `.dune/init-progress.md`, a checklist of the phases and of the items found in each one. Update it after every item. If it already exists (a re-run, a restart or a compaction), continue from it instead of starting over.
-    1. **Survey.** Read the whole repo: the layout, manifests, lockfiles, toolchain files, `flake.nix`/`shell.nix`, Dockerfiles, CI workflows, the README, existing docs, and the git history (`git log`, the main merges). Record what it finds in the progress file.
-    2. **Environment.**
-       - Write `.dune/packages.nix` as `{ pkgs }: pkgs.buildEnv { name = "dune-project-env"; paths = with pkgs; [ … ]; }`. It lists only what the core packages (ripgrep, git, curl, jq, coreutils, findutils) do not provide.
-       - Call the dune MCP tool `env_build`, and fix the file until it builds.
-       - Run the build and test commands with the env's `bin` first on `PATH`.
-       - Write `.dune/tasks.toml` with a `[tasks.verify]` table, `run = "<command>"` *(plan call: the minimal shape; plan 4 extends it additively)*.
-    3. **Rules.**
-       - Write `.dune/rules.md` from the conventions the project already follows: linters and formatters and their configs, CONTRIBUTING, commit style, branch model, naming. Each rule says how it is verified (DESIGN §12).
-       - Write or merge `AGENTS.md` and `CLAUDE.md` (the latter imports the former), at the root and per package where the project has packages.
-    4. **Knowledge layout (DESIGN §11.1).** Create the folders the layout names that do not exist yet. Existing docs are **kept in place** and linked from an index, never moved or rewritten.
-    5. **ADRs.** Write `docs/adr/` records for the structural decisions it can read from the code and the history (framework, storage, architecture boundaries, protocols). Mark each one `Status: reconstructed by /init`, with its evidence (files, commits).
-    6. **State machines (DESIGN §11.5).** Find every state machine in the code: explicit enums of states, status columns, lifecycle flows, protocol states. Write `docs/state-machines/<area>.md` as a table of states, events, transitions, guards, side effects and the behavior of invalid transitions, citing the code symbols with dune directives (DESIGN §11.9).
-    7. **Dependency sheets (DESIGN §11.6).** Write `docs/dependencies/<lib>.md` for each direct dependency that matters to behavior: side effects, threading, error behavior, the internals that matter, and the version described, taken from the lockfile.
-    8. **Logbook.** Write one first logbook entry, `docs/logbook/<date>-dune-init.md`, in the fixed format (DESIGN §11.3). It records what `/init` did, what it found and what is uncertain.
-    9. **Summary.** End with three sections: `Found`, `Added`, `Could not resolve`. Set every phase in the progress file to done.
+      Then end the turn.
+    - **`architect.md`:**
+      - ADRs in `docs/adr/` for the structural decisions it can read from the code and the history, each marked `Status: reconstructed by /init` with its evidence;
+      - every state machine in `docs/state-machines/<area>.md` (DESIGN §11.5), citing code symbols with dune directives (DESIGN §11.9);
+      - dependency sheets in `docs/dependencies/<lib>.md` (DESIGN §11.6) for each direct dependency that matters to behavior;
+      - its role rules in `.dune/rules.d/architecture.md`.
+    - **`designer.md`:** the visual system as it exists in the code, so new pages can be made to match it, written in `docs/design/`:
+      - `style.md`: colors, typography, spacing, radii and shadows, motion, iconography, dark and light themes, with the token or file where each is defined;
+      - `components.md`: an inventory with the path of each component, its variants, and when to use it;
+      - `patterns.md`: page and layout patterns, forms, empty, loading and error states, responsive rules;
+      - its role rules in `.dune/rules.d/design.md`.
+    - **`quality.md`:**
+      - `docs/quality/testing.md`: the test layout, frameworks, commands, fixtures and helpers, how to add a test, slow or flaky areas, and coverage gaps;
+      - its role rules in `.dune/rules.d/quality.md`.
+    - **`security.md`:**
+      - `docs/security/surface.md`: entry points, authentication and authorization, secrets handling, trust boundaries and risky areas;
+      - its role rules in `.dune/rules.d/security.md`.
+    - **`developer.md`:** code conventions taken from the code itself (module structure, error handling, naming, recurring patterns, things to avoid), in `.dune/rules.d/development.md`.
+    - **`finish.md`:**
+      1. Fold the specialists' project-wide rules into `.dune/rules.md`, and keep the role-specific ones in `.dune/rules.d/`. Milestone 2 turns those into the role layer of the agent types.
+      2. Write or merge `AGENTS.md` and `CLAUDE.md` (the latter imports the former), at the root and per package. They point to `.dune/rules.md`, `docs/design/`, `docs/quality/testing.md` and the rest.
+      3. Write one logbook entry, `docs/logbook/<date>-dune-init.md`, in the fixed format (DESIGN §11.3).
+      4. Mark every phase done in the progress file.
+      5. End with `Found`, `Added` and `Could not resolve`, per area. Failed and conflicting specialists go under `Could not resolve`.
+  - *(Plan call: milestone 1 has no roster, so specialists are sessions with role briefs. In milestone 2, `/init` runs the project's real roster agents of those types, and each also writes what it learned to its own memory layer; see the agent-memory design.)*
 
-    Never delete or rewrite existing project content to fit the layout. Where a phase finds nothing (no state machines, for example), record that in the progress file and in the summary.
-
-- [ ] **Step 1: Write the failing tests.**
-  - `the_brief_names_the_contract_the_tool_the_verify_task_and_the_summary` (a unit test in `init.rs`: contains `.dune/packages.nix`, `{ pkgs }:`, `env_build`, `[tasks.verify]`, `Found`, `Added`, `Could not resolve`; and the phase markers `.dune/init-progress.md`, `.dune/rules.md`, `docs/adr/`, `docs/state-machines/`, `docs/dependencies/`, `docs/logbook/`, `Status: reconstructed by /init`, `kept in place`);
-  - `project_init_starts_a_worktree_session_titled_init_with_the_brief` (fake echo: `echo: ` plus the brief's first line);
+- [ ] **Step 1: Write the failing tests.** In `init.rs`:
+  - `the_briefs_name_their_outputs`, a unit test checking the strings each brief contains:
+    - coordinator: `.dune/init-progress.md`, `{ pkgs }:`, `env_build`, `[tasks.verify]`, `## Specialists`, `kept in place`;
+    - designer: `docs/design/style.md`, `components.md`, `patterns.md`;
+    - architect: `Status: reconstructed by /init`, `docs/state-machines/`, `docs/dependencies/`;
+    - quality: `docs/quality/testing.md`;
+    - finish: `.dune/rules.d/`, `docs/logbook/`, `Found`, `Added`, `Could not resolve`;
+    - every brief: `never delete`.
+  - `project_init_starts_the_coordinator_in_a_worktree_titled_init` (fake echo: `echo: ` followed by the brief's first line);
   - `creating_a_project_with_an_init_profile_runs_init`;
-  - `init_on_an_unknown_project_is_a_bad_request`.
+  - `init_on_an_unknown_project_or_role_is_a_bad_request`;
+  - `a_second_init_while_one_runs_is_a_conflict`;
+  - `the_specialists_list_is_parsed_and_unknown_roles_are_dropped` (unit).
 
-  Run: `cargo nextest run -p dune-daemon --test init`. Expected: FAIL.
+  In `init_pipeline.rs`, with fake agents, where the test writes `.dune/init-progress.md` into the coordinator's worktree before the turn ends:
+  - `the_listed_specialists_start_on_the_coordinators_branch` (bases and titles asserted);
+  - `no_specialists_section_uses_the_default_list`;
+  - `finished_specialists_are_merged_and_the_coordinator_is_prompted_to_finish` (`finish.md`'s first line appears, and each role's state is in the generated block);
+  - `a_failed_or_conflicting_specialist_is_reported_and_not_merged`;
+  - `an_init_run_resumes_its_phase_after_a_restart`;
+  - `role_profiles_override_the_profile_per_role`.
+
+  Run: `cargo nextest run -p dune-daemon --test init --test init_pipeline`. Expected: FAIL.
 - [ ] **Step 2: Implement it.**
 - [ ] **Step 3: Run the tests.** Expected: PASS.
-- [ ] **Step 4: Commit.** Message: `feat(daemon): /init sets up a project's environment`.
+- [ ] **Step 4: Commit.** Message: `feat(daemon): /init with a coordinator and specialists`.
 
 ### Task 16: Process registry
 
