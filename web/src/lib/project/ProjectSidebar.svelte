@@ -1,4 +1,5 @@
 <script lang="ts">
+import { ContextMenu } from 'bits-ui';
 import { workspace } from '../adapters/index.ts';
 import Avatar from '../components/Avatar.svelte';
 import Badge from '../components/Badge.svelte';
@@ -48,6 +49,7 @@ const data = $derived.by(() => {
   };
 });
 const base = $derived(`/p/${projectId}`);
+const behind = $derived(navHistory.behind(projectId));
 const openTerminals = $derived(terminalsOf(projectId).tabs.length);
 /** Folders the owner opened or closed; the rest follow the open doc. */
 let toggled = $state<Record<string, boolean>>({});
@@ -64,9 +66,33 @@ const toggle = (path: string) => {
   <header class="segment">
     <Avatar name={data.project?.name ?? projectId} src={data.project?.icon ?? null} size={22} />
     <span class="name">{data.project?.name ?? projectId}</span>
-    <button type="button" class="step" aria-label="Go back" title="Go back" disabled={!navHistory.canBack} onclick={navHistory.back}
-      ><Icon name="chevron-left" /></button
-    >
+    <!-- Back stays in this project; a right click lists where the owner was, as a browser's does. -->
+    <ContextMenu.Root>
+      <ContextMenu.Trigger>
+        {#snippet child({ props })}
+          <button
+            {...props}
+            type="button"
+            class="step"
+            aria-label="Go back"
+            title="Go back · right click for history"
+            disabled={behind.length === 0}
+            onclick={() => navHistory.back(projectId)}><Icon name="chevron-left" /></button
+          >
+        {/snippet}
+      </ContextMenu.Trigger>
+      <ContextMenu.Portal>
+        <ContextMenu.Content class="dune-menu">
+          {#each behind as visit (visit.index)}
+            <ContextMenu.Item class="dune-menu-item" onSelect={() => navHistory.go(visit)}>
+              <span class="visit">{visit.label}</span>
+            </ContextMenu.Item>
+          {:else}
+            <p class="no-history">Nothing behind in this project</p>
+          {/each}
+        </ContextMenu.Content>
+      </ContextMenu.Portal>
+    </ContextMenu.Root>
     <a
       class={['cog', { active: activePath === `${base}/settings` }]}
       href="{base}/settings"
@@ -186,6 +212,18 @@ const toggle = (path: string) => {
     background: none;
     color: var(--fg-bright);
     cursor: pointer;
+  }
+
+  .visit {
+    max-width: 280px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .no-history {
+    padding: var(--space-3) var(--space-4);
+    color: var(--grey);
   }
 
   .step:disabled {

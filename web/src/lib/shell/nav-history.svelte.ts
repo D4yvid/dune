@@ -1,12 +1,14 @@
 /**
- * Back across the whole app, for the arrow beside the project's settings. The router keeps its
- * position in `history.state['sveltekit:metadata'].historyIndex`: back works once that position is
- * past the one the app opened at, and a replaced page keeps its place.
+ * Back within one project, like a browser's but scoped: each visited page is kept with the router's
+ * position for it (`history.state['sveltekit:metadata'].historyIndex`), so back skips pages of other
+ * projects and Home, and a right click lists where the owner was in this project.
  */
+export type Visit = { index: number; path: string; label: string; project: string | null };
+
 const KEY = 'sveltekit:metadata';
 
-let start: number | null = null;
-let at = $state(0);
+let visits = $state<Visit[]>([]);
+let at = $state(-1);
 
 const position = (): number | null => {
   const state: unknown = typeof history === 'undefined' ? null : history.state;
@@ -21,18 +23,36 @@ const position = (): number | null => {
   return typeof index === 'number' ? index : null;
 };
 
+const projectOf = (path: string) => /^\/p\/([^/]+)/.exec(path)?.[1] ?? null;
+
 export const navHistory = {
-  get canBack() {
-    return start !== null && at > start;
+  /** The pages behind this one in the same project, the latest first. */
+  behind(project: string): Visit[] {
+    return visits
+      .filter((v) => v.index < at && v.project === project)
+      .toSorted((a, b) => b.index - a.index);
   },
-  /** Call after every navigation. */
-  track() {
+  /** Call after every navigation, with its type, the page's path and a name for it. */
+  track(type: string, path: string, label: string) {
     const index = position();
 
     if (index === null) return;
 
-    start ??= index;
+    const kept = type === 'popstate' ? visits : visits.filter((v) => v.index < index);
+
+    visits = [
+      ...kept.filter((v) => v.index !== index),
+      { index, path, label, project: projectOf(path) },
+    ];
+
     at = index;
   },
-  back: () => history.back(),
+  go(visit: Visit) {
+    history.go(visit.index - at);
+  },
+  back(project: string) {
+    const previous = navHistory.behind(project)[0];
+
+    if (previous) navHistory.go(previous);
+  },
 };

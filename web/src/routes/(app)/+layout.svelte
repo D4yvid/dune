@@ -1,5 +1,5 @@
 <script lang="ts">
-import { onMount, type Snippet } from 'svelte';
+import { onMount, type Snippet, tick } from 'svelte';
 import { afterNavigate, goto } from '$app/navigation';
 import { page } from '$app/state';
 import { auth, conversations, setup, workspace } from '#lib/adapters/index.ts';
@@ -54,10 +54,16 @@ let revision = $state(0);
 /** Whether an in-app page is behind this one (false when the app opened here). */
 let hasHistory = false;
 
-afterNavigate(({ from }) => {
+afterNavigate(({ from, type, to }) => {
   if (from) hasHistory = true;
 
-  navHistory.track();
+  // Once the page has drawn, its heading names it in the back menu.
+  void tick().then(() => {
+    const path = to?.url.pathname ?? location.pathname;
+    const heading = document.querySelector('main h1, [role="main"] h1')?.textContent?.trim();
+
+    navHistory.track(type, path, heading || path);
+  });
 });
 
 function back() {
