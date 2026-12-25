@@ -149,6 +149,7 @@ async fn list(state: &SharedState) -> Result<Reply, Failure> {
         .read(profiles::list_profiles)
         .await
         .map_err(|error| Failure::internal(&error))?;
+
     let profiles = rows.into_iter().map(wire).collect::<Result<_, _>>()?;
 
     Ok(Reply::EngineProfileList { profiles })
@@ -213,14 +214,21 @@ fn bad(message: &str) -> Failure {
     Failure::new(ErrorCode::BadRequest, message)
 }
 
+/// The wire engine kind of a stored profile; an unknown stored engine is a `CorruptProfile`.
+fn proto_kind(row: &ProfileRow) -> Result<EngineKind, CorruptProfile> {
+    match row.engine.as_str() {
+        CLAUDE => Ok(EngineKind::ClaudeCode),
+        CODEX => Ok(EngineKind::Codex),
+        ACP => Ok(EngineKind::AcpCommand),
+        other => Err(corrupt(row, format!("unknown engine {other:?}"))),
+    }
+}
+
 /// A stored row as the wire profile; a corrupt row is an internal failure, logged with its reason.
 fn wire(row: ProfileRow) -> Result<EngineProfile, Failure> {
     let corrupt_row = |error: CorruptProfile| Failure::internal(&error);
-    let engine = match engine_kind(&row).map_err(corrupt_row)? {
-        LaunchKind::Claude => EngineKind::ClaudeCode,
-        LaunchKind::Codex => EngineKind::Codex,
-        LaunchKind::Acp => EngineKind::AcpCommand,
-    };
+    let engine = proto_kind(&row).map_err(corrupt_row)?;
+
     let command = match engine {
         EngineKind::AcpCommand => Some(engine_argv(&row).map_err(corrupt_row)?),
         _ => None,
