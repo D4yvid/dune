@@ -4,7 +4,11 @@ import { tags as t } from '@lezer/highlight';
 
 /** Gruvbox Material through the app's tokens: the editor never names a color itself. */
 const highlight = HighlightStyle.define([
-  { tag: [t.keyword, t.controlKeyword, t.moduleKeyword, t.definitionKeyword], color: 'var(--red)' },
+  {
+    tag: [t.keyword, t.controlKeyword, t.moduleKeyword, t.definitionKeyword],
+    color: 'var(--red)',
+    fontStyle: 'italic',
+  },
   { tag: [t.typeName, t.className, t.namespace], color: 'var(--yellow)' },
   { tag: [t.function(t.variableName), t.function(t.propertyName)], color: 'var(--green)' },
   { tag: [t.string, t.special(t.string), t.regexp], color: 'var(--aqua)' },
