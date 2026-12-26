@@ -101,9 +101,7 @@ const change = (edit: AgentOverride) => {
   </SettingRow>
 {:else if !name}
   <SettingRow label="Orchestrator" description="Takes your prompts in the project's Chat.">
-    <div class="wide">
-      <EntitySelect label="Orchestrator" options={leads} value={s.orchestrator} onchange={(v) => put('orchestrator', v)} />
-    </div>
+    <EntitySelect label="Orchestrator" hideLabel options={leads} value={s.orchestrator} onchange={(v) => put('orchestrator', v)} />
   </SettingRow>
   <SettingRow label="New agents start on" description="The engine a new agent runs on.">
     <Select label="New agents start on" hideLabel options={engines} value={s.defaultEngine} lead={logo} onchange={(v) => put('defaultEngine', v)} />
@@ -143,7 +141,4 @@ const change = (edit: AgentOverride) => {
     display: block;
   }
 
-  .wide {
-    width: 260px;
-  }
 </style>

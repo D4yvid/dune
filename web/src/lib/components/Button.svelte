@@ -56,6 +56,12 @@ let {
     color: var(--bg-dim);
   }
 
+  /* A destructive action reads red before it is touched: a small red tint. */
+  .btn[data-variant='danger'] {
+    background: color-mix(in srgb, var(--red) 16%, var(--bg0));
+    color: var(--red);
+  }
+
   .btn[data-variant='danger']:hover {
     background: var(--red);
     color: var(--bg-dim);

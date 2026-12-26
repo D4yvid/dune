@@ -5,6 +5,8 @@
   --bg-dim: #1b1b1b;
   --bg0: #282828;
   --bg1: #32302f;
+  /* Lines between rows: a step brighter than bg1, quieter than bg3. */
+  --bg2: #3c3836;
   --bg3: #45403d;
   --bg-purple: #443840;
   --border-mention: #5a4a54;
