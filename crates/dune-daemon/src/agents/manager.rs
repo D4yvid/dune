@@ -9,9 +9,11 @@ use std::time::Duration;
 use dune_proto::ErrorCode;
 use tokio::sync::{mpsc, oneshot};
 
+use super::connect::Cancel;
 use super::revive;
 pub(crate) use super::routes::handle;
 use super::session::{Actor, Op, Seed};
+use super::starts::{Start, Starts};
 use crate::server::{Failure, SharedState};
 
 /// Why a session being deleted refuses a prompt or a re-attach.
@@ -72,6 +74,7 @@ pub struct SessionManager {
     timings: SessionTimings,
     /// Sessions being deleted: none gets a task, a prompt or a re-attach meanwhile.
     deleting: Mutex<HashSet<String>>,
+    starts: Starts,
 }
 
 /// Marks a session as being deleted until it is dropped.
@@ -94,6 +97,7 @@ impl SessionManager {
             tokens: AtomicU64::new(0),
             timings,
             deleting: Mutex::default(),
+            starts: Starts::default(),
         }
     }
 
@@ -111,6 +115,16 @@ impl SessionManager {
             manager: self,
             id: id.to_owned(),
         })
+    }
+
+    /// Registers a start of `id`'s agent (see [`Starts`]).
+    pub(super) fn begin_start(&self, id: &str) -> Start {
+        self.starts.begin(id)
+    }
+
+    /// Cancels the start of `id` in flight, whichever task began it.
+    pub(super) fn cancel_start(&self, id: &str, cancel: Cancel) {
+        self.starts.cancel(id, cancel);
     }
 
     pub(super) fn is_deleting(&self, id: &str) -> bool {

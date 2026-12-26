@@ -15,7 +15,6 @@ use tokio::sync::mpsc;
 use tokio::time::Instant;
 
 use super::SessionTimings;
-use super::connect::CancelFlag;
 pub(crate) use super::ops::{Answer, Op, Seed};
 pub(super) use super::ops::{Closing, Flow, Inner, Link, Turn, Up, Waiting};
 use super::outbox::Outbox;
@@ -51,8 +50,6 @@ pub(crate) struct Actor {
     pub(super) permissions: HashMap<String, Value>,
     pub(super) waiting: Option<Waiting>,
     pub(super) closing: Option<Closing>,
-    /// Set by a close that finds the start in progress: the connect gives up.
-    pub(super) cancel: CancelFlag,
     /// Item events not published yet.
     pub(super) outbox: Outbox,
     /// When the task last had something to do.
@@ -126,7 +123,6 @@ impl Actor {
             permissions: HashMap::new(),
             waiting: None,
             closing: None,
-            cancel: CancelFlag::default(),
             outbox: Outbox::new(timings.flush),
             active: Instant::now(),
             timings,

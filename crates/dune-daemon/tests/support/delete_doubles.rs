@@ -1,8 +1,8 @@
 //! A spawner double whose session delete can wait or fail.
 #![allow(dead_code, clippy::unwrap_used)]
 
-use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use dune_daemon::agents::SessionTimings;
@@ -23,24 +23,46 @@ pub struct Gated {
     pub fail: Arc<AtomicBool>,
     pub entered: Arc<Notify>,
     pub release: Arc<Notify>,
-    /// Holds every `spawn_holder` until `spawn_release`; `spawn_entered` fires when one is held.
-    pub hold_spawn: bool,
+    /// Holds the first `spawn_holder` until `spawn_release`; `spawn_entered` fires when one is held.
+    pub hold_spawn: AtomicBool,
     pub spawn_entered: Arc<Notify>,
     pub spawn_release: Arc<Notify>,
     /// Fires when a held `spawn_holder` has started its holder (and made its folders).
     pub spawn_done: Arc<Notify>,
+    /// What the spawner was asked, in order: `spawn`, `close` and `delete`.
+    pub calls: Arc<Mutex<Vec<&'static str>>>,
+}
+
+impl Gated {
+    fn note(&self, call: &'static str) {
+        self.calls.lock().unwrap().push(call);
+    }
+
+    /// How often the spawner was asked for `call`.
+    pub fn count(&self, call: &str) -> usize {
+        self.calls
+            .lock()
+            .unwrap()
+            .iter()
+            .filter(|c| **c == call)
+            .count()
+    }
 }
 
 impl Spawner for Gated {
     forward_rest!();
 
     fn close_session<'a>(&'a self, session: &'a str) -> SpawnFuture<'a, ()> {
+        self.note("close");
+
         self.inner.close_session(session)
     }
 
     fn spawn_holder(&self, request: HolderRequest) -> SpawnFuture<'_, HolderHandle> {
         Box::pin(async move {
-            if self.hold_spawn {
+            self.note("spawn");
+
+            if self.hold_spawn.swap(false, Ordering::SeqCst) {
                 self.spawn_entered.notify_one();
                 self.spawn_release.notified().await;
             }
@@ -60,6 +82,7 @@ impl Spawner for Gated {
         worktree_base: Option<&'a str>,
     ) -> SpawnFuture<'a, bool> {
         Box::pin(async move {
+            self.note("delete");
             self.entered.notify_one();
 
             if self.hold {
@@ -104,10 +127,11 @@ async fn build(hold: bool, hold_spawn: bool, timings: SessionTimings) -> (Env, A
         fail: Arc::default(),
         entered: Arc::default(),
         release: Arc::default(),
-        hold_spawn,
+        hold_spawn: AtomicBool::new(hold_spawn),
         spawn_entered: Arc::default(),
         spawn_release: Arc::default(),
         spawn_done: Arc::default(),
+        calls: Arc::default(),
     });
     let setup = Setup {
         spawner: Some(gate.clone()),

@@ -6,7 +6,9 @@ use dune_launcher::policy::worktree_branch;
 use dune_proto::{ErrorCode, Event, Reply};
 use dune_store::{projects, sessions};
 
+use super::connect::Cancel;
 use super::manager::DELETING;
+use super::plan::worktree_base;
 use super::projects::{spawn_failure, unavailable};
 use super::routes::close_with;
 use super::stored::stored;
@@ -20,10 +22,13 @@ pub(super) async fn delete(state: &SharedState, id: &str) -> Result<Reply, Failu
         .sessions
         .begin_delete(id)
         .ok_or_else(|| Failure::new(ErrorCode::Conflict, DELETING))?;
+    // A start still in flight (even one a close gave up on) cleans up everything it makes.
+    state.sessions.cancel_start(id, Cancel::Delete);
+
     let (row, _) = stored(state, id).await?;
 
+    let base = worktree_base(&row);
     let project = project_folder(state, row.project_id).await?;
-    let base = row.base_branch.filter(|_| row.mode == "worktree");
 
     close_with(state, id, true).await?;
 

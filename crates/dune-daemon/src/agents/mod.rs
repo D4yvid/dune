@@ -34,6 +34,7 @@ mod routes;
 mod seed;
 mod session;
 mod spawner;
+mod starts;
 mod stored;
 mod turn;
 

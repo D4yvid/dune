@@ -39,9 +39,13 @@ impl Actor {
         self.set_state(app, SessionState::Starting, None).await;
 
         let (generation, inner) = (self.generation, self.inner.clone());
-        let cancel = self.cancel.clone();
+        let mut start = app.sessions.begin_start(&self.row.id);
+        let cancel = start.cancel.clone();
 
         tokio::spawn(async move {
+            // The earlier start of this session, if one is still in flight, settles first.
+            start.after_previous().await;
+
             // A task that ended, or a close that began, cancels the connect.
             let result = connect(spawner, plan, || match cancel.get() {
                 Cancel::No if inner.is_closed() => Cancel::Close,
@@ -56,6 +60,8 @@ impl Actor {
             {
                 conn.client.kill();
             }
+
+            drop(start);
         });
     }
 
@@ -174,8 +180,6 @@ impl Actor {
         if let Some(closing) = &mut self.closing {
             // A delete waits for the close that runs; a second close is refused.
             if join {
-                // A delete joined: a start still settling cleans up after it, too.
-                self.cancel.set(Cancel::Delete);
                 closing.joined.push(reply);
             } else {
                 let _ = reply.send(Err(busy(CLOSING)));
@@ -202,8 +206,9 @@ impl Actor {
             // the close first would leave that holder, and the folders it makes, behind a
             // delete. The close deadline bounds the wait.
             Link::Connecting => {
-                self.cancel
-                    .set(if join { Cancel::Delete } else { Cancel::Close });
+                let cancel = if join { Cancel::Delete } else { Cancel::Close };
+
+                app.sessions.cancel_start(&self.row.id, cancel);
 
                 Flow::Stay
             }

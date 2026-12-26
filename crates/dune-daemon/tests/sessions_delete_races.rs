@@ -13,7 +13,7 @@ use dune_proto::model::session::SessionState;
 use dune_proto::{Command, ErrorCode, Event};
 use std::path::PathBuf;
 
-use support::delete_doubles::{Gated, delete_command, gated, held_start_env, marked};
+use support::delete_doubles::{Gated, delete, delete_command, gated, held_start_env, marked};
 use support::sessions_doubles::Stub;
 use support::sessions_env::*;
 
@@ -32,6 +32,9 @@ async fn deleting_during_a_start_leaves_no_holder_and_no_folders() {
     gate.spawn_release.notify_one();
     wait_result(&mut env.client, "del").await;
 
+    // The start was cancelled (its own delete, then the command's); had it been released
+    // first, it would have come up and only the command's delete would have run.
+    assert_eq!(gate.count("delete"), 2);
     assert!(eventually(|| !listens(&socket)).await);
     assert!(!state_dir.join("sessions").join(&starting.id).exists());
     assert!(!state_dir.join("scratch").join(&starting.id).exists());
@@ -59,6 +62,7 @@ async fn a_start_that_settles_after_the_close_wait_cleans_up_after_itself() {
     // The holder and its folders exist now; the start then finds itself cancelled.
     gate.spawn_done.notified().await;
 
+    assert!(eventually(|| gate.count("delete") == 2).await);
     assert!(eventually(|| !listens(&socket)).await);
     assert!(
         eventually(|| {
@@ -132,19 +136,21 @@ async fn a_delete_waits_for_a_close_that_is_running() {
         .send_command("del", delete_command(&session.id))
         .await;
 
-    let events = events_until(&mut env.client, |event| {
-        matches!(event, Event::Result(r) if r.id == "del") || is_error_of(event, "del")
-    })
-    .await;
-    let position = |id: &str| {
-        events
-            .iter()
-            .position(|event| matches!(event, Event::Result(r) if r.id == id))
-    };
+    // Both answers, in whatever order the connection delivers them.
+    let mut answers = Vec::new();
 
-    assert!(position("del").is_some(), "{:?}", events.last());
-    assert!(position("close").is_some(), "the close was refused");
-    assert!(position("close") < position("del"));
+    while answers.len() < 2 {
+        match env.client.next_envelope().await.event {
+            Event::Result(result) => answers.push(result.id),
+            Event::Error(error) => panic!("refused: {error:?}"),
+            _ => {}
+        }
+    }
+
+    assert!(answers.contains(&"close".to_owned()), "{answers:?}");
+    assert!(answers.contains(&"del".to_owned()), "{answers:?}");
+    // The close is not answered after the delete that waited for it.
+    assert_eq!(answers[0], "close", "{answers:?}");
     assert!(listed(&mut env.client).await.is_empty());
 }
 
@@ -176,4 +182,72 @@ async fn a_second_delete_of_the_same_session_is_refused_as_being_deleted() {
         |event| matches!(event, Event::Result(r) if r.id == "del"),
     )
     .await;
+}
+
+/// A start held in the spawner, a close that gives up waiting at `close_wait`: the session is
+/// closed and its task gone, the start still in flight.
+async fn closed_mid_start() -> (Env, Arc<Gated>, dune_proto::model::session::Session) {
+    let timings = SessionTimings {
+        close_wait: Duration::from_millis(300),
+        ..SessionTimings::default()
+    };
+    let (mut env, gate, starting, _) = held_start(timings).await;
+    let closed = close(&mut env.client, &starting.id).await;
+
+    assert_eq!(closed.state, SessionState::Closed);
+
+    (env, gate, starting)
+}
+
+#[tokio::test]
+async fn a_late_start_does_not_close_the_session_that_was_reopened() {
+    let (mut env, gate, session) = closed_mid_start().await;
+    let socket = holder_socket(env.state.path(), &session.id);
+    let prompt = Command::SessionPrompt {
+        session_id: session.id.clone(),
+        text: "again".to_owned(),
+    };
+
+    // The prompt reopens the session while the first start is still in the spawner.
+    env.client.send_command("again", prompt).await;
+    state(&mut env.client, SessionState::Starting).await;
+
+    // Unserialized, the second start would be in the spawner by now; serialized, it waits for
+    // the first (held) one, so this probe runs out.
+    let probe = async {
+        while gate.count("spawn") < 2 {
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+    };
+    let _ = tokio::time::timeout(Duration::from_millis(400), probe).await;
+
+    gate.spawn_release.notify_one();
+    wait_result(&mut env.client, "again").await;
+
+    // The close that gave up, the first start's own cleanup, and only then the second start.
+    assert_eq!(
+        *gate.calls.lock().unwrap(),
+        ["spawn", "close", "close", "spawn"]
+    );
+    assert!(listens(&socket));
+    assert!(session_dir(&env, &session.id).is_dir());
+}
+
+#[tokio::test]
+async fn a_delete_after_a_close_gave_up_still_reaches_the_start_in_flight() {
+    let (mut env, gate, session) = closed_mid_start().await;
+    let socket = holder_socket(env.state.path(), &session.id);
+
+    delete(&mut env.client, &session.id).await;
+    gate.spawn_release.notify_one();
+    gate.spawn_done.notified().await;
+
+    assert!(eventually(|| gate.count("delete") == 2).await);
+    assert!(eventually(|| !listens(&socket)).await);
+    assert!(eventually(|| !session_dir(&env, &session.id).exists()).await);
+    assert!(eventually(|| !env.state.path().join("scratch").join(&session.id).exists()).await);
+}
+
+fn session_dir(env: &Env, id: &str) -> PathBuf {
+    env.state.path().join("sessions").join(id)
 }

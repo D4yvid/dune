@@ -37,14 +37,15 @@ pub(super) enum Cancel {
 pub(super) struct CancelFlag(Arc<AtomicU8>);
 
 impl CancelFlag {
-    pub fn set(&self, cancel: Cancel) {
+    /// Raises the state: a delete is never lowered to a close.
+    pub fn raise(&self, cancel: Cancel) {
         let code = match cancel {
             Cancel::No => 0,
             Cancel::Close => 1,
             Cancel::Delete => 2,
         };
 
-        self.0.store(code, Ordering::SeqCst);
+        self.0.fetch_max(code, Ordering::SeqCst);
     }
 
     pub fn get(&self) -> Cancel {
@@ -61,6 +62,8 @@ pub(super) struct Plan {
     pub request: HolderRequest,
     /// The `_meta.dune` of `session/new`.
     pub meta: Value,
+    /// The base branch of a worktree session, for the cleanup of a cancelled start.
+    pub worktree_base: Option<String>,
 }
 
 /// An opened agent session.
@@ -92,6 +95,7 @@ pub(super) async fn connect(
 ) -> Result<Conn, ConnectError> {
     let session = plan.request.session.clone();
     let project = plan.request.project.clone();
+    let base = plan.worktree_base.clone();
     let handle = spawn(spawner.as_ref(), plan.request)
         .await
         .map_err(ConnectError::Spawn)?;
@@ -104,7 +108,12 @@ pub(super) async fn connect(
             return Err(ConnectError::Agent("the start was cancelled".to_owned()));
         }
         Cancel::Delete => {
-            delete_session(spawner.as_ref(), &session, project.as_deref()).await;
+            delete_session(
+                spawner.as_ref(),
+                &session,
+                (project.as_deref(), base.as_deref()),
+            )
+            .await;
 
             return Err(ConnectError::Agent("the start was cancelled".to_owned()));
         }
@@ -153,12 +162,16 @@ pub(super) async fn close_session(spawner: &dyn Spawner, session: &str) {
     bounded(session, "close", spawner.close_session(session)).await;
 }
 
-/// Deletes the closed `session` for good (a worktree's branch aside: its base is not known
-/// here, so a deleting start of a worktree session leaves that to the delete).
-pub(super) async fn delete_session(spawner: &dyn Spawner, session: &str, project: Option<&str>) {
+/// Deletes the closed `session` for good: `(project folder, worktree base)` as the spawner takes
+/// them.
+pub(super) async fn delete_session(
+    spawner: &dyn Spawner,
+    session: &str,
+    (project, base): (Option<&str>, Option<&str>),
+) {
     let call: SpawnFuture<'_, ()> = Box::pin(async move {
         spawner
-            .delete_session(session, project, None)
+            .delete_session(session, project, base)
             .await
             .map(drop)
     });
