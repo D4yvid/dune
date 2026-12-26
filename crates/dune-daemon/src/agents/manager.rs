@@ -6,6 +6,7 @@ use std::sync::PoisonError;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::Duration;
 
+use dune_core::quota::WAKE_GRACE_SECS;
 use dune_proto::ErrorCode;
 use tokio::sync::{mpsc, oneshot};
 
@@ -55,6 +56,9 @@ pub struct SessionTimings {
     /// How long a stopped turn waits for the agent's answer to `session/cancel` before the
     /// session ends the turn itself.
     pub cancel_grace: Duration,
+    /// How long after its reset a sleeping account waits before its sessions wake (the quota
+    /// rarely resets to the second).
+    pub wake_grace: Duration,
 }
 
 impl Default for SessionTimings {
@@ -65,6 +69,7 @@ impl Default for SessionTimings {
             close_wait: Duration::from_secs(10),
             flush: Duration::from_millis(50),
             cancel_grace: Duration::from_secs(10),
+            wake_grace: Duration::from_secs(u64::try_from(WAKE_GRACE_SECS).unwrap_or(60)),
         }
     }
 }

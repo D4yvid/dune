@@ -16,6 +16,7 @@ use crate::config::{ServerConfig, ServiceConfig, create_data_dir, database_path}
 use crate::fixtures::Fixtures;
 use crate::hub::Hub;
 use crate::limits::{FailureLimiter, KeyedBuckets, PasswordGate, Rate, TrustedProxies};
+use crate::quota::QuotaBook;
 
 /// State shared by every request and connection.
 pub(crate) struct AppState {
@@ -40,6 +41,8 @@ pub(crate) struct AppState {
     pub services: ServiceConfig,
     /// Where the MCP socket is (or would be): the configured path, else in the data directory.
     pub mcp_socket: PathBuf,
+    /// The accounts' limits and sleeps.
+    pub quota: QuotaBook,
 }
 
 pub(crate) type SharedState = Arc<AppState>;
@@ -110,5 +113,6 @@ pub(super) async fn open_state(config: &ServerConfig) -> anyhow::Result<SharedSt
         sessions: Arc::new(SessionManager::new(config.sessions)),
         services: config.services.clone(),
         mcp_socket: config.services.socket_path(&config.data_dir),
+        quota: QuotaBook::default(),
     }))
 }

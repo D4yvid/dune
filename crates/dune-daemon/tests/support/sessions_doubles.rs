@@ -78,19 +78,7 @@ impl Spawner for Slow {
     }
 
     forward_rest!();
-
-    fn close_session<'a>(&'a self, session: &'a str) -> SpawnFuture<'a, ()> {
-        self.inner.close_session(session)
-    }
-
-    fn delete_session<'a>(
-        &'a self,
-        session: &'a str,
-        project: Option<&'a str>,
-        base: Option<&'a str>,
-    ) -> SpawnFuture<'a, bool> {
-        self.inner.delete_session(session, project, base)
-    }
+    forward_close!();
 }
 
 /// A spawner that starts no real holder: its socket is a deaf stand-in (`deaf`), or nothing at

@@ -42,6 +42,11 @@ pub(crate) enum Op {
         limit: u32,
         reply: Answer,
     },
+    /// The session's account hit its usage limit: the session sleeps until `until` (unix ms),
+    /// after its running turn.
+    Sleep { until: u64 },
+    /// The account's sleep is over.
+    Wake,
 }
 
 /// What a session task starts from.

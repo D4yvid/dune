@@ -55,3 +55,24 @@ macro_rules! forward_rest {
         }
     };
 }
+
+/// `close_session` and `delete_session`, straight to `self.inner`.
+macro_rules! forward_close {
+    () => {
+        fn close_session<'a>(
+            &'a self,
+            session: &'a str,
+        ) -> dune_daemon::agents::SpawnFuture<'a, ()> {
+            self.inner.close_session(session)
+        }
+
+        fn delete_session<'a>(
+            &'a self,
+            session: &'a str,
+            project: Option<&'a str>,
+            base: Option<&'a str>,
+        ) -> dune_daemon::agents::SpawnFuture<'a, bool> {
+            self.inner.delete_session(session, project, base)
+        }
+    };
+}

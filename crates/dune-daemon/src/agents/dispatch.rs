@@ -111,6 +111,8 @@ impl Actor {
             Op::Transcript { from, limit, reply } => {
                 let _ = reply.send(Ok(page(&self.transcript.items, from, limit)));
             }
+            Op::Sleep { until } => self.on_sleep(app, until).await,
+            Op::Wake => self.on_wake(app).await,
         }
 
         Flow::Stay

@@ -54,6 +54,9 @@ pub(crate) struct Actor {
     /// The notice to show once the agent is up (a new worktree's checkout warnings).
     pub(super) start_notice: Option<String>,
     pub(super) closing: Option<Closing>,
+    /// Until when (unix ms) the session's account sleeps, while it does: nothing is sent to the
+    /// agent meanwhile.
+    pub(super) sleep_until: Option<u64>,
     /// Item events not published yet.
     pub(super) outbox: Outbox,
     /// When the task last had something to do.
@@ -100,6 +103,9 @@ impl Actor {
             transcript.expire_permissions()
         };
 
+        let sleep_until = app
+            .quota
+            .sleeping(&seed.profile.engine, &seed.profile.account);
         let mut actor = Actor {
             app: Arc::downgrade(app),
             token,
@@ -129,6 +135,7 @@ impl Actor {
             notice: None,
             start_notice: seed.notice,
             closing: None,
+            sleep_until,
             outbox: Outbox::new(timings.flush),
             active: Instant::now(),
             timings,

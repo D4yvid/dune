@@ -13,8 +13,9 @@ use super::{seed, stored};
 use crate::hub::now_ms;
 use crate::server::{Failure, SharedState};
 
-/// The states of sessions whose holder may still run their agent.
-const LIVE_STATES: [&str; 3] = ["idle", "working", "waiting_owner"];
+/// The states of sessions whose holder may still run their agent (a sleeping session's agent
+/// waits for the wake).
+const LIVE_STATES: [&str; 4] = ["idle", "working", "waiting_owner", "sleeping"];
 /// The error of a session an earlier run left `starting`: a prompt the start carried never
 /// reached the agent and is not stored, while prompts queued during the start stay queued.
 const LEFT_STARTING: &str = "dune restarted while the agent was starting; send again any prompt \
@@ -118,8 +119,15 @@ async fn revive(state: &SharedState, row: &SessionRow, since: u64) -> Result<(),
         return Ok(());
     };
 
-    if in_turn(row) || listens(socket).await {
+    let listening = listens(socket).await;
+
+    if in_turn(row) || listening {
         return state.sessions.revive(state, &row.id).await.map(drop);
+    }
+
+    // A sleeping session whose holder is gone stays asleep: the quota clock wakes it.
+    if row.state == "sleeping" {
+        return Ok(());
     }
 
     stored::set_stored(state, &row.id, SessionState::Idle, None).await?;

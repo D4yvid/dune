@@ -108,7 +108,14 @@ pub(super) async fn list(state: &SharedState, project: Option<String>) -> Result
             let profile =
                 profile.ok_or_else(|| Failure::internal(&"a session's profile is gone"))?;
 
-            Ok(wire(row, proto_kind(profile).map_err(corrupt)?))
+            let mut session = wire(row, proto_kind(profile).map_err(corrupt)?);
+
+            // A session without a task shows the sleep its account has.
+            if session.state == SessionState::Sleeping {
+                session.sleep_until = state.quota.sleeping(&profile.engine, &profile.account);
+            }
+
+            Ok(session)
         })
         .collect::<Result<_, Failure>>()?;
 

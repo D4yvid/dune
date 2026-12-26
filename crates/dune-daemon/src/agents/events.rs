@@ -47,6 +47,8 @@ impl Actor {
     pub(super) async fn on_event(&mut self, app: &SharedState, event: AcpEvent) -> Flow {
         match event {
             AcpEvent::Update(params) => {
+                self.note_limits(app, &params);
+
                 let changes = self.transcript.apply(&params);
 
                 self.folded(&changes);

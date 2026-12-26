@@ -8,7 +8,7 @@ use serde_json::{Value, json};
 use tokio::time::Instant;
 
 use super::instructions::instructions;
-use super::queue::{cancelled_outcome, queued};
+use super::queue::cancelled_outcome;
 use super::session::{Actor, Answer, Flow, Inner, Link, Turn};
 use crate::hub::now_ms;
 use crate::server::{Failure, SharedState};
@@ -40,6 +40,12 @@ impl Actor {
             return;
         }
 
+        self.adopt_account_sleep(app);
+
+        if self.sleep_until.is_some() {
+            return self.hold_prompt(app, text, reply).await;
+        }
+
         let occupied =
             self.turn.is_some() || matches!(self.link, Link::Connecting | Link::Reattaching);
 
@@ -61,6 +67,11 @@ impl Actor {
 
     /// Sends a new prompt: its user item, then the turn.
     pub(super) async fn send_prompt(&mut self, app: &SharedState, text: String) {
+        // The account sleeps: the prompt waits for the wake.
+        if self.sleep_until.is_some() {
+            return self.enqueue(app, text).await;
+        }
+
         let changes = self.transcript.push_user(text.clone(), now_ms(), false);
 
         self.changed(&changes);
@@ -138,40 +149,6 @@ impl Actor {
         }
 
         Flow::Stay
-    }
-
-    /// Ends the running turn with the prompt response `result`, then sends the next queued
-    /// prompt. The single point where a turn ends while the session goes on.
-    pub(super) async fn end_turn(&mut self, app: &SharedState, result: &Value) {
-        if !self.settle_turn(result) {
-            return;
-        }
-
-        self.save(app, false).await;
-        self.set_state(app, SessionState::Idle, None).await;
-        self.pump(app).await;
-    }
-
-    /// Ends the running turn in the transcript with `result` (its `TurnEnd`, its tools settled);
-    /// `false` without a running turn.
-    pub(super) fn settle_turn(&mut self, result: &Value) -> bool {
-        let Some(turn) = self.turn.take() else {
-            return false;
-        };
-
-        let secs = u32::try_from(turn.started.elapsed().as_secs()).unwrap_or(u32::MAX);
-        let changes = self.transcript.end_turn(result, secs);
-
-        self.changed(&changes);
-        self.permissions.clear();
-        // A steer of this turn that the agent never took is still waiting: it is queued.
-        for index in turn.steers {
-            if let Some(entry) = queued(&self.transcript.items, index) {
-                self.queue.push(entry);
-            }
-        }
-
-        true
     }
 
     /// `session.stop`: `session/cancel` for the running turn, whose response then ends it. Open

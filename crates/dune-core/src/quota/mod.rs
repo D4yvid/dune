@@ -10,6 +10,14 @@ use serde_json::Value;
 
 pub use reset::parse_reset;
 
+/// `secs` (unix seconds) as an RFC 3339 UTC time (`2026-12-26T10:00:00Z`); the epoch for a
+/// value out of range.
+pub fn rfc3339_utc(secs: i64) -> String {
+    jiff::Timestamp::from_second(secs)
+        .unwrap_or_default()
+        .to_string()
+}
+
 /// Seconds after the reset before sessions wake (the quota rarely resets to the second).
 pub const WAKE_GRACE_SECS: i64 = 60;
 /// Used when neither the limits nor the error text says when the quota resets.
@@ -153,5 +161,16 @@ pub fn wake_action(queued: usize, cut: bool) -> Wake {
         Wake::Continue
     } else {
         Wake::Idle
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::rfc3339_utc;
+
+    #[test]
+    fn a_reset_prints_as_rfc_3339_utc() {
+        assert_eq!(rfc3339_utc(0), "1970-01-01T00:00:00Z");
+        assert_eq!(rfc3339_utc(1_798_279_200), "2026-12-26T10:00:00Z");
     }
 }

@@ -162,7 +162,7 @@ impl Actor {
         self.drop_link();
         self.set_state(app, SessionState::Idle, None).await;
 
-        if !self.queue.is_empty() {
+        if !self.queue.is_empty() && self.sleep_until.is_none() {
             // Nobody waits for this start: its answer is dropped.
             let (reply, _) = oneshot::channel();
 

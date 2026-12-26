@@ -45,16 +45,19 @@ mod revive;
 mod routes;
 mod seed;
 mod session;
+mod sleep;
 mod spawner;
 mod starts;
 mod stored;
 mod turn;
+mod turn_end;
 mod worktree;
 
 pub use direct::DirectSpawner;
 pub use launcher::LauncherSpawner;
 pub use manager::{SessionManager, SessionTimings};
 pub(crate) use revive::reattach_all;
+pub(crate) use sleep::wake_session;
 pub use spawner::{
     HolderHandle, HolderRequest, MergeOutcome, SpawnError, SpawnFuture, Spawner, WorktreeHandle,
 };

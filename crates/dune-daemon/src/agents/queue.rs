@@ -98,8 +98,10 @@ impl Actor {
 
     /// Sends the next queued prompt when the agent is up and no turn runs.
     pub(super) async fn pump(&mut self, app: &SharedState) {
-        let ready =
-            matches!(self.link, Link::Up(_)) && self.turn.is_none() && self.closing.is_none();
+        let ready = matches!(self.link, Link::Up(_))
+            && self.turn.is_none()
+            && self.closing.is_none()
+            && self.sleep_until.is_none();
 
         if !ready {
             return;
@@ -125,7 +127,8 @@ impl Actor {
             return;
         }
 
-        let steerable = self.turn.is_some() && matches!(self.link, Link::Up(_));
+        let steerable =
+            self.turn.is_some() && matches!(self.link, Link::Up(_)) && self.sleep_until.is_none();
 
         if !steerable {
             return self.on_prompt(app, Some(text), reply).await;

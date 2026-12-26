@@ -20,6 +20,11 @@ impl Actor {
         state: SessionState,
         error: Option<String>,
     ) {
+        // An account that sleeps keeps its sessions asleep: nothing makes one idle meanwhile.
+        let state = match state {
+            SessionState::Idle if self.sleep_until.is_some() => SessionState::Sleeping,
+            other => other,
+        };
         let name = state_name(state);
 
         self.flush(app);
@@ -103,8 +108,11 @@ impl Actor {
 
     /// The session as the wire shows it now.
     fn view(&self) -> Session {
+        let asleep = self.row.state == "sleeping";
+
         Session {
             notice: self.notice.clone(),
+            sleep_until: self.sleep_until.filter(|_| asleep),
             ..wire(&self.row, self.engine)
         }
     }
