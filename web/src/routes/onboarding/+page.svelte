@@ -168,7 +168,10 @@ const pick = (list: typeof tools, ids: string[]) => list.filter((item) => ids.in
     display: grid;
     grid-template-rows: auto minmax(0, 1fr) auto;
     position: fixed;
-    inset: 0;
+    top: 0;
+    right: 0;
+    left: 0;
+    height: var(--pwa-app-h, 100%);
     overflow: hidden;
     background: var(--bg-dim);
   }

@@ -128,6 +128,22 @@
     }
   }
 
+  /*
+   * An installed iOS app lays out in a viewport shorter than the screen by the top safe area
+   * (window 894 on a 956 screen), yet draws from the top: 100% leaves a band at the bottom.
+   * 100lvh is the whole screen there; the app's roots use --pwa-app-h.
+   */
+  @media (display-mode: standalone) {
+    :root {
+      --pwa-app-h: 100lvh;
+    }
+
+    html[data-pwa-root],
+    html[data-pwa-root] body {
+      height: 100lvh;
+    }
+  }
+
   @media (display-mode: standalone) {
     html[data-pwa-root] [data-pwa-top-strip] {
       display: block;

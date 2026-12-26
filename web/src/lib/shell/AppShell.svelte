@@ -123,7 +123,10 @@ $effect(() => {
 
     /* Fixed to the whole screen: in an installed iOS app 100dvh stops short of the safe areas. */
     position: fixed;
-    inset: 0;
+    top: 0;
+    right: 0;
+    left: 0;
+    height: var(--pwa-app-h, 100%);
     /* Every level, pushed ones included, starts below the status bar; nothing draws under it. */
     padding-top: var(--pwa-safe-top, 0px);
     overflow: hidden;

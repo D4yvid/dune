@@ -26,7 +26,10 @@ async function login(password: string) {
     place-items: center;
     /* The whole screen, under the status bar and the home indicator too. */
     position: fixed;
-    inset: 0;
+    top: 0;
+    right: 0;
+    left: 0;
+    height: var(--pwa-app-h, 100%);
     overflow-y: auto;
     padding-bottom: calc(var(--space-7) + var(--pwa-safe-bottom, 0px));
     padding: var(--space-7);
