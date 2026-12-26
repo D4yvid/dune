@@ -40,6 +40,7 @@ fn start(serve_uid: u32) -> Fixture {
         agent_home: dir.path().join("home"),
         // Any existing file passes the "is the engine installed" check.
         dune_bin: PathBuf::from(concat!(env!("CARGO_MANIFEST_DIR"), "/Cargo.toml")),
+        mcp_dir: PathBuf::from("/run/dune-mcp"),
         agent: me(euid),
         serve: me(serve_uid),
         setpriv: PathBuf::from("/nonexistent/setpriv"),

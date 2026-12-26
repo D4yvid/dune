@@ -69,6 +69,7 @@ pub fn start_with(setpriv: &str, bwrap: &str) -> Launcher {
         projects_root: dir.path().join("work"),
         agent_home: dir.path().join("home"),
         dune_bin: PathBuf::from(dune()),
+        mcp_dir: PathBuf::from("/run/dune-mcp"),
         agent: me.clone(),
         serve: me,
         setpriv: script(&dir.path().join("setpriv"), setpriv),

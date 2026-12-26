@@ -83,6 +83,7 @@ async fn serve_creates_a_private_data_dir() {
         limits: dune_daemon::limits::Limits::default(),
         spawner: None,
         sessions: SessionTimings::default(),
+        services: Default::default(),
     };
 
     drop(server::bind(config).await.unwrap());

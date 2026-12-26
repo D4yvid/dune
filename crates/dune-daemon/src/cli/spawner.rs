@@ -3,8 +3,6 @@
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-use anyhow::Context;
-
 use super::launcher;
 use crate::agents::{DirectSpawner, LauncherSpawner, Spawner};
 
@@ -14,6 +12,7 @@ pub(super) fn select(
     unsandboxed: bool,
     projects_root: Option<PathBuf>,
     data_dir: &Path,
+    dune_bin: &Path,
 ) -> anyhow::Result<Option<Arc<dyn Spawner>>> {
     if projects_root
         .as_deref()
@@ -38,11 +37,14 @@ pub(super) fn select(
         return Ok(None);
     }
 
-    let dune_bin = std::env::current_exe().context("cannot find the dune binary")?;
     let root = projects_root.unwrap_or_else(|| data_dir.join("projects"));
     let state = data_dir.join("agents");
 
-    Ok(Some(Arc::new(DirectSpawner::new(root, state, dune_bin))))
+    Ok(Some(Arc::new(DirectSpawner::new(
+        root,
+        state,
+        dune_bin.to_owned(),
+    ))))
 }
 
 #[cfg(test)]
@@ -51,9 +53,15 @@ mod tests {
 
     #[test]
     fn the_launcher_mode_projects_root_defaults_to_the_launchers() {
-        let spawner = select(Some("/run/l.sock".into()), false, None, Path::new("/d"))
-            .unwrap()
-            .unwrap();
+        let spawner = select(
+            Some("/run/l.sock".into()),
+            false,
+            None,
+            Path::new("/d"),
+            Path::new("dune"),
+        )
+        .unwrap()
+        .unwrap();
 
         assert_eq!(spawner.projects_root(), Some(Path::new("/work")));
     }
@@ -61,7 +69,13 @@ mod tests {
     #[test]
     fn an_empty_projects_root_is_refused() {
         for (launcher, unsandboxed) in [(Some(PathBuf::from("/run/l.sock")), false), (None, true)] {
-            let refused = select(launcher, unsandboxed, Some(PathBuf::new()), Path::new("/d"));
+            let refused = select(
+                launcher,
+                unsandboxed,
+                Some(PathBuf::new()),
+                Path::new("/d"),
+                Path::new("dune"),
+            );
             let message = refused
                 .err()
                 .map(|error| error.to_string())

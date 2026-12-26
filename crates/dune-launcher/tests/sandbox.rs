@@ -19,6 +19,7 @@ fn spec(work: WorkDir, account: Option<Account>) -> SandboxSpec {
         work,
         account,
         setenv: Vec::new(),
+        mcp_dir: None,
     }
 }
 
@@ -190,4 +191,41 @@ fn a_worktree_session_sees_its_worktree_and_the_git_dir_only() {
             .windows(2)
             .any(|pair| pair[0] == "/srv/projects/demo" || pair[1] == "/work/demo")
     );
+}
+
+#[test]
+fn the_mcp_dir_is_bound_read_only() {
+    let mut spec = scratch_spec();
+
+    spec.mcp_dir = Some(PathBuf::from("/run/dune-mcp"));
+
+    let expected = words(&format!(
+        "--die-with-parent --unshare-pid --unshare-ipc --unshare-uts --new-session \
+         --ro-bind /nix/store /nix/store \
+         --ro-bind /nix/var/nix/profiles /nix/var/nix/profiles \
+         --bind-try /nix/var/nix/daemon-socket /nix/var/nix/daemon-socket \
+         --proc /proc --dev /dev \
+         --tmpfs /tmp --tmpfs /home/dune-agent \
+         --ro-bind /usr/local/bin/dune /usr/local/bin/dune \
+         --ro-bind-try /run/dune-mcp /run/dune-mcp \
+         --ro-bind-try /etc/passwd /etc/passwd \
+         --ro-bind-try /etc/group /etc/group \
+         --ro-bind-try /etc/resolv.conf /etc/resolv.conf \
+         --ro-bind-try /etc/hosts /etc/hosts \
+         --ro-bind-try /etc/nsswitch.conf /etc/nsswitch.conf \
+         --ro-bind-try /etc/ssl /etc/ssl \
+         --bind /home/dune-agent/scratch/s_0123456789abcdef /work/scratch \
+         --chdir /work/scratch \
+         --setenv HOME /home/dune-agent \
+         --setenv PATH {PATH}"
+    ));
+
+    assert_eq!(sandbox_argv(&spec), expected);
+}
+
+#[test]
+fn without_an_mcp_dir_nothing_of_it_is_bound() {
+    for word in sandbox_argv(&scratch_spec()) {
+        assert!(!word.to_string_lossy().contains("mcp"), "{word:?}");
+    }
 }

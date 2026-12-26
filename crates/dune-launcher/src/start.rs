@@ -14,7 +14,7 @@ use tokio::net::UnixListener;
 use crate::gitargs::unaudited_git_warning;
 use crate::policy::{check_users, root_is_host_root};
 use crate::supervise::{ServeSpec, StopSignal, check_serve_args, serve_home};
-use crate::users::{find_program, lookup_user};
+use crate::users::{find_program, lookup_user, mcp_dir_owner};
 use crate::{Context, Holders, Identity, Pending, server, supervise};
 
 /// The launcher's settings (`dune launcher --help`).
@@ -26,11 +26,16 @@ pub struct LauncherConfig {
     pub projects_root: PathBuf,
     pub agent_home: PathBuf,
     pub dune_bin: PathBuf,
+    /// The folder of the daemon's MCP socket (`/run/dune-mcp`), made for serve and the agents.
+    pub mcp_dir: PathBuf,
     /// Serve's `HOME` (`$DUNE_DATA_DIR`).
     pub data_dir: Option<PathBuf>,
     /// Arguments for `dune serve`.
     pub serve_args: Vec<OsString>,
 }
+
+/// The name of the daemon's MCP socket inside the MCP folder.
+const MCP_SOCKET: &str = "mcp.sock";
 
 const HOST_ROOT_WARNING: &str = "container root is host root: /proc/sys is writable from the \
     container; use rootless Docker or userns-remap (docs/adr/0001-agent-sandbox-in-docker.md)";
@@ -58,6 +63,8 @@ pub async fn run(config: LauncherConfig) -> io::Result<()> {
     // reachable. The socket dir and the socket get their modes explicitly.
     let listener = bind_socket(&config.socket, ctx.serve.gid)?;
 
+    make_mcp_dir(&config.mcp_dir, &ctx.serve, &ctx.agent)?;
+
     // Everything started from here (serve, holders, git) creates private files by default.
     rustix::process::umask(rustix::fs::Mode::from_raw_mode(0o077));
 
@@ -70,6 +77,8 @@ pub async fn run(config: LauncherConfig) -> io::Result<()> {
         dune_bin: config.dune_bin.clone(),
         home,
         socket: config.socket.clone(),
+        agent_user: config.agent_user.clone(),
+        mcp_socket: config.mcp_dir.join(MCP_SOCKET),
         args: config.serve_args.clone(),
     };
 
@@ -127,6 +136,7 @@ fn context(config: &LauncherConfig, passwd: &str) -> io::Result<Context> {
         projects_root: config.projects_root.clone(),
         agent_home: config.agent_home.clone(),
         dune_bin: config.dune_bin.clone(),
+        mcp_dir: config.mcp_dir.clone(),
         agent,
         serve,
         setpriv: program(&path, "setpriv")?,
@@ -178,6 +188,21 @@ fn bind_socket(socket: &Path, group: u32) -> io::Result<UnixListener> {
 fn restrict(path: &Path, group: u32, mode: u32) -> io::Result<()> {
     rustix::fs::chown(path, Some(Uid::ROOT), Some(Gid::from_raw(group)))?;
     std::fs::set_permissions(path, Permissions::from_mode(mode))
+}
+
+/// Creates the MCP socket folder for serve (owner) and the agents (group, setgid, so the socket
+/// the daemon makes there gets the agent group). Other users get nothing.
+fn make_mcp_dir(dir: &Path, serve: &Identity, agent: &Identity) -> io::Result<()> {
+    let owner = mcp_dir_owner(serve, agent);
+
+    std::fs::create_dir_all(dir)?;
+    rustix::fs::chown(
+        dir,
+        Some(Uid::from_raw(owner.uid)),
+        Some(Gid::from_raw(owner.gid)),
+    )?;
+
+    std::fs::set_permissions(dir, Permissions::from_mode(owner.mode))
 }
 
 /// A socket left by an earlier launcher is removed; anything else at the path is an error.

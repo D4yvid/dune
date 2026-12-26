@@ -4,7 +4,8 @@
 use std::os::unix::fs::PermissionsExt;
 use std::path::PathBuf;
 
-use dune_launcher::users::{find_program, lookup_home, lookup_user};
+use dune_launcher::Identity;
+use dune_launcher::users::{DirOwner, find_program, lookup_home, lookup_user, mcp_dir_owner};
 
 const PASSWD: &str = "root:x:0:0:root:/root:/bin/sh\n\
     dune:x:900:900::/var/lib/dune:/sbin/nologin\n\
@@ -46,4 +47,27 @@ fn a_program_is_found_on_the_path() {
     assert_eq!(find_program(&path, "missing"), None);
     assert_eq!(find_program(&path, "plain"), None);
     assert_eq!(find_program("", "tool"), None::<PathBuf>);
+}
+
+#[test]
+fn the_mcp_dir_is_owned_by_serve_with_the_agent_group_setgid() {
+    let serve = Identity {
+        name: "dune".to_owned(),
+        uid: 900,
+        gid: 900,
+    };
+    let agent = Identity {
+        name: "dune-agent".to_owned(),
+        uid: 1000,
+        gid: 1001,
+    };
+
+    assert_eq!(
+        mcp_dir_owner(&serve, &agent),
+        DirOwner {
+            uid: 900,
+            gid: 1001,
+            mode: 0o2750
+        }
+    );
 }

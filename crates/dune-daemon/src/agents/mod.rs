@@ -3,6 +3,7 @@
 
 #[cfg(test)]
 mod admit_tests;
+mod cancel;
 mod connect;
 #[cfg(test)]
 mod connect_tests;
@@ -24,6 +25,8 @@ pub mod instructions;
 mod launcher;
 mod lifecycle;
 pub(crate) mod manager;
+pub mod mcp_server;
+mod mcp_token;
 mod merge_mark;
 mod outbox;
 

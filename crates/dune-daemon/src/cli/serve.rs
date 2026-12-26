@@ -4,13 +4,17 @@ use std::net::SocketAddr;
 use std::path::PathBuf;
 use std::time::Duration;
 
+use anyhow::Context;
 use clap::Args;
 use clap::builder::BoolishValueParser;
 
 use super::limits::{self, LimitArgs};
 use super::{clean_origins, resolve_data_dir, spawner};
-use crate::config::{DEFAULT_LISTEN, ServerConfig};
+use crate::config::{DEFAULT_AGENT_USER, DEFAULT_LISTEN, ServerConfig, ServiceConfig};
 use crate::owner_env;
+
+/// Where the launcher's MCP directory puts the socket.
+const LAUNCHER_MCP_SOCKET: &str = "/run/dune-mcp/mcp.sock";
 
 #[derive(Debug, Args)]
 pub struct ServeArgs {
@@ -51,6 +55,16 @@ pub struct ServeArgs {
     /// Where projects live (default `/work`, or `projects` in the data directory when unsandboxed).
     #[arg(long, env = "DUNE_PROJECTS_ROOT")]
     pub projects_root: Option<PathBuf>,
+    /// The MCP socket agents call back through (default `/run/dune-mcp/mcp.sock` with the
+    /// launcher, else `mcp.sock` in the data directory).
+    #[arg(long, env = "DUNE_MCP_SOCKET")]
+    pub mcp_socket: Option<PathBuf>,
+    /// The dune binary agents run as `dune mcp` (default: this one).
+    #[arg(long, env = "DUNE_BIN")]
+    pub dune_bin: Option<PathBuf>,
+    /// The user agents run as; their paths derive from it.
+    #[arg(long, env = "DUNE_AGENT_USER", default_value = DEFAULT_AGENT_USER)]
+    pub agent_user: String,
     #[command(flatten)]
     pub limits: LimitArgs,
 }
@@ -59,11 +73,21 @@ impl ServeArgs {
     /// Resolves the data directory and the spawner and builds the server configuration.
     pub fn into_config(self) -> anyhow::Result<ServerConfig> {
         let data_dir = resolve_data_dir(self.data_dir)?;
+        let dune_bin = match self.dune_bin {
+            Some(path) => path,
+            None => std::env::current_exe().context("cannot find the dune binary")?,
+        };
+        let mcp_socket = self.mcp_socket.or_else(|| {
+            self.launcher
+                .is_some()
+                .then(|| PathBuf::from(LAUNCHER_MCP_SOCKET))
+        });
         let spawner = spawner::select(
             self.launcher,
             self.unsandboxed_agents,
             self.projects_root,
             &data_dir,
+            &dune_bin,
         )?;
 
         Ok(ServerConfig {
@@ -77,6 +101,12 @@ impl ServeArgs {
             limits: self.limits.into_limits()?,
             spawner,
             sessions: Default::default(),
+            services: ServiceConfig {
+                mcp_socket,
+                dune_bin,
+                agent_user: self.agent_user,
+                ..ServiceConfig::default()
+            },
         })
     }
 }

@@ -86,6 +86,9 @@ pub struct SandboxSpec {
     pub account: Option<Account>,
     /// More variables set inside the sandbox, after `HOME` and `PATH`.
     pub setenv: Vec<(String, OsString)>,
+    /// The folder of the daemon's MCP socket, shown read-only (connecting to a socket on a
+    /// read-only mount works). `None` where no agent runs.
+    pub mcp_dir: Option<PathBuf>,
 }
 
 impl SandboxSpec {
@@ -160,6 +163,10 @@ pub fn sandbox_argv(spec: &SandboxSpec) -> Vec<OsString> {
     argv.path(&spec.agent_home);
     argv.same("--ro-bind", &spec.dune_bin);
 
+    if let Some(dir) = &spec.mcp_dir {
+        argv.same("--ro-bind-try", dir);
+    }
+
     for file in ETC_FILES {
         argv.same("--ro-bind-try", Path::new(file));
     }
@@ -225,70 +232,4 @@ impl Argv {
 }
 
 #[cfg(test)]
-mod tests {
-    use std::collections::BTreeMap;
-
-    use super::*;
-    use crate::protocol::EngineKind;
-
-    fn request(project: Option<&str>, worktree: bool) -> SpawnHolder {
-        SpawnHolder {
-            session: "s_0000000000000001".into(),
-            engine_argv: vec!["dune".into()],
-            engine_kind: EngineKind::Acp,
-            project: project.map(str::to_owned),
-            account: None,
-            env: BTreeMap::new(),
-            worktree,
-        }
-    }
-
-    fn spec(work: WorkDir) -> SandboxSpec {
-        SandboxSpec {
-            agent_user: "dune-agent".into(),
-            agent_home: "/home/dune-agent".into(),
-            dune_bin: "/usr/local/bin/dune".into(),
-            work,
-            account: None,
-            setenv: Vec::new(),
-        }
-    }
-
-    #[test]
-    fn the_agent_sees_the_work_dir_its_sandbox_shows() {
-        let session = "s_0000000000000001".to_owned();
-        let cases = [
-            (
-                request(Some("alpha"), true),
-                WorkDir::Worktree {
-                    git_dir: "/p/alpha/.git".into(),
-                    source: "/p/.dune-worktrees/alpha/s".into(),
-                    name: "alpha".into(),
-                    session,
-                },
-            ),
-            (
-                request(Some("alpha"), false),
-                WorkDir::Project {
-                    source: "/p/alpha".into(),
-                    name: "alpha".into(),
-                },
-            ),
-            (
-                request(None, false),
-                WorkDir::Scratch {
-                    source: "/s".into(),
-                },
-            ),
-        ];
-
-        for (request, work) in cases {
-            assert_eq!(sandbox_work_dir_for(&request), spec(work).work_dir());
-        }
-
-        assert_eq!(
-            sandbox_work_dir_for(&request(Some("alpha"), true)),
-            Path::new("/work/.dune-worktrees/alpha/s_0000000000000001")
-        );
-    }
-}
+mod tests;

@@ -59,6 +59,7 @@ pub(super) fn holder_spec(ctx: &Context, request: &SpawnHolder) -> Result<Holder
             work,
             account,
             setenv: Vec::new(),
+            mcp_dir: Some(ctx.mcp_dir.clone()),
         },
         session: request.session.clone(),
         session_dir: session_dir(&ctx.agent_home, &request.session),

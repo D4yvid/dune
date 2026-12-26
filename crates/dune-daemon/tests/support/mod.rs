@@ -9,7 +9,7 @@ use std::time::Duration;
 
 use dune_daemon::agents::{SessionManager, SessionTimings, Spawner};
 use dune_daemon::auth::hash_password;
-use dune_daemon::config::ServerConfig;
+use dune_daemon::config::{ServerConfig, ServiceConfig};
 use dune_daemon::hub::Hub;
 use dune_daemon::limits::Limits;
 use dune_daemon::server;
@@ -26,6 +26,7 @@ mod forward;
 pub mod delete_doubles;
 pub mod fixtures;
 pub mod intruder;
+pub mod mcp_env;
 pub mod projects_env;
 mod rejects;
 pub mod restart_env;
@@ -38,6 +39,7 @@ mod ws_client;
 #[allow(unused_imports)]
 pub use rejects::{rejected, rejected_status};
 
+pub use mcp_env::test_services;
 pub use ws_client::WsClient;
 
 pub const PASSWORD: &str = "correct horse";
@@ -49,6 +51,8 @@ pub struct TestServer {
     pub hub: Hub,
     /// The server's session tasks, to count the live ones.
     pub sessions: Arc<SessionManager>,
+    /// The MCP socket the server listens on (once it has a spawner).
+    pub mcp_socket: PathBuf,
     http: reqwest::Client,
     stop: Option<oneshot::Sender<()>>,
     serve: Option<JoinHandle<anyhow::Result<()>>>,
@@ -67,6 +71,7 @@ pub struct Setup {
     /// Engine profile rows written to the store before the server starts.
     pub profiles: Vec<dune_store::profiles::ProfileRow>,
     pub sessions: SessionTimings,
+    pub services: ServiceConfig,
 }
 
 impl Default for Setup {
@@ -79,6 +84,7 @@ impl Default for Setup {
             spawner: None,
             profiles: Vec::new(),
             sessions: SessionTimings::default(),
+            services: test_services(),
         }
     }
 }
@@ -140,11 +146,13 @@ pub async fn start_in(dir: TempDir, setup: Setup) -> TestServer {
 
     config.spawner = setup.spawner;
     config.sessions = setup.sessions;
+    config.services = setup.services;
 
     if let Some(tick) = setup.fixtures_tick {
         config.fixtures_tick = tick;
     }
 
+    let mcp_socket = config.services.socket_path(&config.data_dir);
     let (stop, stopped) = oneshot::channel::<()>();
     let bound = server::start(config, async {
         let _ = stopped.await;
@@ -156,6 +164,7 @@ pub async fn start_in(dir: TempDir, setup: Setup) -> TestServer {
         addr: bound.addr,
         hub: bound.hub,
         sessions: bound.sessions,
+        mcp_socket,
         http: reqwest::Client::new(),
         stop: Some(stop),
         serve: Some(tokio::spawn(bound.serve)),
@@ -176,6 +185,7 @@ pub fn test_config(data_dir: PathBuf, fixtures: bool, limits: Limits) -> ServerC
         limits,
         spawner: None,
         sessions: SessionTimings::default(),
+        services: test_services(),
     }
 }
 

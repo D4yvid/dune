@@ -33,6 +33,52 @@ pub struct ServerConfig {
     pub spawner: Option<Arc<dyn Spawner>>,
     /// How long session tasks wait for things.
     pub sessions: SessionTimings,
+    /// The services around the agents: the MCP socket and the paths agents need.
+    pub services: ServiceConfig,
+}
+
+/// The default agent user the launcher runs agents as.
+pub const DEFAULT_AGENT_USER: &str = "dune-agent";
+/// The most concurrent connections the MCP socket serves.
+pub const MCP_MAX_CONNECTIONS: usize = 64;
+/// How long a new MCP connection gets to present its token.
+pub const MCP_HANDSHAKE: Duration = Duration::from_secs(10);
+
+/// Settings of the services around the agents. Later tasks add fields here only.
+#[derive(Debug, Clone)]
+pub struct ServiceConfig {
+    /// The MCP socket; `None` is `mcp.sock` in the data directory.
+    pub mcp_socket: Option<PathBuf>,
+    /// The dune binary agents run as `dune mcp`.
+    pub dune_bin: PathBuf,
+    /// The user agents run as (their paths derive from it).
+    pub agent_user: String,
+    /// The most concurrent MCP connections; one more is answered `busy`.
+    pub mcp_max_connections: usize,
+    /// How long an MCP connection gets to send its token line.
+    pub mcp_handshake: Duration,
+}
+
+impl Default for ServiceConfig {
+    fn default() -> Self {
+        Self {
+            mcp_socket: None,
+            dune_bin: std::env::current_exe().unwrap_or_else(|_| "dune".into()),
+            agent_user: DEFAULT_AGENT_USER.to_owned(),
+            mcp_max_connections: MCP_MAX_CONNECTIONS,
+            mcp_handshake: MCP_HANDSHAKE,
+        }
+    }
+}
+
+impl ServiceConfig {
+    /// The MCP socket path: the configured one, else `mcp.sock` in `data_dir`.
+    #[must_use]
+    pub fn socket_path(&self, data_dir: &Path) -> PathBuf {
+        self.mcp_socket
+            .clone()
+            .unwrap_or_else(|| data_dir.join("mcp.sock"))
+    }
 }
 
 /// The platform data directory for dune, if the home directory is known.

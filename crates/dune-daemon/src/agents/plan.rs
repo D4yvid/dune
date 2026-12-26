@@ -8,17 +8,25 @@ use super::HolderRequest;
 use super::connect::Plan;
 use super::delete::folder_name;
 use super::instructions::instructions;
+use super::mcp_server::dune_mcp_server;
+use super::mcp_token::TokenSlot;
 use super::profiles::{engine_argv, engine_kind};
 use super::seed::corrupt;
 use dune_store::sessions::SessionRow;
 
 use super::session::Actor;
-use crate::server::Failure;
+use crate::server::{Failure, SharedState};
 
 impl Actor {
     /// The holder request and the open meta for this session.
-    pub(super) fn plan(&self) -> Result<Plan, Failure> {
+    pub(super) fn plan(
+        &self,
+        app: &SharedState,
+        token: &str,
+        slot: TokenSlot,
+    ) -> Result<Plan, Failure> {
         let project = self.row.project_id.as_deref();
+        let base = worktree_base(&self.row);
         let folder = self
             .project
             .as_ref()
@@ -34,7 +42,14 @@ impl Actor {
                 env: BTreeMap::new(),
                 worktree: self.row.mode == "worktree",
             },
-            worktree_base: worktree_base(&self.row),
+            mcp_servers: vec![dune_mcp_server(
+                &app.services.dune_bin,
+                &app.mcp_socket,
+                token,
+                base.as_deref(),
+            )],
+            token: slot,
+            worktree_base: base,
             meta: json!({
                 "model": self.profile.model,
                 "permission_mode": "bypassPermissions",

@@ -44,6 +44,7 @@ async fn start(data_dir: &std::path::Path, password: &str) -> Running {
         limits: dune_daemon::limits::Limits::default(),
         spawner: None,
         sessions: SessionTimings::default(),
+        services: Default::default(),
     };
 
     let (stop, rx) = oneshot::channel::<()>();

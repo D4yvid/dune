@@ -1,9 +1,8 @@
 //! Supervising `dune serve`: run it as the serve user, restart it with a backoff when it exits,
 //! and on SIGTERM stop it, kill every holder and return.
 
-use std::ffi::OsString;
 use std::io;
-use std::path::{Path, PathBuf};
+
 use std::process::Stdio;
 use std::time::{Duration, Instant};
 
@@ -11,7 +10,6 @@ use rustix::process::{Pid, Signal};
 use tokio::process::Child;
 use tokio::signal::unix::{Signal as Stream, SignalKind, signal};
 
-use crate::users::lookup_home;
 use crate::{Holders, Pending};
 
 const FIRST_DELAY: Duration = Duration::from_secs(1);
@@ -23,69 +21,7 @@ const STOP_GRACE: Duration = Duration::from_secs(8);
 /// How long shutdown waits for spawns in flight before it kills every holder.
 const SPAWN_DRAIN: Duration = Duration::from_secs(5);
 
-/// How `dune serve` is started.
-#[derive(Clone, Debug)]
-pub struct ServeSpec {
-    pub setpriv: PathBuf,
-    pub serve_user: String,
-    pub dune_bin: PathBuf,
-    /// Serve's `HOME`: the data dir, else the serve user's home (see [`serve_home`]).
-    pub home: PathBuf,
-    /// The launcher socket, passed as `--launcher`.
-    pub socket: PathBuf,
-    /// The arguments after `--` on the launcher's command line.
-    pub args: Vec<OsString>,
-}
-
-/// `setpriv --reuid <user> --regid <user> --init-groups env HOME=<home> <dune> serve <args>
-/// --launcher <socket>`.
-pub fn serve_argv(spec: &ServeSpec) -> Vec<OsString> {
-    let user = spec.serve_user.as_str();
-    let mut argv: Vec<OsString> = vec![
-        spec.setpriv.clone().into(),
-        "--reuid".into(),
-        user.into(),
-        "--regid".into(),
-        user.into(),
-        "--init-groups".into(),
-    ];
-
-    let mut home = OsString::from("HOME=");
-
-    home.push(&spec.home);
-    argv.extend(["env".into(), home]);
-    argv.extend([spec.dune_bin.clone().into(), "serve".into()]);
-    argv.extend(spec.args.iter().cloned());
-    argv.extend(["--launcher".into(), spec.socket.clone().into()]);
-
-    argv
-}
-
-/// Serve's `HOME`: the data dir when set, else the serve user's home in passwd-format
-/// `passwd` (never root's own `HOME`).
-pub fn serve_home(data_dir: Option<&Path>, passwd: &str, serve_user: &str) -> Option<PathBuf> {
-    data_dir
-        .map(Path::to_path_buf)
-        .or_else(|| lookup_home(passwd, serve_user))
-}
-
-/// The launcher passes `--launcher` to serve itself; one among the serve arguments is refused.
-pub fn check_serve_args(args: &[OsString]) -> Result<(), String> {
-    let given = args.iter().any(|arg| {
-        let arg = arg.to_string_lossy();
-
-        arg == "--launcher" || arg.starts_with("--launcher=")
-    });
-
-    if given {
-        return Err(
-            "do not pass --launcher to dune serve: the launcher sets it to its own socket"
-                .to_owned(),
-        );
-    }
-
-    Ok(())
-}
+pub use crate::serve_spec::{ServeSpec, check_serve_args, serve_argv, serve_home};
 
 /// The wait before a restart: 1 s, doubling up to 30 s, back to 1 s after a minute up.
 #[derive(Clone, Copy, Debug)]

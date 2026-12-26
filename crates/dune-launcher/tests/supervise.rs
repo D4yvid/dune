@@ -20,6 +20,8 @@ fn spec(home: &str) -> ServeSpec {
         dune_bin: PathBuf::from("/usr/local/bin/dune"),
         home: PathBuf::from(home),
         socket: PathBuf::from("/run/dune/launcher.sock"),
+        agent_user: "dune-agent".to_owned(),
+        mcp_socket: PathBuf::from("/run/dune-mcp/mcp.sock"),
         args: vec!["--fixtures".into()],
     }
 }
@@ -41,6 +43,9 @@ fn serve_runs_as_the_serve_user_with_the_launcher_socket() {
             "--init-groups",
             "env",
             "HOME=/var/lib/dune",
+            "DUNE_BIN=/usr/local/bin/dune",
+            "DUNE_AGENT_USER=dune-agent",
+            "DUNE_MCP_SOCKET=/run/dune-mcp/mcp.sock",
             "/usr/local/bin/dune",
             "serve",
             "--fixtures",

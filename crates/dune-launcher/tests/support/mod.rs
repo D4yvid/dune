@@ -55,6 +55,7 @@ pub fn context(dir: &tempfile::TempDir) -> Context {
         projects_root: dir.path().join("work"),
         agent_home: dir.path().to_path_buf(),
         dune_bin: PathBuf::from("/nonexistent/dune"),
+        mcp_dir: PathBuf::from("/run/dune-mcp"),
         agent: me.clone(),
         serve: me,
         setpriv,

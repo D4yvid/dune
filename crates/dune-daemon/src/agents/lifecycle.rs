@@ -9,7 +9,6 @@ use tokio::sync::mpsc::error::SendError;
 use tokio::time::Instant;
 
 use super::connect::{Cancel, Conn, ConnectError, close_session, start_agent, stop_holder};
-use super::projects::unavailable;
 use super::session::{Actor, Answer, Closing, Flow, Inner, Link, Up, Waiting};
 use super::turn::{CLOSING, busy};
 use crate::hub::now_ms;
@@ -22,11 +21,9 @@ impl Actor {
         text: Option<String>,
         reply: Answer,
     ) {
-        let planned = self.plan();
-        let spawner = app.spawner.clone().ok_or_else(unavailable);
-        let (plan, spawner) = match (planned, spawner) {
-            (Ok(plan), Ok(spawner)) => (plan, spawner),
-            (Err(failure), _) | (_, Err(failure)) => {
+        let (plan, spawner) = match self.prepare_connect(app) {
+            Ok(prepared) => prepared,
+            Err(failure) => {
                 let _ = reply.send(Err(failure));
 
                 return;
@@ -261,6 +258,8 @@ impl Actor {
         if let Some(spawner) = &app.spawner {
             close_session(spawner.as_ref(), &self.row.id).await;
         }
+
+        self.clear_token(app).await;
 
         // Queued prompts go with the session; marked dropped, they are never sent later.
         self.queue.clear();

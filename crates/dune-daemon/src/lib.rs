@@ -8,5 +8,6 @@ pub mod config;
 pub mod fixtures;
 pub mod hub;
 pub mod limits;
+pub mod mcp;
 pub mod owner_env;
 pub mod server;

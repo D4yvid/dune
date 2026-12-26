@@ -40,6 +40,7 @@ pub fn launcher_context() -> Context {
         projects_root: PathBuf::from("/srv/projects"),
         agent_home: PathBuf::from("/home/dune-agent"),
         dune_bin: PathBuf::from("/usr/local/bin/dune"),
+        mcp_dir: PathBuf::from("/run/dune-mcp"),
         agent: agent.clone(),
         serve: agent,
         setpriv: PathBuf::from("/usr/bin/setpriv"),

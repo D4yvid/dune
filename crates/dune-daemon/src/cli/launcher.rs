@@ -10,6 +10,7 @@ use dune_launcher::LauncherConfig;
 use dune_launcher::protocol::{Reply, Request};
 
 const DEFAULT_SOCKET: &str = "/run/dune/launcher.sock";
+const DEFAULT_MCP_DIR: &str = "/run/dune-mcp";
 
 #[derive(Debug, Args)]
 pub struct LauncherArgs {
@@ -31,6 +32,9 @@ pub struct LauncherArgs {
     /// The dune binary for holders and `dune` engine commands (defaults to this binary).
     #[arg(long, env = "DUNE_BIN")]
     dune_bin: Option<PathBuf>,
+    /// The folder of the daemon's MCP socket: serve owns it, agents see it read-only.
+    #[arg(long, env = "DUNE_MCP_DIR", default_value = DEFAULT_MCP_DIR)]
+    mcp_dir: PathBuf,
     /// Serve's data directory, also its `HOME`.
     #[arg(long, env = "DUNE_DATA_DIR")]
     data_dir: Option<PathBuf>,
@@ -68,6 +72,7 @@ pub async fn execute(args: LauncherArgs) -> anyhow::Result<()> {
         projects_root: args.projects_root,
         agent_home: args.agent_home,
         dune_bin,
+        mcp_dir: args.mcp_dir,
         data_dir: args.data_dir,
         serve_args: args.serve_args,
     };

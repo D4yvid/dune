@@ -121,6 +121,7 @@ pub fn repo_spec(
         },
         account: None,
         setenv: Vec::new(),
+        mcp_dir: None,
     }
 }
 

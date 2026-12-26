@@ -29,6 +29,7 @@ mod gitargs;
 mod holder;
 mod holders;
 mod reaper;
+mod serve_spec;
 mod start;
 
 pub use fsdirs::read_small;
@@ -53,6 +54,8 @@ pub struct Context {
     pub agent_home: PathBuf,
     /// The dune binary: the holder, and what `engine_argv[0] == "dune"` means.
     pub dune_bin: PathBuf,
+    /// The folder of the daemon's MCP socket; agents see it read-only.
+    pub mcp_dir: PathBuf,
     pub agent: Identity,
     /// The user `dune serve` runs as: the only allowed peer, and the group of session dirs.
     pub serve: Identity,
