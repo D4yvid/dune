@@ -6,6 +6,7 @@ use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 
 pub mod golden;
+pub mod guard;
 pub mod repo;
 
 use dune_launcher::users::find_program;

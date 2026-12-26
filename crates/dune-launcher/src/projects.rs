@@ -76,7 +76,11 @@ pub async fn create(ctx: &Context, name: &str) -> Reply {
     ];
 
     for step in steps {
-        if let Err(failure) = run.git(step, CREATE_TIMEOUT).await.and_then(Output::check) {
+        if let Err(failure) = run
+            .git(step, Vec::new(), CREATE_TIMEOUT)
+            .await
+            .and_then(Output::check)
+        {
             remove(ctx, &target).await;
 
             return failure.reply("git init");

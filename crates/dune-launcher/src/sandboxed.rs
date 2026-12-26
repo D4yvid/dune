@@ -15,10 +15,10 @@ use crate::protocol::Reply;
 use crate::sandbox::{SandboxSpec, WorkDir, sandbox_argv};
 use crate::tail::{read_capped, read_head};
 
-pub use crate::gitargs::GIT_BASE_ARGS;
+pub use crate::gitargs::{AUDITED_GIT_VERSION, GIT_BASE_ARGS};
 
 /// How much of a command's stdout is kept (its start), and of its stderr (its end).
-const STDOUT_BYTES: usize = 1 << 20;
+pub const STDOUT_BYTES: usize = 1 << 20;
 const STDERR_BYTES: usize = 64 << 10;
 /// The end of stderr an [`Output`] carries.
 const STDERR_TAIL_BYTES: usize = 4 << 10;

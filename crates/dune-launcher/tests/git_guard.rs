@@ -4,85 +4,10 @@
 
 mod support;
 
-use std::path::Path;
-
-use dune_launcher::Context;
 use dune_launcher::sandboxed::FailureKind;
 use dune_launcher::worktrees;
+use support::guard::{plant_drivers, quiet, ran};
 use support::repo::{S1, commit, demo, git, new_worktree, repo, runner, worktree};
-
-/// Configures the drivers `evil` (named by the tree's `.gitattributes`) and `inner` (named by
-/// `.git/info/attributes`) to leave markers in `dir` when they run.
-fn plant_drivers(ctx: &Context, dir: &Path) {
-    let project = repo(ctx);
-
-    for name in ["evil", "inner"] {
-        let run = |what: &str| format!("sh -c 'touch {}/{name}-{what}.ran; cat'", dir.display());
-
-        git(
-            &project,
-            &["config", &format!("filter.{name}.smudge"), &run("smudge")],
-        );
-        git(
-            &project,
-            &["config", &format!("filter.{name}.clean"), &run("clean")],
-        );
-        git(
-            &project,
-            &["config", &format!("filter.{name}.process"), &run("process")],
-        );
-        git(
-            &project,
-            &["config", &format!("filter.{name}.required"), "true"],
-        );
-        git(
-            &project,
-            &["config", &format!("diff.{name}.textconv"), &run("textconv")],
-        );
-        git(
-            &project,
-            &["config", &format!("merge.{name}.driver"), &run("driver")],
-        );
-    }
-
-    std::fs::write(
-        project.join(".git/info/attributes"),
-        "*.txt filter=inner merge=inner diff=inner\n",
-    )
-    .unwrap();
-}
-
-/// The host's git with both drivers turned off, for the test's own commits.
-fn quiet(dir: &Path, args: &[&str]) {
-    let mut all: Vec<String> = Vec::new();
-
-    for name in ["evil", "inner"] {
-        for key in ["smudge", "clean", "process", "textconv", "driver"] {
-            let section = if key == "textconv" {
-                "diff"
-            } else if key == "driver" {
-                "merge"
-            } else {
-                "filter"
-            };
-
-            all.extend(["-c".to_owned(), format!("{section}.{name}.{key}=")]);
-        }
-
-        all.extend(["-c".to_owned(), format!("filter.{name}.required=false")]);
-    }
-
-    all.extend(args.iter().map(|arg| (*arg).to_owned()));
-    git(dir, &all.iter().map(String::as_str).collect::<Vec<_>>());
-}
-
-fn ran(dir: &Path) -> Vec<String> {
-    std::fs::read_dir(dir)
-        .unwrap()
-        .map(|entry| entry.unwrap().file_name().to_string_lossy().into_owned())
-        .filter(|name| name.ends_with(".ran"))
-        .collect()
-}
 
 #[tokio::test]
 async fn repo_filters_and_merge_drivers_never_run() {
@@ -212,4 +137,110 @@ async fn a_configured_work_tree_is_not_followed() {
     assert!(outcome.commit.is_some());
     assert!(repo(&ctx).join("a.txt").exists());
     assert!(!elsewhere.join("a.txt").exists());
+}
+
+#[tokio::test]
+async fn a_configured_default_merge_driver_never_runs() {
+    let dir = tempfile::tempdir().unwrap();
+    let ctx = demo(&dir).await;
+    let project = repo(&ctx);
+    let marker = dir.path().join("default.ran");
+
+    commit(&project, "f", "base\n");
+    new_worktree(&ctx, S1, "main").await;
+    commit(&worktree(&ctx, S1), "f", "theirs\n");
+    commit(&project, "f", "ours\n");
+
+    // With no attribute naming a driver, git falls back to `merge.default`.
+    git(&project, &["config", "merge.default", "evil"]);
+    git(
+        &project,
+        &[
+            "config",
+            "merge.evil.driver",
+            &format!("touch {}", marker.display()),
+        ],
+    );
+
+    let run = runner(&ctx);
+    let outcome = worktrees::merge(&run, &run.paths(), S1, "main", None)
+        .await
+        .unwrap();
+
+    assert_eq!(outcome.conflicts, vec!["f".to_owned()]);
+    assert!(!marker.exists(), "merge.default ran");
+}
+
+#[tokio::test]
+async fn a_driver_name_with_a_blank_git_keeps_is_refused() {
+    // git splits attributes on space, tab, CR and LF only: a VT, FF or NBSP is part of a name.
+    for blank in ["\u{b}", "\u{c}", "\u{a0}"] {
+        let dir = tempfile::tempdir().unwrap();
+        let ctx = demo(&dir).await;
+        let line = format!("*.txt merge=ev{blank}il filter=ev{blank}il\n");
+
+        std::fs::write(repo(&ctx).join(".git/info/attributes"), line).unwrap();
+
+        let run = runner(&ctx);
+        let failure = worktrees::create(&run, &run.paths(), S1, "main")
+            .await
+            .unwrap_err();
+
+        assert_eq!(failure.kind, FailureKind::Failed, "{blank:?}");
+        assert!(failure.message.contains("names the driver"), "{failure:?}");
+    }
+}
+
+#[tokio::test]
+async fn a_checkout_keeps_the_tree_conversions_and_runs_no_tree_driver() {
+    let dir = tempfile::tempdir().unwrap();
+    let ctx = demo(&dir).await;
+    let project = repo(&ctx);
+    let attributes = "*.id ident\n*.crlf text eol=crlf\n*.dat filter=evil\n*.bin filter=lfs\n";
+
+    std::fs::write(project.join(".gitattributes"), attributes).unwrap();
+    git(&project, &["add", ".gitattributes"]);
+    commit(&project, "a.id", "$Id$\n");
+    commit(&project, "a.crlf", "x\n");
+    commit(&project, "f.dat", "base\n");
+    plant_drivers(&ctx, dir.path());
+
+    let run = runner(&ctx);
+    let created = worktrees::create(&run, &run.paths(), S1, "main")
+        .await
+        .unwrap();
+    let tree = worktree(&ctx, S1);
+    let id = std::fs::read_to_string(tree.join("a.id")).unwrap();
+
+    assert!(id.starts_with("$Id: ") && id.len() > 10, "{id:?}");
+    assert_eq!(
+        std::fs::read_to_string(tree.join("a.crlf")).unwrap(),
+        "x\r\n"
+    );
+    assert_eq!(ran(dir.path()), Vec::<String>::new());
+    assert!(
+        created.warnings.iter().any(|w| w.contains("LFS")),
+        "{created:?}"
+    );
+
+    // The fast-forward into the project folder converts the same way.
+    std::fs::write(tree.join("b.crlf"), "y\n").unwrap();
+    std::fs::write(tree.join("g.dat"), "new\n").unwrap();
+    quiet(&tree, &["add", "b.crlf", "g.dat"]);
+    quiet(&tree, &["commit", "-qm", "more"]);
+
+    let outcome = worktrees::merge(&run, &run.paths(), S1, "main", None)
+        .await
+        .unwrap();
+
+    assert!(outcome.commit.is_some());
+    assert_eq!(
+        std::fs::read_to_string(project.join("b.crlf")).unwrap(),
+        "y\r\n"
+    );
+    assert_eq!(ran(dir.path()), Vec::<String>::new());
+    assert!(
+        outcome.warnings.iter().any(|w| w.contains("LFS")),
+        "{outcome:?}"
+    );
 }

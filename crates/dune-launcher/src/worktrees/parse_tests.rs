@@ -51,12 +51,13 @@ fn the_worktree_list_keeps_each_branch() {
 }
 
 #[test]
-fn the_common_dir_and_format_are_two_lines() {
-    assert_eq!(
-        common_dir_and_format(".git\nsha1\n"),
-        Some((".git", "sha1"))
-    );
-    assert_eq!(common_dir_and_format(".git\n"), None);
+fn empty_trees_and_attribute_blobs_are_read() {
+    let listing = ":000000 100644 0000 aaaa A\0.gitattributes\0\
+                   :000000 100644 0000 bbbb A\0a.gitattributes\0\
+                   :000000 100644 0000 cccc A\0sub/.gitattributes\0";
+
+    assert_eq!(attribute_blobs(listing), ["aaaa", "cccc"]);
+    assert_eq!(attribute_blobs(""), Vec::<String>::new());
     assert_eq!(empty_tree("sha1").map(str::len), Some(40));
     assert_eq!(empty_tree("sha256").map(str::len), Some(64));
     assert_eq!(empty_tree("md5"), None);
@@ -82,4 +83,18 @@ fn a_driver_name_git_could_misread_is_refused() {
     for text in ["* filter=a=b", "* merge=a.b=c", "* diff=", "* filter=a\"b"] {
         assert!(driver_names(text).is_err(), "{text}");
     }
+}
+
+#[test]
+fn only_space_tab_cr_and_lf_separate_attributes() {
+    // As git's attribute parser: any other blank is part of the name, which is then refused.
+    for blank in ['\u{b}', '\u{c}', '\u{a0}', '\u{2003}'] {
+        let text = format!("*.txt filter=ev{blank}il\n");
+
+        assert!(driver_names(&text).is_err(), "{blank:?}");
+    }
+
+    let drivers = driver_names("a\tfilter=x\r\nb merge=y").unwrap();
+
+    assert!(drivers.filter.contains("x") && drivers.merge.contains("y"));
 }

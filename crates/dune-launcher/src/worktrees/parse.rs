@@ -61,11 +61,19 @@ pub fn worktree_list(stdout: &str) -> Vec<Worktree> {
     list
 }
 
-/// `git rev-parse --git-common-dir --show-object-format`: the common dir and the format.
-pub fn common_dir_and_format(stdout: &str) -> Option<(&str, &str)> {
-    let mut lines = stdout.lines();
+/// `git diff-tree -r -z --raw <empty tree> <commit> -- '*.gitattributes'`: the blob of every
+/// file named exactly `.gitattributes`.
+pub fn attribute_blobs(stdout: &str) -> Vec<String> {
+    let fields: Vec<&str> = stdout.split('\0').collect();
 
-    Some((lines.next()?, lines.next()?))
+    fields
+        .chunks(2)
+        .filter(|pair| {
+            pair.get(1)
+                .is_some_and(|path| path.rsplit('/').next() == Some(".gitattributes"))
+        })
+        .filter_map(|pair| pair.first()?.split(' ').nth(3).map(str::to_owned))
+        .collect()
 }
 
 /// The empty tree of an object format, whose attributes are none.
@@ -85,13 +93,24 @@ pub struct Drivers {
     pub diff: BTreeSet<String>,
 }
 
+impl Drivers {
+    pub fn extend(&mut self, other: Drivers) {
+        self.filter.extend(other.filter);
+        self.merge.extend(other.merge);
+        self.diff.extend(other.diff);
+    }
+}
+
+/// What separates the words of an attributes line: git's own set, not every Unicode blank.
+const BLANKS: [char; 4] = [' ', '\t', '\r', '\n'];
+
 /// Every `filter=`, `merge=` and `diff=` value anywhere in `text` (patterns and macro lines
-/// included: naming too many is harmless). A name outside `[A-Za-z0-9._-]` is refused, since
-/// git's `-c <key>=<value>` could not name its config.
+/// included: naming too many is harmless), words split as git splits them. A name outside
+/// `[A-Za-z0-9._-]` is refused, since git's `-c <key>=<value>` could not name its config.
 pub fn driver_names(text: &str) -> Result<Drivers, String> {
     let mut drivers = Drivers::default();
 
-    for word in text.split_whitespace() {
+    for word in text.split(BLANKS).filter(|word| !word.is_empty()) {
         let Some((key, name)) = word.split_once('=') else {
             continue;
         };
@@ -109,9 +128,7 @@ pub fn driver_names(text: &str) -> Result<Drivers, String> {
                 .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'.' | b'_' | b'-'));
 
         if !plain {
-            return Err(format!(
-                "the repo's info/attributes names the driver {name:?}"
-            ));
+            return Err(format!("an attributes file names the driver {name:?}"));
         }
 
         set.insert(name.to_owned());

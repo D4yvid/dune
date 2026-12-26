@@ -14,9 +14,10 @@ pub async fn create_worktree(ctx: &Context, project: &str, session: &str, base: 
     let paths = run.paths();
 
     match create(&run, &paths, session, base).await {
-        Ok(branch) => Reply::Worktree {
+        Ok(created) => Reply::Worktree {
             workdir: paths.worktree(session),
-            branch,
+            branch: created.branch,
+            warnings: created.warnings,
         },
         Err(failure) => failure.reply("git worktree add"),
     }

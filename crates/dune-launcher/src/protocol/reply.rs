@@ -33,6 +33,8 @@ pub enum Reply {
     Worktree {
         workdir: PathBuf,
         branch: String,
+        /// What the owner should know about the checkout; sent only when there is something.
+        warnings: Vec<String>,
     },
     Merged(MergeOutcome),
     /// The answer to `delete_session`: whether an unmerged branch was kept.
@@ -56,6 +58,9 @@ pub struct MergeOutcome {
     pub uncommitted: u32,
     /// Whether the merge changed `.dune/packages.nix`.
     pub packages_changed: bool,
+    /// What the owner should know about the checkout (LFS pointers); sent only when set.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub warnings: Vec<String>,
 }
 
 /// Every field a reply may carry; which ones are set tells the variant.
@@ -68,6 +73,8 @@ struct RawReply {
     killed: Option<bool>,
     workdir: Option<PathBuf>,
     branch: Option<String>,
+    #[serde(default)]
+    warnings: Vec<String>,
     merge: Option<MergeOutcome>,
     deleted: Option<bool>,
     #[serde(default)]
@@ -99,8 +106,18 @@ impl Reply {
             Self::Holder { socket, pid } => json!({"ok": true, "socket": socket, "pid": pid}),
             Self::Project { path } => json!({"ok": true, "path": path}),
             Self::Killed { found } => json!({"ok": true, "killed": found}),
-            Self::Worktree { workdir, branch } => {
-                json!({"ok": true, "workdir": workdir, "branch": branch})
+            Self::Worktree {
+                workdir,
+                branch,
+                warnings,
+            } => {
+                let mut line = json!({"ok": true, "workdir": workdir, "branch": branch});
+
+                if !warnings.is_empty() {
+                    line["warnings"] = json!(warnings);
+                }
+
+                line
             }
             Self::Merged(outcome) => json!({"ok": true, "merge": outcome}),
             Self::Deleted { kept_branch } => {
@@ -145,8 +162,13 @@ impl Reply {
                 ok: true,
                 workdir: Some(workdir),
                 branch: Some(branch),
+                warnings,
                 ..
-            } => Ok(Self::Worktree { workdir, branch }),
+            } => Ok(Self::Worktree {
+                workdir,
+                branch,
+                warnings,
+            }),
             RawReply {
                 ok: true,
                 merge: Some(outcome),

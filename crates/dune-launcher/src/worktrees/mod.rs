@@ -16,13 +16,15 @@ use std::time::Duration;
 use crate::policy::{check_branch, check_session_id, worktree_branch};
 use crate::sandboxed::{Failure, Output};
 
+mod advance;
+mod attrs;
 mod guard;
 mod merge;
 mod parse;
 pub mod requests;
 mod runner;
 
-use guard::{GIT_LIMIT, Git};
+use guard::{GIT_LIMIT, Git, LFS_WARNING, Place};
 
 pub(crate) use guard::words;
 
@@ -34,13 +36,19 @@ const CHECKOUT_LIMIT: Duration = Duration::from_secs(600);
 
 pub type BoxFuture<'a, T> = Pin<Box<dyn Future<Output = T> + Send + 'a>>;
 
-/// Runs git on one project repo.
+/// Runs git on one project repo. A runner:
+/// - puts [`GIT_BASE_ARGS`](crate::sandboxed::GIT_BASE_ARGS) before every command's arguments;
+/// - runs git from the repo's folder (`RepoPaths::repo`), with the variables of `GIT_ENV`
+///   (`GIT_CONFIG_NOSYSTEM=1`, `GIT_CONFIG_GLOBAL=/dev/null`, `GIT_ATTR_NOSYSTEM=1`) and those
+///   each command passes, and no other git variable of its own environment;
+/// - reads the repo's files itself (never through a program the repo names), without
+///   following a symlink.
 pub trait GitRun: Send + Sync {
-    /// `git <GIT_BASE_ARGS> <args>` from the repo's folder (`RepoPaths::repo`), with any exit
-    /// status, for up to `limit`.
+    /// `git <GIT_BASE_ARGS> <args>` with `env` set, with any exit status, for up to `limit`.
     fn git<'a>(
         &'a self,
         args: Vec<OsString>,
+        env: Vec<(String, OsString)>,
         limit: Duration,
     ) -> BoxFuture<'a, Result<Output, Failure>>;
 
@@ -48,12 +56,31 @@ pub trait GitRun: Send + Sync {
     /// folders, before anything binds them.
     fn prepare<'a>(&'a self) -> BoxFuture<'a, Result<(), Failure>>;
 
-    /// The text of the repo's `.git/info/attributes` (empty when missing), read without running
-    /// anything the repo controls and without following a symlink.
+    /// The text of the repo's `.git/info/attributes` (empty when missing).
     fn info_attributes<'a>(&'a self) -> BoxFuture<'a, Result<String, Failure>>;
+
+    /// What is at the worktree path of `session`, not following a symlink.
+    fn worktree_entry<'a>(&'a self, session: &'a str) -> BoxFuture<'a, Result<Entry, Failure>>;
 
     /// Removes what is left of the worktree folder of `session`, never following a symlink.
     fn remove_leftovers<'a>(&'a self, session: &'a str) -> BoxFuture<'a, Result<(), Failure>>;
+}
+
+/// What a path is, without following a symlink.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Entry {
+    Missing,
+    Folder,
+    /// A symlink, a file or anything else that is not a folder.
+    Other,
+}
+
+/// A new worktree.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Created {
+    pub branch: String,
+    /// What the owner should know about the checkout (LFS pointers).
+    pub warnings: Vec<String>,
 }
 
 /// The paths of a repo as its [`GitRun`] sees them.
@@ -86,24 +113,20 @@ async fn resolve(git: &Git<'_>, rev: &str) -> Result<Option<String>, Failure> {
     Ok((found.status == 0).then(|| found.stdout.trim().to_owned()))
 }
 
-/// Makes the worktree of `session` on a new branch `dune/<session>` from `base`; the branch.
+/// Makes the worktree of `session` on a new branch `dune/<session>` from `base`.
 pub async fn create(
     run: &dyn GitRun,
     paths: &RepoPaths,
     session: &str,
     base: &str,
-) -> Result<String, Failure> {
+) -> Result<Created, Failure> {
     check_names(session, base)?;
 
-    let git = Git::open(run).await?;
-
-    if resolve(&git, &format!("refs/heads/{base}^{{commit}}"))
+    let git = Git::open(run, paths).await?;
+    let start = resolve(&git, &format!("refs/heads/{base}^{{commit}}"))
         .await?
-        .is_none()
-    {
-        return Err(Failure::bad_request(format!("unknown base {base}")));
-    }
-
+        .ok_or_else(|| Failure::bad_request(format!("unknown base {base}")))?;
+    let attrs = git.tree_attrs(&start).await?;
     let branch = worktree_branch(session);
     let mut add = words(&[
         "worktree",
@@ -115,19 +138,26 @@ pub async fn create(
     ]);
 
     add.push(paths.worktree(session).into());
-    add.push(format!("refs/heads/{base}").into());
+    add.push(start.into());
 
-    let added = git.run(add, CHECKOUT_LIMIT).await?;
+    let added = git.exec(Place::Repo, &attrs, add, CHECKOUT_LIMIT).await?;
 
     if added.status != 0 {
         return Err(Failure::failed(added.stderr_tail.trim().to_owned()));
     }
 
-    Ok(branch)
+    let warnings = git
+        .names_lfs(&attrs)
+        .then(|| LFS_WARNING.to_owned())
+        .into_iter()
+        .collect();
+
+    Ok(Created { branch, warnings })
 }
 
 /// Removes the worktree of `session` and its leftovers, then its branch when `base` has it all.
 /// Whether the branch was kept: an unmerged branch (or one whose base is gone) keeps the work.
+/// A symlink in the worktree's place is removed itself; git never works through it.
 pub async fn remove(
     run: &dyn GitRun,
     paths: &RepoPaths,
@@ -136,14 +166,18 @@ pub async fn remove(
 ) -> Result<bool, Failure> {
     check_names(session, base)?;
 
-    let git = Git::open(run).await?;
-    let mut remove = words(&["worktree", "remove", "--force", "--force"]);
+    let git = Git::open(run, paths).await?;
 
-    remove.push(paths.worktree(session).into());
+    if run.worktree_entry(session).await? == Entry::Folder {
+        let mut remove = words(&["worktree", "remove", "--force", "--force"]);
 
-    // A worktree that is gone already is no error; whatever is left goes below.
-    git.run(remove, GIT_LIMIT).await?;
-    git.runner().remove_leftovers(session).await?;
+        remove.push(paths.worktree(session).into());
+
+        // A worktree git does not know is no error; whatever is left goes below.
+        git.run(remove, GIT_LIMIT).await?;
+    }
+
+    run.remove_leftovers(session).await?;
     git.ok(words(&["worktree", "prune"]), GIT_LIMIT).await?;
 
     let branch = worktree_branch(session);

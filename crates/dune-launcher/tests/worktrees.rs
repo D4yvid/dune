@@ -22,7 +22,8 @@ async fn a_worktree_is_made_on_its_own_branch_from_the_base() {
     let run = runner(&ctx);
     let branch = worktrees::create(&run, &run.paths(), S1, "main")
         .await
-        .unwrap();
+        .unwrap()
+        .branch;
 
     let tree = worktree(&ctx, S1);
 
@@ -116,6 +117,7 @@ async fn the_create_request_answers_the_sandbox_workdir() {
         Reply::Worktree {
             workdir: PathBuf::from("/work/.dune-worktrees/demo").join(S1),
             branch: format!("dune/{S1}"),
+            warnings: Vec::new(),
         }
     );
 

@@ -1,21 +1,21 @@
 //! Merging a session's branch back into its base without touching a work tree that has
 //! uncommitted changes: the merge is computed with `merge-tree` and `commit-tree`, then the base
-//! advances by fast-forward where it is checked out, or by a checked `update-ref` where not.
+//! advances by fast-forward where it is checked out, or by a checked `update-ref` where not
+//! (`advance.rs`).
 
-use std::ffi::OsString;
-use std::path::{Path, PathBuf};
-
-use super::guard::{GIT_LIMIT, Git, words};
-use super::parse::{merge_tree, object_id, porcelain_count, worktree_list};
-use super::{CHECKOUT_LIMIT, GitRun, RepoPaths, check_names, resolve};
-use crate::policy::{WORKTREES_DIR, check_session_id, worktree_branch};
+use super::advance::advance;
+use super::guard::{GIT_LIMIT, Git, LFS_WARNING, Place, words};
+use super::parse::{merge_tree, object_id, porcelain_count};
+use super::{Entry, GitRun, RepoPaths, check_names, resolve};
+use crate::policy::{check_session_id, worktree_branch};
 use crate::protocol::MergeOutcome;
 use crate::sandboxed::Failure;
 
 /// Why a merge changed nothing; each carries a readable reason.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum MergeRefusal {
-    /// The base is checked out in a work tree with uncommitted changes.
+    /// The base is checked out in a work tree with uncommitted changes (or untracked files the
+    /// merge would overwrite).
     Dirty(String),
     /// The base is checked out in a worktree other than the project folder and `into`.
     CheckedOut(String),
@@ -44,7 +44,7 @@ pub async fn merge(
         check_session_id(into).map_err(|error| Failure::bad_request(error.0))?;
     }
 
-    let git = Git::open(run).await?;
+    let git = Git::open(run, paths).await?;
     let branch = worktree_branch(session);
     let old = resolve(&git, &format!("refs/heads/{base}^{{commit}}"))
         .await?
@@ -54,7 +54,7 @@ pub async fn merge(
         .ok_or_else(|| Failure::bad_request(format!("no branch {branch}")))?;
 
     let mut outcome = MergeOutcome {
-        uncommitted: uncommitted(&git, &paths.worktree(session)).await?,
+        uncommitted: uncommitted(&git, session, &tip).await?,
         ..MergeOutcome::default()
     };
 
@@ -103,9 +103,60 @@ pub async fn merge(
         .await?;
     let commit =
         object_id(&made.stdout).ok_or_else(|| Failure::failed("git commit-tree gave no commit"))?;
+    let attrs = git.tree_attrs(&commit).await?;
 
-    advance(&git, paths, base, into, &old, &commit).await?;
+    advance(&git, base, into, &old, &commit).await?;
+    check_moved(&git, base, &commit).await?;
 
+    outcome.packages_changed = packages_changed(&git, &old, &commit).await?;
+    outcome.commit = Some(commit);
+
+    if git.names_lfs(&attrs) {
+        outcome.warnings.push(LFS_WARNING.to_owned());
+    }
+
+    Ok(outcome)
+}
+
+/// The entries of `git status --porcelain` in the worktree of `session`, read with the
+/// attributes of its branch tip; none when its folder is gone.
+async fn uncommitted(git: &Git<'_>, session: &str, tip: &str) -> Result<u32, Failure> {
+    match git.runner().worktree_entry(session).await? {
+        Entry::Missing => return Ok(0),
+        Entry::Folder => {}
+        Entry::Other => {
+            return Err(Failure::failed(format!(
+                "the worktree of {session} is not a plain folder"
+            )));
+        }
+    }
+
+    let attrs = git.tree_attrs(tip).await?;
+    let args = words(&["status", "--porcelain", "--ignore-submodules=all"]);
+    let status = git
+        .exec(Place::Worktree(session), &attrs, args, GIT_LIMIT)
+        .await?
+        .check()?;
+
+    Ok(porcelain_count(&status.stdout))
+}
+
+/// The base must point at the merge now, whatever a work tree's `HEAD` claimed.
+async fn check_moved(git: &Git<'_>, base: &str, commit: &str) -> Result<(), Failure> {
+    let now = resolve(git, &format!("refs/heads/{base}")).await?;
+
+    if now.as_deref() != Some(commit) {
+        return Err(Failure::failed(format!(
+            "{base} is at {}, not at the merge {commit}",
+            now.as_deref().unwrap_or("nothing")
+        )));
+    }
+
+    Ok(())
+}
+
+/// Whether `.dune/packages.nix` differs between `old` and `commit`.
+async fn packages_changed(git: &Git<'_>, old: &str, commit: &str) -> Result<bool, Failure> {
     let changed = git
         .ok(
             words(&[
@@ -113,8 +164,8 @@ pub async fn merge(
                 "--name-only",
                 "--no-ext-diff",
                 "--no-textconv",
-                &old,
-                &commit,
+                old,
+                commit,
                 "--",
                 ".dune/packages.nix",
             ]),
@@ -122,127 +173,5 @@ pub async fn merge(
         )
         .await?;
 
-    outcome.packages_changed = !changed.stdout.trim().is_empty();
-    outcome.commit = Some(commit);
-
-    Ok(outcome)
-}
-
-/// The entries of `git status --porcelain` in the work tree `dir`.
-async fn uncommitted(git: &Git<'_>, dir: &Path) -> Result<u32, Failure> {
-    let status = git
-        .ok(
-            in_dir(dir, &["status", "--porcelain", "--ignore-submodules=all"]),
-            GIT_LIMIT,
-        )
-        .await?;
-
-    Ok(porcelain_count(&status.stdout))
-}
-
-/// `git -C <dir> --work-tree <dir> <args>`: the work tree is `dir` whatever `core.worktree`
-/// the repo's config names.
-fn in_dir(dir: &Path, args: &[&str]) -> Vec<OsString> {
-    let mut argv = vec![
-        OsString::from("-C"),
-        dir.into(),
-        "--work-tree".into(),
-        dir.into(),
-    ];
-
-    argv.extend(words(args));
-
-    argv
-}
-
-/// Moves `base` from `old` to `commit` where it is: by fast-forward in the work tree that has
-/// it checked out (the project folder, or the worktree of `into`), else by `update-ref`.
-async fn advance(
-    git: &Git<'_>,
-    paths: &RepoPaths,
-    base: &str,
-    into: Option<&str>,
-    old: &str,
-    commit: &str,
-) -> Result<(), MergeRefusal> {
-    let listed = git
-        .ok(words(&["worktree", "list", "--porcelain"]), GIT_LIMIT)
-        .await?;
-    let list = worktree_list(&listed.stdout);
-    let holder = list
-        .iter()
-        .position(|tree| tree.branch.as_deref() == Some(base));
-
-    let Some(index) = holder else {
-        let target = format!("refs/heads/{base}");
-
-        git.ok(words(&["update-ref", &target, commit, old]), GIT_LIMIT)
-            .await?;
-
-        return Ok(());
-    };
-
-    if index == 0 {
-        let dirty = format!("the project folder has uncommitted changes on {base}");
-
-        return fast_forward(git, &paths.repo, dirty, commit).await;
-    }
-
-    match into.filter(|into| list[index].path.ends_with(into_tail(paths, into))) {
-        Some(into) => {
-            let dirty = format!("the worktree of {into} has uncommitted changes");
-
-            fast_forward(git, &paths.worktree(into), dirty, commit).await
-        }
-        None => Err(MergeRefusal::CheckedOut(format!(
-            "{base} is checked out in another worktree"
-        ))),
-    }
-}
-
-/// `.dune-worktrees/<project>/<into>`: how the worktree of `into` ends, wherever git shows it.
-fn into_tail(paths: &RepoPaths, into: &str) -> PathBuf {
-    let project = paths.worktrees.file_name().unwrap_or_default();
-
-    Path::new(WORKTREES_DIR).join(project).join(into)
-}
-
-/// A clean check of the tracked files in `dir`, then `merge --ff-only <commit>` there.
-async fn fast_forward(
-    git: &Git<'_>,
-    dir: &Path,
-    dirty: String,
-    commit: &str,
-) -> Result<(), MergeRefusal> {
-    let status = git
-        .ok(
-            in_dir(
-                dir,
-                &[
-                    "status",
-                    "--porcelain",
-                    "--untracked-files=no",
-                    "--ignore-submodules=all",
-                ],
-            ),
-            GIT_LIMIT,
-        )
-        .await?;
-
-    if !status.stdout.trim().is_empty() {
-        return Err(MergeRefusal::Dirty(dirty));
-    }
-
-    let args = [
-        "merge",
-        "--ff-only",
-        "--quiet",
-        "--no-stat",
-        "--no-verify-signatures",
-        commit,
-    ];
-
-    git.ok(in_dir(dir, &args), CHECKOUT_LIMIT).await?;
-
-    Ok(())
+    Ok(!changed.stdout.trim().is_empty())
 }

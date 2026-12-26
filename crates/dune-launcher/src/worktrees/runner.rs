@@ -5,7 +5,7 @@ use std::ffi::OsString;
 use std::path::PathBuf;
 use std::time::Duration;
 
-use super::{BoxFuture, GitRun, RepoPaths};
+use super::{BoxFuture, Entry, GitRun, RepoPaths};
 use crate::Context;
 use crate::fsdirs::read_small;
 use crate::fsremove::remove_tree;
@@ -114,15 +114,18 @@ impl GitRun for LauncherGit<'_> {
     fn git<'a>(
         &'a self,
         args: Vec<OsString>,
+        env: Vec<(String, OsString)>,
         limit: Duration,
     ) -> BoxFuture<'a, Result<Output, Failure>> {
         Box::pin(async move {
             let mut argv = vec![OsString::from(&self.ctx.git)];
+            let mut spec = self.spec.clone();
 
             argv.extend(GIT_BASE_ARGS.map(OsString::from));
             argv.extend(args);
+            spec.setenv.extend(env);
 
-            run_sandboxed(self.ctx, &self.spec, &argv, limit).await
+            run_sandboxed(self.ctx, &spec, &argv, limit).await
         })
     }
 
@@ -147,6 +150,26 @@ impl GitRun for LauncherGit<'_> {
             .map_err(|error| {
                 Failure::failed(format!("cannot read the repo's info/attributes: {error}"))
             })
+        })
+    }
+
+    fn worktree_entry<'a>(&'a self, session: &'a str) -> BoxFuture<'a, Result<Entry, Failure>> {
+        let path = self
+            .ctx
+            .projects_root
+            .join(WORKTREES_DIR)
+            .join(&self.name)
+            .join(session);
+
+        Box::pin(async move {
+            match path.symlink_metadata() {
+                Ok(meta) if meta.file_type().is_dir() => Ok(Entry::Folder),
+                Ok(_) => Ok(Entry::Other),
+                Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(Entry::Missing),
+                Err(error) => Err(Failure::failed(format!(
+                    "cannot inspect the worktree of {session}: {error}"
+                ))),
+            }
         })
     }
 

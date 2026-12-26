@@ -6,9 +6,14 @@
 //! outside the repo applies. The repo's own attribute files and the filter and merge drivers
 //! they name are the worktree code's business (`worktrees::guard`).
 
+/// The git this list was audited against (`git --version`). A test fails when the git in use
+/// differs, so that a new git, with new hook events or new programs it may run, is audited
+/// before it is trusted.
+pub const AUDITED_GIT_VERSION: &str = "git version 2.56.1";
+
 /// Put before every git subcommand dune runs; each `hook.<event>.enabled=false` turns off the
-/// configured hooks of an event git can fire on a local repo.
-pub const GIT_BASE_ARGS: [&str; 56] = [
+/// configured hooks of one event of githooks(5), all 28 of them.
+pub const GIT_BASE_ARGS: [&str; 80] = [
     "-c",
     "core.hooksPath=/dev/null",
     "-c",
@@ -58,11 +63,35 @@ pub const GIT_BASE_ARGS: [&str; 56] = [
     "-c",
     "hook.pre-push.enabled=false",
     "-c",
+    "hook.pre-receive.enabled=false",
+    "-c",
+    "hook.update.enabled=false",
+    "-c",
+    "hook.proc-receive.enabled=false",
+    "-c",
+    "hook.post-receive.enabled=false",
+    "-c",
+    "hook.post-update.enabled=false",
+    "-c",
     "hook.reference-transaction.enabled=false",
+    "-c",
+    "hook.push-to-checkout.enabled=false",
     "-c",
     "hook.pre-auto-gc.enabled=false",
     "-c",
     "hook.post-rewrite.enabled=false",
+    "-c",
+    "hook.sendemail-validate.enabled=false",
+    "-c",
+    "hook.fsmonitor-watchman.enabled=false",
+    "-c",
+    "hook.p4-changelist.enabled=false",
+    "-c",
+    "hook.p4-prepare-changelist.enabled=false",
+    "-c",
+    "hook.p4-post-changelist.enabled=false",
+    "-c",
+    "hook.p4-pre-submit.enabled=false",
     "-c",
     "hook.post-index-change.enabled=false",
 ];

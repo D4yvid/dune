@@ -71,6 +71,7 @@ fn outcome() -> MergeOutcome {
         conflicts: vec!["src/a.rs".to_owned()],
         uncommitted: 2,
         packages_changed: true,
+        warnings: Vec::new(),
     }
 }
 
@@ -82,6 +83,7 @@ fn the_worktree_replies_have_the_exact_wire_shapes() {
         line(Reply::Worktree {
             workdir: PathBuf::from("/work/.dune-worktrees/demo/s_1"),
             branch: "dune/s_1".to_owned(),
+            warnings: Vec::new(),
         }),
         json!({"ok": true, "workdir": "/work/.dune-worktrees/demo/s_1", "branch": "dune/s_1"})
     );
@@ -93,6 +95,21 @@ fn the_worktree_replies_have_the_exact_wire_shapes() {
             "uncommitted": 2,
             "packages_changed": true,
         }})
+    );
+    assert_eq!(
+        line(Reply::Merged(MergeOutcome {
+            warnings: vec!["w".to_owned()],
+            ..outcome()
+        }))["merge"]["warnings"],
+        json!(["w"])
+    );
+    assert_eq!(
+        line(Reply::Worktree {
+            workdir: PathBuf::from("/w"),
+            branch: "b".to_owned(),
+            warnings: vec!["w".to_owned()],
+        })["warnings"],
+        json!(["w"])
     );
     assert_eq!(
         line(Reply::Deleted { kept_branch: true }),
@@ -128,12 +145,14 @@ fn the_worktree_requests_and_replies_round_trip() {
         conflicts: Vec::new(),
         uncommitted: 0,
         packages_changed: false,
+        warnings: vec!["lfs".to_owned()],
     };
 
     for reply in [
         Reply::Worktree {
             workdir: PathBuf::from("/work/.dune-worktrees/demo/s_1"),
             branch: "dune/s_1".to_owned(),
+            warnings: vec!["lfs".to_owned()],
         },
         Reply::Merged(outcome()),
         Reply::Merged(empty),

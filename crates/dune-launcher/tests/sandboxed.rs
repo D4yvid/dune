@@ -173,7 +173,10 @@ fn the_git_base_args_turn_off_hooks_signing_and_outside_attributes() {
 
     let events = "applypatch-msg pre-applypatch post-applypatch pre-commit pre-merge-commit \
                   prepare-commit-msg commit-msg post-commit pre-rebase post-checkout post-merge \
-                  pre-push reference-transaction pre-auto-gc post-rewrite post-index-change";
+                  pre-push pre-receive update proc-receive post-receive post-update \
+                  reference-transaction push-to-checkout pre-auto-gc post-rewrite \
+                  sendemail-validate fsmonitor-watchman p4-changelist p4-prepare-changelist \
+                  p4-post-changelist p4-pre-submit post-index-change";
 
     expected.extend(
         events
@@ -204,4 +207,19 @@ async fn a_non_zero_exit_is_an_output_not_a_failure() {
     assert_eq!(output.status, 3);
     assert_eq!(output.stderr_tail, "x\n");
     assert_eq!(output.stdout, "");
+}
+
+#[test]
+fn the_git_in_use_is_the_audited_one() {
+    // A new git may fire new hook events or run new programs from the repo's config: audit
+    // `GIT_BASE_ARGS` and `worktrees::guard` against it, then raise the version.
+    let output = std::process::Command::new("git")
+        .arg("--version")
+        .output()
+        .unwrap();
+
+    assert_eq!(
+        String::from_utf8_lossy(&output.stdout).trim(),
+        dune_launcher::sandboxed::AUDITED_GIT_VERSION
+    );
 }
