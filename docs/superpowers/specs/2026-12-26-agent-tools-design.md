@@ -376,6 +376,43 @@ This is not part of these milestones.
 - **The tool.** `ui_check {url or app, actions}` will then drive the app (click, type, scroll) and return a screenshot, console errors and accessibility findings.
 - **Until then.** Agents use the frontend's own test tools, such as Playwright, through tasks.
 
+### 2.17 The session preamble: what an agent must never forget
+
+dune sends every agent a short preamble at the start of each session and again after each compaction. It holds only what the agent needs so that it does not forget who it is and how it works here. Everything else is a pointer the agent can follow, never pasted content.
+
+The same text is sent both times, built fresh from current state. Its parts, in order:
+
+1. **Identity.**
+   - The agent's name, its id (`ag_…`), its role and its description as the owner wrote it.
+   - The engine and model it runs on.
+   - The project, and the work item or task it is assigned, if any.
+2. **How dune works**, as fixed rules of a few lines each:
+   - it works in its own worktree on `dune/<session>`, and green work is merged into the feature branch;
+   - every commit carries the `Agent-used: <Name> <ProjectID:AgentID>` trailer;
+   - messages are markdown with directives: an agent is mentioned as `{!@agent(id: …, name: …)!}`, and a code symbol is cited as `{!@code-reference(…)!}`, never as a code span;
+   - "Tool descriptions are short. Call `tool_info` before first using a tool you have not used in this session.";
+   - for a long wait, end the turn and use `task_notify`, because a notification wakes it;
+   - when blocked on a decision, use `ask_owner`; do not guess.
+3. **Project rules.**
+   - The first 40 lines of `.dune/rules.md`, cut at a heading boundary, plus its path for the rest.
+   - Role-specific rules from `.dune/rules.d/<role>.md` in the same way.
+4. **Memory.**
+   - The project's `MEMORY.index.md` and the agent's own `MEMORY.index.md`, each capped at 150 lines (agent memory spec).
+   - The paths `/agent/memory/` and `/agent/project-memory/`.
+5. **After a compaction only:**
+   - the agent's hand-off note (`/agent/scratchpad/handoff.md`, §2.9);
+   - the `task_notify` rules still registered;
+   - `ask_owner` questions still waiting;
+   - the tasks it started that still run, each with its id and command.
+
+**Rules for the preamble itself:**
+- **Budget.** It is at most about 3 000 tokens, memory indexes included. If the parts would exceed that, dune shortens the project rules excerpt first, then the memory indexes (oldest entries first). It never drops identity or how dune works, and it notes what it cut.
+- **Placement.** It is the first context the engine receives. Engines with a system prompt slot get it there; others get it as the first user turn. After compaction it is re-sent through the same path used for the memory index today.
+- **One source.**
+  - The fixed rules live in one versioned template in `dune-core`. Tests render it for a sample agent against a golden file, so any change to what agents are told shows up in review.
+  - The other parts are read from their files at send time.
+- **Visible to the owner.** The session view can show the exact preamble an agent received, at start and after each compaction.
+
 ## 3. Approaches considered for `script`
 
 1. **Python in the sandbox, with a pipe bridge** (chosen).
@@ -410,6 +447,7 @@ Python wins because it matches how agents already work, and because the sandbox,
 | `docs_lookup` | milestone 2 | the docs cache |
 | `checkpoint`, `rollback` | milestone 2 | worktrees (plan 3) |
 | context budget and hand-off | milestone 2 | memory injection |
+| session preamble (§2.17) | milestone 2, with a first cut (identity, how dune works, rules, tool_info) at the frontend integration | the harness instructions, memory injection |
 
 ## 5. Left to the builder
 
