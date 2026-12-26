@@ -3,86 +3,8 @@
 
 mod support;
 
-use std::path::Path;
-
-use dune_daemon::config::ServiceConfig;
 use dune_daemon::limits::{Limits, Rate};
-use support::{Setup, TestServer, start_with, test_services};
-use tempfile::TempDir;
-use tokio::io::{AsyncReadExt, AsyncWriteExt};
-use tokio::net::TcpStream;
-
-const INDEX: &str = "<!doctype html><title>dune</title>";
-
-struct Site {
-    server: TestServer,
-    _dir: TempDir,
-}
-
-fn build_site(dir: &Path) {
-    std::fs::create_dir_all(dir.join("_app/immutable")).unwrap();
-    std::fs::write(dir.join("index.html"), INDEX.repeat(64)).unwrap();
-    std::fs::write(dir.join("_app/immutable/a.js"), "export {};").unwrap();
-    std::fs::write(dir.join("service-worker.js"), "self.skipWaiting();").unwrap();
-    std::fs::write(dir.join("favicon.png"), [0x89, b'P', b'N', b'G']).unwrap();
-}
-
-async fn site_with(limits: Limits) -> Site {
-    let outer = tempfile::tempdir().unwrap();
-    let web = outer.path().join("web");
-
-    std::fs::create_dir(&web).unwrap();
-    build_site(&web);
-    std::fs::write(outer.path().join("dune.db"), "secret").unwrap();
-    std::fs::write(outer.path().join("outside.js"), "secret").unwrap();
-    std::os::unix::fs::symlink("../outside.js", web.join("leak.js")).unwrap();
-    std::os::unix::fs::symlink("..", web.join("up")).unwrap();
-
-    let server = start_with(Setup {
-        limits,
-        services: ServiceConfig {
-            web_dir: Some(web),
-            ..test_services()
-        },
-        ..Setup::default()
-    })
-    .await;
-
-    Site {
-        server,
-        _dir: outer,
-    }
-}
-
-async fn site() -> Site {
-    site_with(Limits::default()).await
-}
-
-async fn get(site: &Site, path: &str) -> reqwest::Response {
-    reqwest::Client::new()
-        .get(format!("http://{}{path}", site.server.addr))
-        .send()
-        .await
-        .unwrap()
-}
-
-/// The status line of a raw request, so the path reaches the server unnormalised.
-async fn raw_status(site: &Site, path: &str) -> String {
-    let mut stream = TcpStream::connect(site.server.addr).await.unwrap();
-    let request = format!("GET {path} HTTP/1.1\r\nHost: x\r\nConnection: close\r\n\r\n");
-
-    stream.write_all(request.as_bytes()).await.unwrap();
-
-    let mut reply = String::new();
-
-    stream.read_to_string(&mut reply).await.unwrap();
-
-    reply.lines().next().unwrap().to_owned()
-}
-
-fn header(response: &reqwest::Response, name: &str) -> String {
-    response.headers()[name].to_str().unwrap().to_owned()
-}
+use support::site::{get, header, raw_status, site, site_prepared, site_with};
 
 #[tokio::test]
 async fn the_root_serves_index_html_with_no_cache() {
@@ -131,6 +53,10 @@ async fn a_missing_asset_is_a_404_not_the_page() {
 
     assert_eq!(get(&site, "/_app/immutable/gone.js").await.status(), 404);
     assert_eq!(get(&site, "/gone.png").await.status(), 404);
+
+    let response = get(&site, "/_app/immutable/gone.js").await;
+
+    assert!(response.headers().get("cache-control").is_none());
 }
 
 #[tokio::test]
@@ -149,7 +75,14 @@ async fn an_unknown_v1_path_is_a_json_404() {
 async fn path_traversal_stays_inside_the_web_dir() {
     let site = site().await;
 
-    for path in ["/../dune.db", "/%2e%2e/dune.db", "/..%2Fdune.db"] {
+    for path in [
+        "/../dune.db",
+        "/%2e%2e/dune.db",
+        "/..%2Fdune.db",
+        "/%2e%2e/nonexistent",
+        "/%2e%2e/%2e%2e/etc",
+        "/a/../../etc",
+    ] {
         assert!(raw_status(&site, path).await.contains("404"), "{path}");
     }
 }
@@ -221,4 +154,81 @@ async fn without_a_web_dir_the_root_is_404() {
         .unwrap();
 
     assert_eq!(response.status(), 404);
+}
+
+#[tokio::test]
+async fn a_precompressed_file_is_served_with_its_type_and_vary() {
+    let site = site().await;
+    let response = reqwest::Client::new()
+        .get(format!("http://{}/c.js", site.server.addr))
+        .header("accept-encoding", "br")
+        .send()
+        .await
+        .unwrap();
+
+    assert_eq!(response.status(), 200);
+    assert_eq!(header(&response, "content-encoding"), "br");
+    assert!(
+        header(&response, "vary")
+            .to_lowercase()
+            .contains("accept-encoding")
+    );
+    assert!(header(&response, "content-type").starts_with("text/javascript"));
+}
+
+#[tokio::test]
+async fn a_precompressed_link_out_of_the_web_dir_is_never_served() {
+    let site = site().await;
+    let response = reqwest::Client::new()
+        .get(format!("http://{}/b.js", site.server.addr))
+        .header("accept-encoding", "br")
+        .send()
+        .await
+        .unwrap();
+
+    assert_eq!(response.status(), 404);
+}
+
+#[tokio::test]
+async fn an_index_link_out_of_the_web_dir_is_never_served() {
+    let site = site_prepared(Limits::default(), |web| {
+        std::fs::remove_file(web.join("index.html")).unwrap();
+        std::os::unix::fs::symlink("../outside.js", web.join("index.html")).unwrap();
+    })
+    .await;
+
+    assert_eq!(get(&site, "/p/club/docs").await.status(), 404);
+}
+
+#[tokio::test]
+async fn a_static_burst_is_limited_by_the_static_bucket() {
+    let site = site_with(Limits {
+        static_files: Rate {
+            burst: 3,
+            per_sec: 1,
+        },
+        ..Limits::default()
+    })
+    .await;
+
+    for _ in 0..3 {
+        assert_eq!(get(&site, "/favicon.png").await.status(), 200);
+    }
+
+    assert_eq!(get(&site, "/favicon.png").await.status(), 429);
+}
+
+#[tokio::test]
+async fn the_bare_v1_path_uses_the_api_bucket() {
+    let site = site_with(Limits {
+        http: Rate {
+            burst: 1,
+            per_sec: 1,
+        },
+        ..Limits::default()
+    })
+    .await;
+
+    assert_eq!(get(&site, "/v1").await.status(), 404);
+    assert_eq!(get(&site, "/v1").await.status(), 429);
 }

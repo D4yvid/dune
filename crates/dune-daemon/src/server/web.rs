@@ -1,7 +1,7 @@
 //! Serves the built PWA: hashed assets, the shell and the fallback for app routes.
 
 use std::ffi::OsString;
-use std::path::{Path, PathBuf};
+use std::path::{Component, Path, PathBuf};
 use std::sync::Arc;
 
 use anyhow::Context;
@@ -37,7 +37,8 @@ pub(super) async fn check_dir(dir: &Path) -> anyhow::Result<()> {
 pub(super) fn routes(dir: &Path) -> Router<SharedState> {
     let root = Arc::new(dir.canonicalize().unwrap_or_else(|_| dir.to_owned()));
     let index = Arc::new(dir.join("index.html"));
-    let shell = move |request: Request| shell(Arc::clone(&index), request);
+    let shell_root = Arc::clone(&root);
+    let shell = move |request: Request| shell(Arc::clone(&shell_root), Arc::clone(&index), request);
     let files = ServeDir::new(dir)
         .precompressed_br()
         .precompressed_gzip()
@@ -62,15 +63,15 @@ fn safety_header(name: &'static str, value: &'static str) -> SetResponseHeaderLa
 
 /// `index.html` for a missing path that looks like a route of the app; a
 /// missing file (or a method that is not a read) is a plain `404`.
-async fn shell(index: Arc<PathBuf>, request: Request) -> Response {
+async fn shell(root: Arc<PathBuf>, index: Arc<PathBuf>, request: Request) -> Response {
     let is_read = matches!(*request.method(), Method::GET | Method::HEAD);
 
     if !is_read || !falls_back(request.uri().path()) {
         return StatusCode::NOT_FOUND.into_response();
     }
 
-    match tokio::fs::read(index.as_path()).await {
-        Ok(page) => (
+    match read_index(&root, &index).await {
+        Some(page) => (
             [
                 (header::CONTENT_TYPE, "text/html; charset=utf-8"),
                 (header::CACHE_CONTROL, "no-cache"),
@@ -78,12 +79,26 @@ async fn shell(index: Arc<PathBuf>, request: Request) -> Response {
             page,
         )
             .into_response(),
-        Err(err) => {
-            tracing::warn!(error = %err, "cannot read index.html");
-
-            StatusCode::NOT_FOUND.into_response()
-        }
+        None => StatusCode::NOT_FOUND.into_response(),
     }
+}
+
+/// The shell's bytes, unless `index` is missing, unreadable or a link out of `root`.
+async fn read_index(root: &Path, index: &Path) -> Option<Vec<u8>> {
+    let inside = tokio::fs::canonicalize(index)
+        .await
+        .is_ok_and(|real| real.starts_with(root));
+
+    if !inside {
+        tracing::warn!("index.html is missing or leaves the web directory; no app shell served");
+
+        return None;
+    }
+
+    tokio::fs::read(index)
+        .await
+        .inspect_err(|err| tracing::warn!(error = %err, "cannot read index.html"))
+        .ok()
 }
 
 /// Adds the cache policy of the path to a success; a response that set its own keeps it.
@@ -91,6 +106,12 @@ async fn set_cache_control(request: Request, next: Next) -> Response {
     let path = request.uri().path().to_owned();
     let mut response = next.run(request).await;
     let cacheable = response.status().is_success() || response.status() == StatusCode::NOT_MODIFIED;
+
+    if cacheable {
+        response
+            .headers_mut()
+            .append(header::VARY, HeaderValue::from_static("accept-encoding"));
+    }
 
     if cacheable && !response.headers().contains_key(header::CACHE_CONTROL) {
         response.headers_mut().insert(
@@ -102,12 +123,16 @@ async fn set_cache_control(request: Request, next: Next) -> Response {
     response
 }
 
-/// `404` for a request whose file is a link that leaves the web directory.
+/// `404` for a path that is not plain names, and for a file that is a link leaving the web directory.
 async fn keep_inside(State(root): State<Arc<PathBuf>>, request: Request, next: Next) -> Response {
-    if escapes(&root, request.uri().path()).await {
+    let Some(relative) = plain_path(request.uri().path()) else {
+        return StatusCode::NOT_FOUND.into_response();
+    };
+
+    if escapes(&root, &relative).await {
         tracing::warn!(
             path = request.uri().path(),
-            "static file refused: link out of the web directory"
+            "static file refused: a link leaves the web directory"
         );
 
         return StatusCode::NOT_FOUND.into_response();
@@ -116,16 +141,26 @@ async fn keep_inside(State(root): State<Arc<PathBuf>>, request: Request, next: N
     next.run(request).await
 }
 
-/// True when a file `ServeDir` could pick for `uri_path` resolves outside `root`.
-async fn escapes(root: &Path, uri_path: &str) -> bool {
-    let Ok(decoded) = percent_decode_str(uri_path).decode_utf8() else {
-        return false;
-    };
+/// The decoded request path as a relative path, or `None` when it holds anything but plain
+/// names (`..`, a root or a prefix after the first slash) or is not UTF-8: `ServeDir`'s rules.
+fn plain_path(uri_path: &str) -> Option<PathBuf> {
+    let decoded = percent_decode_str(uri_path).decode_utf8().ok()?;
+    let mut relative = PathBuf::new();
 
-    // `..` is refused by `ServeDir` itself; only links need this check.
-    let mut base = root.to_owned();
+    for part in Path::new(decoded.trim_start_matches('/')).components() {
+        match part {
+            Component::Normal(name) => relative.push(name),
+            Component::CurDir => {}
+            _ => return None,
+        }
+    }
 
-    base.extend(decoded.split('/').filter(|part| !part.is_empty()));
+    Some(relative)
+}
+
+/// True when a file `ServeDir` could pick for `relative` resolves outside `root`.
+async fn escapes(root: &Path, relative: &Path) -> bool {
+    let base = root.join(relative);
 
     for stem in [base.clone(), base.join("index.html")] {
         for suffix in SUFFIXES {

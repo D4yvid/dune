@@ -20,6 +20,8 @@ const HEALTH_PATH: &str = "/v1/health";
 
 /// Paths under it are the API; every other path is a static file.
 const API_PREFIX: &str = "/v1/";
+/// The API's bare root, which is no static file either.
+const API_ROOT: &str = "/v1";
 
 /// The key a request is limited under: its client address (see
 /// [`crate::limits::TrustedProxies`]), with IPv6 truncated to the configured
@@ -67,7 +69,8 @@ pub(crate) async fn http_rate_limit(
     }
 
     // Static files have a bucket of their own, so loading the app never eats the API's budget.
-    let buckets = if request.uri().path().starts_with(API_PREFIX) {
+    let path = request.uri().path();
+    let buckets = if path == API_ROOT || path.starts_with(API_PREFIX) {
         &state.http_buckets
     } else {
         &state.static_buckets
