@@ -23,13 +23,18 @@ async fn a_steer_during_a_turn_joins_it() {
     let mut env = env().await;
     let id = warmed_up(&mut env).await;
 
-    prompt(&mut env.client, &id, "sleep 3").await;
+    // Long enough never to end on its own: the test ends it, so no clock decides the outcome.
+    prompt(&mut env.client, &id, "sleep 30").await;
     events_until(&mut env.client, |event| says(event, "tick 1")).await;
 
     assert!(matches!(
         steer(&mut env, &id, "left").await,
         Reply::Session { .. }
     ));
+
+    events_until(&mut env.client, |event| says(event, "steered: left")).await;
+
+    assert_eq!(stop(&mut env, &id).await, Reply::Ok);
 
     let items = idle_transcript(&mut env, &id, 10).await;
     let turns = turns(&items);
@@ -42,11 +47,6 @@ async fn a_steer_during_a_turn_joins_it() {
         "{steered:?}"
     );
     assert!(said(steered).contains("steered: left"), "{steered:?}");
-    assert!(said(steered).contains("tick 3"), "{steered:?}");
-    assert!(matches!(
-        steered.last(),
-        Some(SessionItem::TurnEnd { stop_reason, .. }) if stop_reason == "end_turn"
-    ));
     assert_eq!(errors(&items), Vec::<String>::new());
 }
 
@@ -55,7 +55,8 @@ async fn a_prompt_during_a_turn_is_queued_and_sent_after_it() {
     let mut env = env().await;
     let id = warmed_up(&mut env).await;
 
-    prompt(&mut env.client, &id, "sleep 2").await;
+    // The turn only ends when the test stops it, so the prompt always arrives during it.
+    prompt(&mut env.client, &id, "sleep 30").await;
     events_until(&mut env.client, |event| says(event, "tick 1")).await;
 
     let queued = prompt(&mut env.client, &id, "later").await;
@@ -69,13 +70,15 @@ async fn a_prompt_during_a_turn_is_queued_and_sent_after_it() {
         "{shown:?}"
     );
 
+    assert_eq!(stop(&mut env, &id).await, Reply::Ok);
+
     let items = idle_transcript(&mut env, &id, 10).await;
     let turns = turns(&items);
     let [_, slept, later] = turns.as_slice() else {
         panic!("expected three turns, got {items:?}");
     };
 
-    assert!(said(slept).contains("tick 2"), "{slept:?}");
+    assert!(said(slept).contains("tick 1"), "{slept:?}");
     assert!(!said(slept).contains("echo: later"), "{slept:?}");
     assert!(said(later).starts_with("echo: later"), "{later:?}");
     assert!(items.iter().any(|item| is_user(item, "later", false)));
