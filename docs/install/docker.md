@@ -132,9 +132,11 @@ change it with `DUNE_IPV6_PREFIX`). Each limiter tracks at most 65536
 addresses; when its table is full and no entry is idle, new addresses get
 `429` until one is.
 
-- every HTTP route except `/v1/health`: a bucket of 30 requests per IP,
+- every `/v1/` HTTP route except `/v1/health`: a bucket of 30 requests per IP,
   refilled at 2 per second; over it the answer is `429 {"code":"rate_limited"}`
   with `Retry-After` in seconds;
+- static files (every path outside `/v1/`): their own bucket of 600 requests per
+  IP, refilled at 100 per second, so loading the app never uses the API budget;
 - logins: 5 failed logins per IP within a minute, then every login from that
   IP is refused with `429` until the minute ends (`Retry-After` says when);
 - WebSocket upgrades: 10 failed token checks per IP within a minute, then every
@@ -232,7 +234,7 @@ entry and empty entries. The numeric limits must be at least 1.
 | `DUNE_TRUSTED_PROXIES` | Comma-separated IPs and CIDR ranges of proxies whose `X-Forwarded-For` is believed (see above) | none |
 | `DUNE_IPV6_PREFIX` | IPv6 clients share one budget per prefix of this length (32 to 128) | `64` |
 | `DUNE_SUBNET`, `DUNE_GATEWAY` | Compose only: subnet and gateway of the `dune` network | `172.30.42.0/24`, `172.30.42.1` |
-| `DUNE_HTTP_RATE_BURST` | HTTP requests per IP allowed back to back (every route but `/v1/health`) | `30` |
+| `DUNE_HTTP_RATE_BURST` | HTTP requests per IP allowed back to back (every `/v1/` route but `/v1/health`) | `30` |
 | `DUNE_HTTP_RATE_PER_SEC` | HTTP requests per IP and second after the burst | `2` |
 | `DUNE_LOGIN_FAILURES` | Failed logins per IP within a minute | `5` |
 | `DUNE_WS_TOKEN_FAILURES` | Failed WebSocket token checks per IP within a minute | `10` |

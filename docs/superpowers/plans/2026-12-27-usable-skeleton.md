@@ -371,7 +371,7 @@ Also:
      ```
      Caddy gets and renews the certificate, upgrades WebSockets, and sets `X-Forwarded-For`.
   3. **dune's `.env`:** `DUNE_BIND=127.0.0.1`, `DUNE_ALLOWED_ORIGINS=https://<domain>`, `DUNE_TRUSTED_PROXIES=172.30.42.1`, no `DUNE_INSECURE_HTTP`. Then `docker compose up -d --build`.
-  4. **The check:** `curl -sI https://<domain>/` (200, `no-cache`), and `curl -si -H 'Origin: https://<domain>' -H 'Connection: Upgrade' -H 'Upgrade: websocket' -H 'Sec-WebSocket-Version: 13' -H 'Sec-WebSocket-Key: AAAAAAAAAAAAAAAAAAAAAA==' https://<domain>/v1/ws` → 401 (allowed origin, no token). A 403 means the origin is not in `DUNE_ALLOWED_ORIGINS`.
+  4. **The check:** `curl -sI https://<domain>/` (200, `no-cache`), and `curl -si -H 'Origin: https://<domain>' -H 'Connection: Upgrade' -H 'Upgrade: websocket' -H 'Sec-WebSocket-Version: 13' -H 'Sec-WebSocket-Key: AAAAAAAAAAAAAAAAAAAAAA==' --http1.1 https://<domain>/v1/ws` → 401 (allowed origin, no token; `--http1.1` because over HTTP/2 curl drops the upgrade headers). A 403 means the origin is not in `DUNE_ALLOWED_ORIGINS`; a 400 means the upgrade headers did not reach dune (a proxy problem).
   5. **Engines and profiles until plan 6 has screens for them:**
      - install Claude Code and Codex by hand (the commands in `docker.md`, "Install an engine"; through the API once plan 3 Task 13 lands);
      - log in with the account `default`;
