@@ -20,6 +20,7 @@ fn spec(work: WorkDir, account: Option<Account>) -> SandboxSpec {
         account,
         setenv: Vec::new(),
         mcp_dir: None,
+        env: None,
     }
 }
 

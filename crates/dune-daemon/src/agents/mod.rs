@@ -21,6 +21,7 @@ mod dispatch;
 mod engine_info;
 mod engine_progress;
 pub(crate) mod engines;
+pub(crate) mod envs;
 mod events;
 mod holder_pids;
 mod ids;

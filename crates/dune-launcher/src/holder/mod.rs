@@ -15,9 +15,9 @@ use crate::reaper::{Holder, READY_TIMEOUT, Ready, start, wait_ready};
 use crate::sandbox::WorkDir;
 use crate::spawn::{HolderSpec, holder_argv, holder_env};
 
-mod spec;
+pub mod spec;
 
-use spec::holder_spec;
+pub use spec::holder_spec;
 
 const SOCKET: &str = "hold.sock";
 const LOG: &str = "hold.log";

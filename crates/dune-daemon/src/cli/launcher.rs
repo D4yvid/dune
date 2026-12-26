@@ -8,6 +8,7 @@ use anyhow::Context;
 use clap::Args;
 use dune_launcher::LauncherConfig;
 use dune_launcher::engines::DEFAULT_NIXPKGS;
+use dune_launcher::envs::ENVS_DIR;
 use dune_launcher::protocol::{Reply, Request};
 
 const DEFAULT_SOCKET: &str = "/run/dune/launcher.sock";
@@ -39,6 +40,10 @@ pub struct LauncherArgs {
     /// The nixpkgs revision of every Nix command, `github:NixOS/nixpkgs/<40 hex digits>`.
     #[arg(long, env = "DUNE_NIXPKGS", default_value = DEFAULT_NIXPKGS)]
     nixpkgs: String,
+    /// Where the links to the projects' built package sets live (a GC root folder, only root
+    /// writes there).
+    #[arg(long, env = "DUNE_ENVS_DIR", default_value = ENVS_DIR)]
+    envs_dir: PathBuf,
     /// Serve's data directory, also its `HOME`.
     #[arg(long, env = "DUNE_DATA_DIR")]
     data_dir: Option<PathBuf>,
@@ -78,6 +83,7 @@ pub async fn execute(args: LauncherArgs) -> anyhow::Result<()> {
         dune_bin,
         mcp_dir: args.mcp_dir,
         nixpkgs: args.nixpkgs,
+        envs_dir: args.envs_dir,
         data_dir: args.data_dir,
         serve_args: args.serve_args,
     };

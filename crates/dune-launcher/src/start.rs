@@ -15,7 +15,7 @@ use crate::engines::{EngineSlot, PROFILES_ROOT, check_nixpkgs};
 use crate::gitargs::unaudited_git_warning;
 use crate::policy::{check_users, root_is_host_root};
 use crate::supervise::{ServeSpec, StopSignal, check_serve_args, serve_home};
-use crate::users::{find_program, lookup_user, make_mcp_dir, mcp_dir_owner};
+use crate::users::{DirOwner, find_program, lookup_user, make_dir, mcp_dir_owner};
 use crate::{Context, Holders, Identity, Pending, server, supervise};
 
 /// The launcher's settings (`dune launcher --help`).
@@ -31,6 +31,8 @@ pub struct LauncherConfig {
     pub mcp_dir: PathBuf,
     /// The nixpkgs revision of every Nix command (`github:NixOS/nixpkgs/<40 hex digits>`).
     pub nixpkgs: String,
+    /// The folder of the links to the projects' built package sets (made `root:root` 0755).
+    pub envs_dir: PathBuf,
     /// Serve's `HOME` (`$DUNE_DATA_DIR`).
     pub data_dir: Option<PathBuf>,
     /// Arguments for `dune serve`.
@@ -71,7 +73,15 @@ pub async fn run(config: LauncherConfig) -> io::Result<()> {
     // reachable. The socket dir and the socket get their modes explicitly.
     let listener = bind_socket(&config.socket, ctx.serve.gid)?;
 
-    make_mcp_dir(&config.mcp_dir, mcp_dir_owner(&ctx.serve, &ctx.agent))?;
+    make_dir(&config.mcp_dir, mcp_dir_owner(&ctx.serve, &ctx.agent))?;
+    make_dir(
+        &config.envs_dir,
+        DirOwner {
+            uid: 0,
+            gid: 0,
+            mode: 0o755,
+        },
+    )?;
 
     // Everything started from here (serve, holders, git) creates private files by default.
     rustix::process::umask(rustix::fs::Mode::from_raw_mode(0o077));
@@ -87,6 +97,7 @@ pub async fn run(config: LauncherConfig) -> io::Result<()> {
         socket: config.socket.clone(),
         agent_user: config.agent_user.clone(),
         mcp_socket: config.mcp_dir.join(MCP_SOCKET),
+        nixpkgs: config.nixpkgs.clone(),
         args: config.serve_args.clone(),
     };
 
@@ -157,6 +168,7 @@ fn context(config: &LauncherConfig, passwd: &str) -> io::Result<Context> {
         nixpkgs: config.nixpkgs.clone(),
         profiles_root: PathBuf::from(PROFILES_ROOT),
         engine_slot: EngineSlot::default(),
+        envs_dir: config.envs_dir.clone(),
     })
 }
 

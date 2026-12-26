@@ -30,6 +30,9 @@ const CREATE_LIMIT: Duration =
 const MERGE_LIMIT: Duration =
     Duration::from_secs(CHECKOUT_LIMIT.as_secs() + GIT_LIMIT.as_secs() * 20 + 60);
 
+/// A package set build: one nix command of 30 minutes, and a margin.
+const ENV_LIMIT: Duration = Duration::from_secs(31 * 60);
+
 /// An engine operation: one or two nix commands of 30 minutes each, and a rollback.
 const ENGINE_LIMIT: Duration = Duration::from_secs(95 * 60);
 
@@ -209,6 +212,24 @@ impl Spawner for LauncherSpawner {
         Box::pin(async move {
             match self.ask(request, MERGE_LIMIT).await? {
                 Reply::Merged(outcome) => Ok(outcome),
+                other => Err(unexpected(&other)),
+            }
+        })
+    }
+
+    fn build_env<'a>(
+        &'a self,
+        project: &'a str,
+        session: Option<&'a str>,
+    ) -> SpawnFuture<'a, PathBuf> {
+        let request = Request::BuildEnv {
+            project: project.to_owned(),
+            session: session.map(str::to_owned),
+        };
+
+        Box::pin(async move {
+            match self.ask(request, ENV_LIMIT).await? {
+                Reply::Env { path } => Ok(path),
                 other => Err(unexpected(&other)),
             }
         })

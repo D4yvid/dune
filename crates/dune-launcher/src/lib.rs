@@ -10,8 +10,10 @@ use std::path::PathBuf;
 pub mod client;
 pub mod delete;
 pub mod engines;
+pub mod envs;
 #[cfg(feature = "test-support")]
 pub mod guard_check;
+pub mod holder;
 pub mod policy;
 pub mod projects;
 pub mod protocol;
@@ -27,7 +29,6 @@ pub mod worktrees;
 mod fsdirs;
 mod fsremove;
 mod gitargs;
-mod holder;
 mod holders;
 mod reaper;
 mod serve_spec;
@@ -77,4 +78,6 @@ pub struct Context {
     pub profiles_root: PathBuf,
     /// One engine operation runs at a time.
     pub engine_slot: EngineSlot,
+    /// The links to the projects' built package sets; only root writes there.
+    pub envs_dir: PathBuf,
 }

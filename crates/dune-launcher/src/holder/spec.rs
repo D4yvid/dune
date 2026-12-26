@@ -5,6 +5,7 @@ use std::ffi::OsString;
 use std::path::{Path, PathBuf};
 
 use crate::Context;
+use crate::envs::session_env;
 use crate::policy::{
     PolicyError, check_env, check_name, check_session_id, engine_program, project_dir, worktree_dir,
 };
@@ -13,7 +14,7 @@ use crate::sandbox::{Account, SandboxSpec, WorkDir};
 use crate::spawn::HolderSpec;
 
 /// Everything about the request that can be refused, checked before anything is created.
-pub(super) fn holder_spec(ctx: &Context, request: &SpawnHolder) -> Result<HolderSpec, PolicyError> {
+pub fn holder_spec(ctx: &Context, request: &SpawnHolder) -> Result<HolderSpec, PolicyError> {
     check_session_id(&request.session)?;
     check_env(&request.env)?;
 
@@ -60,12 +61,21 @@ pub(super) fn holder_spec(ctx: &Context, request: &SpawnHolder) -> Result<Holder
             account,
             setenv: Vec::new(),
             mcp_dir: Some(ctx.mcp_dir.clone()),
+            env: project_env(ctx, request),
         },
         session: request.session.clone(),
         session_dir: session_dir(&ctx.agent_home, &request.session),
         client_uid: ctx.serve.uid,
         engine_argv,
     })
+}
+
+/// The project's built package set: the session's own when it works in a worktree and has one.
+fn project_env(ctx: &Context, request: &SpawnHolder) -> Option<PathBuf> {
+    let project = request.project.as_deref()?;
+    let session = request.worktree.then_some(request.session.as_str());
+
+    session_env(&ctx.envs_dir, project, session)
 }
 
 fn session_dir(agent_home: &Path, session: &str) -> PathBuf {
@@ -98,7 +108,7 @@ fn work_dir(ctx: &Context, request: &SpawnHolder) -> Result<WorkDir, PolicyError
 }
 
 /// The project's `.git`: a folder, not a symlink or a file pointing elsewhere.
-fn git_dir(project: &Path) -> Result<PathBuf, PolicyError> {
+pub(crate) fn git_dir(project: &Path) -> Result<PathBuf, PolicyError> {
     let git_dir = project.join(".git");
     let plain = git_dir
         .symlink_metadata()

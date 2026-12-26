@@ -24,6 +24,7 @@ fn spec() -> HolderSpec {
             },
             setenv: Vec::new(),
             mcp_dir: None,
+            env: None,
             account: Some(Account {
                 dir: PathBuf::from("/home/dune-agent/.config/dune/accounts/main"),
                 var: Some("CODEX_HOME"),

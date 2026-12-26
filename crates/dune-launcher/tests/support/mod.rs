@@ -5,6 +5,7 @@
 use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 
+pub mod envs;
 pub mod golden;
 pub mod guard;
 pub mod nix;
@@ -52,6 +53,7 @@ pub fn context(dir: &tempfile::TempDir) -> Context {
 
     std::fs::create_dir(dir.path().join("work")).unwrap();
     std::fs::create_dir_all(dir.path().join("profiles")).unwrap();
+    std::fs::create_dir_all(dir.path().join("envs")).unwrap();
 
     Context {
         projects_root: dir.path().join("work"),
@@ -68,6 +70,7 @@ pub fn context(dir: &tempfile::TempDir) -> Context {
         nixpkgs: dune_launcher::engines::DEFAULT_NIXPKGS.to_owned(),
         profiles_root: dir.path().join("profiles"),
         engine_slot: dune_launcher::engines::EngineSlot::default(),
+        envs_dir: dir.path().join("envs"),
         holders: Holders::default(),
         pending: Pending::default(),
     }

@@ -51,6 +51,7 @@ fn start(serve_uid: u32) -> Fixture {
         nixpkgs: dune_launcher::engines::DEFAULT_NIXPKGS.to_owned(),
         profiles_root: PathBuf::from(dune_launcher::engines::PROFILES_ROOT),
         engine_slot: dune_launcher::engines::EngineSlot::default(),
+        envs_dir: PathBuf::from("/nonexistent/envs"),
         holders: Holders::default(),
         pending: pending.clone(),
     };

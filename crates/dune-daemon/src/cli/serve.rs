@@ -10,6 +10,8 @@ use clap::builder::BoolishValueParser;
 
 use super::limits::{self, LimitArgs};
 use super::{clean_origins, resolve_data_dir, spawner};
+use dune_launcher::engines::{DEFAULT_NIXPKGS, check_nixpkgs};
+
 use crate::config::{DEFAULT_AGENT_USER, DEFAULT_LISTEN, ServerConfig, ServiceConfig};
 use crate::owner_env;
 
@@ -65,6 +67,9 @@ pub struct ServeArgs {
     /// The user agents run as; their paths derive from it.
     #[arg(long, env = "DUNE_AGENT_USER", default_value = DEFAULT_AGENT_USER)]
     pub agent_user: String,
+    /// The nixpkgs revision of every Nix command, `github:NixOS/nixpkgs/<40 hex digits>`.
+    #[arg(long, env = "DUNE_NIXPKGS", default_value = DEFAULT_NIXPKGS)]
+    pub nixpkgs: String,
     #[command(flatten)]
     pub limits: LimitArgs,
 }
@@ -72,6 +77,8 @@ pub struct ServeArgs {
 impl ServeArgs {
     /// Resolves the data directory and the spawner and builds the server configuration.
     pub fn into_config(self) -> anyhow::Result<ServerConfig> {
+        check_nixpkgs(&self.nixpkgs).map_err(|error| anyhow::anyhow!(error.0))?;
+
         let data_dir = resolve_data_dir(self.data_dir)?;
         let dune_bin = match self.dune_bin {
             Some(path) => path,
@@ -89,6 +96,7 @@ impl ServeArgs {
             self.projects_root,
             &data_dir,
             &dune_bin,
+            &self.nixpkgs,
         )?;
 
         Ok(ServerConfig {
@@ -107,6 +115,7 @@ impl ServeArgs {
                 dune_bin,
                 agent_user: self.agent_user,
                 mcp_required,
+                nixpkgs: self.nixpkgs,
                 ..ServiceConfig::default()
             },
         })

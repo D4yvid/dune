@@ -70,6 +70,13 @@ pub enum Request {
         engine: String,
         action: EngineAction,
     },
+    /// Build `<project>/.dune/packages.nix` (the one of `session`'s worktree when set) with Nix
+    /// in the project's sandbox and link the result for the agents' `PATH`.
+    BuildEnv {
+        project: String,
+        #[serde(default)]
+        session: Option<String>,
+    },
 }
 
 /// What an `engine` request does.

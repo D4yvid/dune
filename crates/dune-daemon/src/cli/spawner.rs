@@ -13,6 +13,7 @@ pub(super) fn select(
     projects_root: Option<PathBuf>,
     data_dir: &Path,
     dune_bin: &Path,
+    nixpkgs: &str,
 ) -> anyhow::Result<Option<Arc<dyn Spawner>>> {
     if projects_root
         .as_deref()
@@ -40,15 +41,15 @@ pub(super) fn select(
     let root = projects_root.unwrap_or_else(|| data_dir.join("projects"));
     let state = data_dir.join("agents");
 
-    Ok(Some(Arc::new(DirectSpawner::new(
-        root,
-        state,
-        dune_bin.to_owned(),
-    ))))
+    let direct = DirectSpawner::new(root, state, dune_bin.to_owned()).with_nixpkgs(nixpkgs);
+
+    Ok(Some(Arc::new(direct)))
 }
 
 #[cfg(test)]
 mod tests {
+    use dune_launcher::engines::DEFAULT_NIXPKGS;
+
     use super::*;
 
     #[test]
@@ -59,6 +60,7 @@ mod tests {
             None,
             Path::new("/d"),
             Path::new("dune"),
+            DEFAULT_NIXPKGS,
         )
         .unwrap()
         .unwrap();
@@ -75,6 +77,7 @@ mod tests {
                 Some(PathBuf::new()),
                 Path::new("/d"),
                 Path::new("dune"),
+                DEFAULT_NIXPKGS,
             );
             let message = refused
                 .err()

@@ -119,13 +119,22 @@ pub fn clone_spec(
     spec.setenv
         .push(("GIT_ALLOW_PROTOCOL".to_owned(), CLONE_PROTOCOLS.into()));
 
-    for var in CA_VARS {
-        if let Some(value) = inherited(var).filter(|value| visible_ca(Path::new(value))) {
-            spec.setenv.push((var.to_owned(), value));
-        }
-    }
+    spec.setenv.extend(ca_setenv(inherited));
 
     spec
+}
+
+/// The CA bundle variables of the launcher (`inherited`) that name a file the sandbox shows,
+/// as sandbox variables.
+pub(crate) fn ca_setenv(inherited: impl Fn(&str) -> Option<OsString>) -> Vec<(String, OsString)> {
+    CA_VARS
+        .iter()
+        .filter_map(|var| {
+            let value = inherited(var).filter(|value| visible_ca(Path::new(value)))?;
+
+            Some(((*var).to_owned(), value))
+        })
+        .collect()
 }
 
 /// An absolute path without `..` under one of [`CA_ROOTS`].

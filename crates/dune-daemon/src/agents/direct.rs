@@ -5,6 +5,7 @@ use std::ffi::{OsStr, OsString};
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
+use dune_launcher::engines::DEFAULT_NIXPKGS;
 use dune_launcher::policy::{
     check_clone_url, check_env, check_name, check_session_id, project_dir, worktree_dir,
 };
@@ -38,6 +39,9 @@ pub struct DirectSpawner {
     pub(super) clone_limit: Duration,
     pub(super) idle_ttl: Option<Duration>,
     pub(super) pids: HolderPids,
+    /// The `nix` of package set builds, and the nixpkgs they use.
+    pub(super) nix: OsString,
+    pub(super) nixpkgs: String,
 }
 
 impl DirectSpawner {
@@ -55,7 +59,25 @@ impl DirectSpawner {
             clone_limit: CLONE_LIMIT,
             idle_ttl: None,
             pids: HolderPids::default(),
+            nix: "nix".into(),
+            nixpkgs: DEFAULT_NIXPKGS.to_owned(),
         }
+    }
+
+    /// Builds package sets with `program` (a name or a path) instead of `nix`; for tests.
+    #[must_use]
+    pub fn with_nix(mut self, program: impl Into<OsString>) -> Self {
+        self.nix = program.into();
+
+        self
+    }
+
+    /// Builds package sets from the nixpkgs `pin` (`ServiceConfig::nixpkgs`).
+    #[must_use]
+    pub fn with_nixpkgs(mut self, pin: impl Into<String>) -> Self {
+        self.nixpkgs = pin.into();
+
+        self
     }
 
     /// Runs `git` (a program name or path) and gives a clone `clone_limit`; for tests.

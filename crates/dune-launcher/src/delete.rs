@@ -5,12 +5,12 @@
 use std::io;
 use std::path::PathBuf;
 
-use crate::Context;
 use crate::fsremove::remove_tree;
 use crate::holders::Busy;
 use crate::policy::{PolicyError, WORKTREES_DIR, check_branch, check_name, check_session_id};
 use crate::protocol::{ErrorCode, Reply};
 use crate::worktrees::{self, LauncherGit};
+use crate::{Context, envs};
 
 /// Where a session's dir lives in the agent's home.
 pub(crate) const SESSIONS: [&str; 4] = [".local", "state", "dune", "sessions"];
@@ -44,6 +44,10 @@ pub async fn delete_session(
         return Reply::failed(format!("cannot remove the session's folders: {error}"));
     }
 
+    if let Some(project) = project {
+        remove_env_link(ctx, project, session).await;
+    }
+
     let (Some(project), Some(base)) = (project, worktree_base) else {
         return Reply::Deleted { kept_branch: false };
     };
@@ -51,6 +55,19 @@ pub async fn delete_session(
     match remove_worktree(ctx, project, session, base).await {
         Ok(kept_branch) => Reply::Deleted { kept_branch },
         Err(reply) => reply,
+    }
+}
+
+/// The session's environment link, when it has one. A failure is logged: the link is a root
+/// of the garbage collector, not the session.
+async fn remove_env_link(ctx: &Context, project: &str, session: &str) {
+    let (dir, project, session) = (ctx.envs_dir.clone(), project.to_owned(), session.to_owned());
+    let removed =
+        tokio::task::spawn_blocking(move || envs::remove_link(&dir, &project, Some(&session)))
+            .await;
+
+    if let Ok(Err(error)) | Err(error) = removed.map_err(io::Error::other) {
+        tracing::warn!(%error, "cannot remove a session's env link");
     }
 }
 

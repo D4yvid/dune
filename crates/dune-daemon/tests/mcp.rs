@@ -77,7 +77,10 @@ async fn a_good_token_calls_the_daemon_tools() {
 
     assert_eq!(reply["id"], 7);
     assert_eq!(reply["ok"], false);
-    assert_eq!(reply["text"], "env_build is not available yet");
+    assert_eq!(
+        reply["text"],
+        "env_build needs a project: this session has none"
+    );
 
     wire.send(&json!({"id": 8, "tool": "nope", "args": {}}))
         .await;

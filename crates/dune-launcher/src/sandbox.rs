@@ -89,6 +89,8 @@ pub struct SandboxSpec {
     /// The folder of the daemon's MCP socket, shown read-only (connecting to a socket on a
     /// read-only mount works). `None` where no agent runs.
     pub mcp_dir: Option<PathBuf>,
+    /// The project's built package set (a store path): its `bin` goes first on `PATH`.
+    pub env: Option<PathBuf>,
 }
 
 impl SandboxSpec {
@@ -136,14 +138,20 @@ impl SandboxSpec {
     }
 }
 
-/// The agent's `PATH`: its own Nix profile, then the system-wide one.
-pub fn agent_path(agent_user: &str) -> String {
-    format!(
+/// The agent's `PATH`: the project's package set when it has one, then the agent's own Nix
+/// profile, then the system-wide one.
+pub fn agent_path(agent_user: &str, env: Option<&Path>) -> String {
+    let rest = format!(
         "{}:/nix/var/nix/profiles/default/bin",
         crate::engines::agent_profile(agent_user)
             .join("bin")
             .display()
-    )
+    );
+
+    match env {
+        Some(env) => format!("{}:{rest}", env.join("bin").display()),
+        None => rest,
+    }
 }
 
 /// The bwrap arguments before `--` and the command.
@@ -187,7 +195,10 @@ pub fn sandbox_argv(spec: &SandboxSpec) -> Vec<OsString> {
     argv.word("--chdir");
     argv.path(&spec.work_dir());
     argv.setenv("HOME", spec.agent_home.as_os_str());
-    argv.setenv("PATH", agent_path(&spec.agent_user).as_ref());
+    argv.setenv(
+        "PATH",
+        agent_path(&spec.agent_user, spec.env.as_deref()).as_ref(),
+    );
 
     for (key, value) in &spec.setenv {
         argv.setenv(key, value);

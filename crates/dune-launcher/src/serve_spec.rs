@@ -19,12 +19,14 @@ pub struct ServeSpec {
     /// `DUNE_MCP_SOCKET` (the dune binary goes as `DUNE_BIN`).
     pub agent_user: String,
     pub mcp_socket: PathBuf,
+    /// The pinned nixpkgs, passed to serve as `DUNE_NIXPKGS`.
+    pub nixpkgs: String,
     /// The arguments after `--` on the launcher's command line.
     pub args: Vec<OsString>,
 }
 
 /// `setpriv --reuid <user> --regid <user> --init-groups env HOME=<home> DUNE_BIN=<dune>
-/// DUNE_AGENT_USER=<agent> DUNE_MCP_SOCKET=<socket> <dune> serve <args>
+/// DUNE_AGENT_USER=<agent> DUNE_MCP_SOCKET=<socket> DUNE_NIXPKGS=<pin> <dune> serve <args>
 /// --launcher <socket>`.
 pub fn serve_argv(spec: &ServeSpec) -> Vec<OsString> {
     let user = spec.serve_user.as_str();
@@ -44,6 +46,7 @@ pub fn serve_argv(spec: &ServeSpec) -> Vec<OsString> {
     argv.push(env_pair("DUNE_BIN", spec.dune_bin.as_os_str()));
     argv.push(env_pair("DUNE_AGENT_USER", spec.agent_user.as_ref()));
     argv.push(env_pair("DUNE_MCP_SOCKET", spec.mcp_socket.as_os_str()));
+    argv.push(env_pair("DUNE_NIXPKGS", spec.nixpkgs.as_ref()));
     argv.extend([spec.dune_bin.clone().into(), "serve".into()]);
     argv.extend(spec.args.iter().cloned());
     argv.extend(["--launcher".into(), spec.socket.clone().into()]);

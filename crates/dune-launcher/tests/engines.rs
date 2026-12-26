@@ -157,6 +157,7 @@ async fn a_bad_nixpkgs_ref_is_refused_at_start() {
             dune_bin: "/nonexistent".into(),
             mcp_dir: "/nonexistent".into(),
             nixpkgs: bad.to_owned(),
+            envs_dir: "/nonexistent".into(),
             data_dir: None,
             serve_args: Vec::new(),
         };

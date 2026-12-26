@@ -6,7 +6,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::Duration;
 
-use dune_launcher::engines::{PROFILES_ROOT, profile_in};
+use dune_launcher::engines::{DEFAULT_NIXPKGS, PROFILES_ROOT, profile_in};
 
 use crate::agents::{SessionTimings, Spawner};
 use crate::limits::Limits;
@@ -64,6 +64,8 @@ pub struct ServiceConfig {
     pub mcp_required: bool,
     /// Where Nix keeps its profiles; the agent's profile under it lists the installed engines.
     pub profiles_root: PathBuf,
+    /// The nixpkgs revision of every Nix command (`github:NixOS/nixpkgs/<40 hex digits>`).
+    pub nixpkgs: String,
 }
 
 impl Default for ServiceConfig {
@@ -76,6 +78,7 @@ impl Default for ServiceConfig {
             mcp_handshake: MCP_HANDSHAKE,
             mcp_required: false,
             profiles_root: PathBuf::from(PROFILES_ROOT),
+            nixpkgs: DEFAULT_NIXPKGS.to_owned(),
         }
     }
 }

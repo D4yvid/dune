@@ -51,6 +51,10 @@ impl Spawner for DirectSpawner {
             self.kill(session).await?;
             remove_session_dirs(&self.state_dir, session).await?;
 
+            if let Some(project) = project {
+                self.forget_env(project, session).await;
+            }
+
             match (project, worktree_base) {
                 (Some(project), Some(base)) => {
                     remove_worktree(&self.git, &self.projects_root, project, session, base).await
@@ -77,6 +81,14 @@ impl Spawner for DirectSpawner {
         into: Option<&'a str>,
     ) -> SpawnFuture<'a, MergeOutcome> {
         Box::pin(self.merge(project, session, base, into))
+    }
+
+    fn build_env<'a>(
+        &'a self,
+        project: &'a str,
+        session: Option<&'a str>,
+    ) -> SpawnFuture<'a, PathBuf> {
+        Box::pin(self.build(project, session))
     }
 
     fn spawn_limit(&self) -> Duration {

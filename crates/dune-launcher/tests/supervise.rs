@@ -22,6 +22,7 @@ fn spec(home: &str) -> ServeSpec {
         socket: PathBuf::from("/run/dune/launcher.sock"),
         agent_user: "dune-agent".to_owned(),
         mcp_socket: PathBuf::from("/run/dune-mcp/mcp.sock"),
+        nixpkgs: "github:NixOS/nixpkgs/ff8c1669a92f2e940794464130164ea73ed8c9a6".to_owned(),
         args: vec!["--fixtures".into()],
     }
 }
@@ -46,6 +47,7 @@ fn serve_runs_as_the_serve_user_with_the_launcher_socket() {
             "DUNE_BIN=/usr/local/bin/dune",
             "DUNE_AGENT_USER=dune-agent",
             "DUNE_MCP_SOCKET=/run/dune-mcp/mcp.sock",
+            "DUNE_NIXPKGS=github:NixOS/nixpkgs/ff8c1669a92f2e940794464130164ea73ed8c9a6",
             "/usr/local/bin/dune",
             "serve",
             "--fixtures",

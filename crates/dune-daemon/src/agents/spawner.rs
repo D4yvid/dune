@@ -168,6 +168,20 @@ pub trait Spawner: Send + Sync + Debug {
         })
     }
 
+    /// Builds the project's `.dune/packages.nix` (the one in the worktree of `session` when set)
+    /// through Nix, links the result for the agents' `PATH` and returns its store path.
+    fn build_env<'a>(
+        &'a self,
+        _project: &'a str,
+        _session: Option<&'a str>,
+    ) -> SpawnFuture<'a, PathBuf> {
+        Box::pin(async {
+            Err(SpawnError::NotAvailable(
+                "this spawner cannot build package sets".to_owned(),
+            ))
+        })
+    }
+
     /// Whether this spawner installs, updates and removes engines (only the launcher does).
     fn manages_engines(&self) -> bool {
         false

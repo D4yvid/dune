@@ -177,8 +177,25 @@ pub(crate) async fn merge_session(
     })
 }
 
-/// What follows every merge that did not fail; nothing yet (the project's packages come later).
-pub(crate) async fn after_merge(_state: &SharedState, _project: &str, _outcome: &MergeOutcome) {}
+/// What follows every merge that did not fail: a merge that changed `.dune/packages.nix`
+/// rebuilds the project's package set in the background, and logs how it went.
+pub(crate) async fn after_merge(state: &SharedState, project: &str, outcome: &MergeOutcome) {
+    if !outcome.packages_changed {
+        return;
+    }
+
+    let Some(spawner) = state.spawner.clone() else {
+        return;
+    };
+    let project = project.to_owned();
+
+    tokio::spawn(async move {
+        match spawner.build_env(&project, None).await {
+            Ok(path) => tracing::info!(project, path = %path.display(), "rebuilt the package set"),
+            Err(error) => tracing::warn!(project, %error, "cannot rebuild the package set"),
+        }
+    });
+}
 
 #[cfg(test)]
 mod tests {

@@ -43,6 +43,10 @@ pub enum Reply {
     },
     /// The end of an `engine` request that worked.
     Done,
+    /// The answer to `build_env`: the store path of the built environment.
+    Env {
+        path: PathBuf,
+    },
     Error {
         error: ErrorCode,
         message: String,
@@ -80,6 +84,7 @@ struct RawReply {
     merge: Option<MergeOutcome>,
     deleted: Option<bool>,
     done: Option<bool>,
+    env: Option<PathBuf>,
     #[serde(default)]
     kept_branch: bool,
     error: Option<ErrorCode>,
@@ -127,6 +132,7 @@ impl Reply {
                 json!({"ok": true, "deleted": true, "kept_branch": kept_branch})
             }
             Self::Done => json!({"ok": true, "done": true}),
+            Self::Env { path } => json!({"ok": true, "env": path}),
             Self::Error { error, message } => {
                 json!({"ok": false, "error": error, "message": message})
             }
@@ -189,6 +195,11 @@ impl Reply {
                 done: Some(true),
                 ..
             } => Ok(Self::Done),
+            RawReply {
+                ok: true,
+                env: Some(path),
+                ..
+            } => Ok(Self::Env { path }),
             _ => Err(format!("bad launcher reply: {line}")),
         }
     }

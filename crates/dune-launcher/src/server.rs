@@ -16,7 +16,7 @@ use crate::engines::install::engine_op;
 use crate::fsremove::remove_tree;
 use crate::protocol::{EngineAction, ErrorCode, Reply, Request, SpawnHolder, decode_request};
 use crate::worktrees::requests;
-use crate::{Context, holder, projects};
+use crate::{Context, envs, holder, projects};
 
 /// How long a peer gets to send its request, and the longest request read.
 const REQUEST_TIMEOUT: Duration = Duration::from_secs(5);
@@ -172,6 +172,9 @@ pub async fn dispatch(request: Request, ctx: Arc<Context>) -> Reply {
             worktree_base,
         } => delete_session(&ctx, &session, project.as_deref(), worktree_base.as_deref()).await,
         Request::Engine { engine, action } => unstreamed_engine(&ctx, &engine, action).await,
+        Request::BuildEnv { project, session } => {
+            envs::build_env(&ctx, &project, session.as_deref()).await
+        }
     }
 }
 
@@ -242,5 +245,6 @@ fn op_name(request: &Request) -> &'static str {
         Request::MergeWorktree { .. } => "merge_worktree",
         Request::DeleteSession { .. } => "delete_session",
         Request::Engine { .. } => "engine",
+        Request::BuildEnv { .. } => "build_env",
     }
 }

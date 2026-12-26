@@ -6,7 +6,7 @@ use std::path::PathBuf;
 
 use dune_launcher::Identity;
 use dune_launcher::users::{
-    DirOwner, find_program, lookup_home, lookup_user, make_mcp_dir, mcp_dir_owner,
+    DirOwner, find_program, lookup_home, lookup_user, make_dir, mcp_dir_owner,
 };
 
 const PASSWD: &str = "root:x:0:0:root:/root:/bin/sh\n\
@@ -83,11 +83,11 @@ fn mine() -> DirOwner {
 }
 
 #[test]
-fn make_mcp_dir_applies_the_owner_and_mode_to_the_folder() {
+fn make_dir_applies_the_owner_and_mode_to_the_folder() {
     let root = tempfile::tempdir().unwrap();
     let dir = root.path().join("run/dune-mcp");
 
-    make_mcp_dir(&dir, mine()).unwrap();
+    make_dir(&dir, mine()).unwrap();
 
     let meta = std::fs::metadata(&dir).unwrap();
 
@@ -95,7 +95,7 @@ fn make_mcp_dir_applies_the_owner_and_mode_to_the_folder() {
 }
 
 #[test]
-fn make_mcp_dir_refuses_a_symlink_at_the_path() {
+fn make_dir_refuses_a_symlink_at_the_path() {
     let root = tempfile::tempdir().unwrap();
     let target = root.path().join("elsewhere");
     let link = root.path().join("dune-mcp");
@@ -104,7 +104,7 @@ fn make_mcp_dir_refuses_a_symlink_at_the_path() {
     std::fs::set_permissions(&target, std::fs::Permissions::from_mode(0o755)).unwrap();
     std::os::unix::fs::symlink(&target, &link).unwrap();
 
-    assert!(make_mcp_dir(&link, mine()).is_err());
+    assert!(make_dir(&link, mine()).is_err());
     assert_eq!(
         std::fs::metadata(&target).unwrap().permissions().mode() & 0o7777,
         0o755,

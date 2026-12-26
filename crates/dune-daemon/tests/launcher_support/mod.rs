@@ -80,6 +80,7 @@ pub fn start_with(setpriv: &str, bwrap: &str) -> Launcher {
         nixpkgs: dune_launcher::engines::DEFAULT_NIXPKGS.to_owned(),
         profiles_root: PathBuf::from(dune_launcher::engines::PROFILES_ROOT),
         engine_slot: dune_launcher::engines::EngineSlot::default(),
+        envs_dir: dir.path().join("envs"),
         holders: holders.clone(),
         pending: Pending::default(),
     };

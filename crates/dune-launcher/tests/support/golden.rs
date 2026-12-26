@@ -51,6 +51,7 @@ pub fn launcher_context() -> Context {
         nixpkgs: dune_launcher::engines::DEFAULT_NIXPKGS.to_owned(),
         profiles_root: PathBuf::from(dune_launcher::engines::PROFILES_ROOT),
         engine_slot: dune_launcher::engines::EngineSlot::default(),
+        envs_dir: PathBuf::from("/nix/var/nix/gcroots/dune/envs"),
         holders: Holders::default(),
         pending: Pending::default(),
     }
