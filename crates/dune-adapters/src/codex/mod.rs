@@ -12,6 +12,7 @@
 mod approval;
 mod backend;
 mod command;
+mod exit;
 mod items;
 mod models;
 mod quota;
@@ -27,8 +28,9 @@ use std::time::Duration;
 
 use serde_json::{Value, json};
 
-use self::rpc::{CALL_LIMIT, EXITED, Rpc};
-use self::translate::{OnEnd, Translate};
+use self::exit::Ended;
+use self::rpc::{CALL_LIMIT, Rpc};
+use self::translate::Translate;
 use self::turn::Turn;
 use crate::launch::{EngineExit, Launch, Started};
 use crate::{AcpOut, AdapterError, Choice, child, locked};
@@ -52,6 +54,8 @@ pub(crate) struct Codex {
     models: Mutex<Value>,
     /// Set when the adapter itself stops the app-server: its exit is then no failure.
     closing: AtomicBool,
+    /// Raised once the reader handled the app-server's exit.
+    ended: Ended,
 }
 
 impl Codex {
@@ -72,13 +76,25 @@ impl Codex {
             .stdout(Stdio::piped())
             .stderr(Stdio::inherit());
 
-        let mut child = command.spawn()?;
-        let missing = |pipe: &str| AdapterError::Backend(format!("codex has no {pipe}"));
-        let stdin = child.stdin.take().ok_or_else(|| missing("stdin"))?;
-        let stdout = child.stdout.take().ok_or_else(|| missing("stdout"))?;
+        let child = command.spawn()?;
 
         tracing::info!(program = %launch.program.display(), "codex app-server started");
 
+        Self::run(acp, session, child, &folder, launch.on_exit, choice)
+    }
+
+    /// Drives the app-server `child` just started: reads its stdout, then opens the thread.
+    fn run(
+        acp: AcpOut,
+        session: &str,
+        mut child: Child,
+        folder: &Path,
+        on_exit: Option<EngineExit>,
+        choice: &Choice,
+    ) -> Result<Started, AdapterError> {
+        let missing = |pipe: &str| AdapterError::Backend(format!("codex has no {pipe}"));
+        let stdin = child.stdin.take().ok_or_else(|| missing("stdin"))?;
+        let stdout = child.stdout.take().ok_or_else(|| missing("stdout"))?;
         let me = Arc::new_cyclic(|this| Self {
             this: this.clone(),
             acp: acp.clone(),
@@ -90,9 +106,10 @@ impl Codex {
             model: Mutex::new(choice.model.clone()),
             models: Mutex::new(Value::Null),
             closing: AtomicBool::new(false),
+            ended: Ended::default(),
         });
 
-        let on_end = me.on_end(launch.on_exit);
+        let on_end = me.on_end(on_exit);
 
         translate::read(
             stdout,
@@ -101,7 +118,15 @@ impl Codex {
             on_end,
         )?;
 
-        let thread = me.open(&folder, choice)?;
+        let thread = match me.open(folder, choice) {
+            Ok(thread) => thread,
+            Err(error) => {
+                me.await_exit();
+
+                return Err(error);
+            }
+        };
+
         let models = me.list_models();
 
         *locked(&me.models) = models;
@@ -197,39 +222,6 @@ impl Codex {
             );
         }
     }
-
-    /// When stdout closes: fail every waiting request and the running prompt, then, unless the
-    /// adapter stopped the app-server itself, report its exit status.
-    fn on_end(self: &Arc<Self>, on_exit: Option<EngineExit>) -> OnEnd {
-        let weak = Arc::downgrade(self);
-
-        Box::new(move || {
-            tracing::warn!("codex exited");
-
-            let Some(me) = weak.upgrade() else {
-                return;
-            };
-
-            me.rpc.close();
-
-            // A held usage limit gets no completion now: show it, the prompt fails with the exit.
-            me.show_held_quota();
-
-            let done = locked(&me.turn).take_failed();
-
-            if let Some(done) = done {
-                done(Err(EXITED.to_owned()));
-            }
-
-            if me.closing.load(Ordering::SeqCst) {
-                return;
-            }
-
-            if let Some(on_exit) = on_exit {
-                on_exit(child::exit_status(&me.child, "codex"));
-            }
-        })
-    }
 }
 
 /// `thread/start`, or `thread/resume` with the resume token: no approvals, full access, the
@@ -255,6 +247,9 @@ fn thread_params(folder: &Path, choice: &Choice) -> (&'static str, Value) {
         None => ("thread/start", params),
     }
 }
+
+#[cfg(test)]
+mod start_tests;
 
 impl Drop for Codex {
     fn drop(&mut self) {
