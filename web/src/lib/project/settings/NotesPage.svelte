@@ -183,7 +183,7 @@ const save = (id: string) => {
     background: var(--bg-dim);
     color: var(--fg);
     font: inherit;
-    font-size: max(16px, var(--text));
+    font-size: var(--text);
     resize: vertical;
   }
 </style>
