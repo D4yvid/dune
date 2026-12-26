@@ -47,16 +47,20 @@ const STREAM_LINE_BYTES: usize = 4 << 10;
 #[derive(serde::Deserialize)]
 struct ProgressLine {
     progress: String,
+    /// The lines the launcher dropped before this one.
+    #[serde(default)]
+    skipped: u32,
 }
 
-/// Sends `request` and reads the lines the launcher streams: each `{"progress":"<line>"}` goes to
-/// `on_progress`, and the first other line is the reply. Each line is capped (a longer one is an
-/// `InvalidData` error), not the stream: an install prints for as long as it runs. Callers set
-/// their own deadline.
+/// Sends `request` and reads the lines the launcher streams: each `{"progress":"<line>"}` (with
+/// `"skipped":<n>` when lines were dropped before it) goes to `on_progress` as the line and `n`;
+/// the first other line is the reply. Each line is capped (a longer one is an `InvalidData`
+/// error), not the stream: an install prints for as long as it runs. Callers set their own
+/// deadline.
 pub async fn send_streaming(
     socket: &Path,
     request: &Request,
-    mut on_progress: impl FnMut(String),
+    mut on_progress: impl FnMut(String, u32),
 ) -> io::Result<Reply> {
     let mut stream = UnixStream::connect(socket).await?;
 
@@ -70,7 +74,7 @@ pub async fn send_streaming(
         let line = read_capped_line(&mut reader).await?;
 
         match serde_json::from_str::<ProgressLine>(&line) {
-            Ok(progress) => on_progress(progress.progress),
+            Ok(progress) => on_progress(progress.progress, progress.skipped),
             Err(_) => return Reply::decode(&line).map_err(io::Error::other),
         }
     }

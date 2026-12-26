@@ -55,3 +55,20 @@ pub fn serve_in(dir: &tempfile::TempDir, ctx: Context) -> PathBuf {
 
     socket
 }
+
+/// The agent's profile at generation 5, with `element` listed in its manifest.
+pub fn installed_engine(dir: &tempfile::TempDir, element: &str) {
+    let folder = dir.path().join("profiles/per-user/me");
+    let manifest = format!(
+        r#"{{"version":3,"elements":{{"{element}":{{"storePaths":["/nix/store/abcdfghijklmnpqrsvwxyz0123456789-{element}-1.0"]}}}}}}"#
+    );
+
+    std::fs::create_dir_all(folder.join("profile-5-link")).unwrap();
+    std::fs::write(folder.join("profile-5-link/manifest.json"), manifest).unwrap();
+    std::os::unix::fs::symlink("profile-5-link", folder.join("profile")).unwrap();
+}
+
+/// Shell that points the profile at generation `n`, as `nix profile remove` does.
+pub fn relink(dir: &tempfile::TempDir, n: u32) -> String {
+    format!("ln -sfn profile-{n}-link '{}'", profile_of(dir))
+}

@@ -51,6 +51,7 @@ pub fn context(dir: &tempfile::TempDir) -> Context {
     let setpriv = script(&dir.path().join("setpriv"), &body);
 
     std::fs::create_dir(dir.path().join("work")).unwrap();
+    std::fs::create_dir_all(dir.path().join("profiles")).unwrap();
 
     Context {
         projects_root: dir.path().join("work"),

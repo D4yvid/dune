@@ -3,7 +3,7 @@
 
 use std::path::{Path, PathBuf};
 
-use dune_launcher::engines::manifest::{Installed, installed};
+use dune_launcher::engines::manifest::Installed;
 use dune_launcher::engines::{CATALOG, EngineSpec};
 use dune_proto::model::engine::{EngineInfo, EngineState};
 use dune_proto::model::session::EngineKind;
@@ -43,12 +43,14 @@ pub(super) fn info(
     }
 }
 
-/// The elements of the profile's `manifest.json`; a missing or unreadable file lists nothing.
+/// The elements of the profile's `manifest.json` (a regular file, at most 1 MiB); a missing or
+/// refused file lists nothing.
 pub(super) async fn read_manifest(profile: &Path) -> Vec<Installed> {
-    match tokio::fs::read_to_string(profile.join("manifest.json")).await {
-        Ok(text) => installed(&text),
-        Err(_) => Vec::new(),
-    }
+    let profile = profile.to_path_buf();
+
+    tokio::task::spawn_blocking(move || dune_launcher::engines::profile::read_manifest(&profile))
+        .await
+        .unwrap_or_default()
 }
 
 /// The version of `spec` when the manifest lists it.

@@ -11,6 +11,7 @@ use tokio::net::{UnixListener, UnixStream};
 use tokio::sync::mpsc;
 
 use crate::delete::{SESSIONS, delete_session};
+use crate::engines::Progress;
 use crate::engines::install::engine_op;
 use crate::fsremove::remove_tree;
 use crate::protocol::{EngineAction, ErrorCode, Reply, Request, SpawnHolder, decode_request};
@@ -121,8 +122,14 @@ async fn stream_engine(
     let task = tokio::spawn(async move { engine_op(&ctx, &engine, action, progress).await });
     let mut writing = true;
 
-    while let Some(line) = lines.recv().await {
-        let sent = json!({ "progress": line }).to_string();
+    while let Some(Progress { line, skipped }) = lines.recv().await {
+        let mut sent = json!({ "progress": line });
+
+        if skipped > 0 {
+            sent["skipped"] = json!(skipped);
+        }
+
+        let sent = sent.to_string();
 
         if writing
             && stream

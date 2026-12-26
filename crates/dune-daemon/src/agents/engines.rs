@@ -4,6 +4,7 @@
 use std::sync::Arc;
 use std::time::Duration;
 
+use dune_launcher::engines::manifest::Installed;
 use dune_launcher::engines::{EngineSlot, EngineSpec, SlotGuard, check_engine};
 use dune_proto::model::engine::{EngineInfo, EngineState};
 use dune_proto::model::session::EngineKind;
@@ -13,7 +14,7 @@ use tokio::time::Instant;
 
 use super::engine_info::{catalog, id_of, info, kind_of, listed, path_dirs, read_manifest};
 use super::engine_progress::Coalescer;
-use super::{EngineAction, SpawnError, Spawner};
+use super::{EngineAction, EngineProgress, SpawnError, Spawner};
 use crate::server::{Failure, NOT_YET, SharedState};
 
 /// At most one progress event per engine in this time.
@@ -89,8 +90,8 @@ async fn operate(
 
     tokio::spawn(run.go())
         .await
+        .map_err(|error| Failure::internal(&error))?
         .map(|engine| Reply::Engine { engine })
-        .map_err(|error| Failure::internal(&error))
 }
 
 fn claim(slot: &EngineSlot) -> Result<SlotGuard, Failure> {
@@ -108,7 +109,12 @@ struct Run {
 }
 
 impl Run {
-    async fn go(self) -> EngineInfo {
+    /// Runs the operation. `installing` and `removing` are only in the event stream: a restart
+    /// of the daemon in the middle leaves clients with a stale one until the next
+    /// `engine.available`, which reads the profile. A conflict from the launcher (its own slot
+    /// is taken, say after such a restart) is no failure of the engine: the state before the
+    /// request is published back, and the client gets the `conflict`.
+    async fn go(self) -> Result<EngineInfo, Failure> {
         let busy = match self.action {
             EngineAction::Remove => EngineState::Removing,
             EngineAction::Install | EngineAction::Update => EngineState::Installing,
@@ -125,11 +131,18 @@ impl Run {
             self.forward(received),
         );
         let after = read_manifest(&profile).await;
+
+        if let Err(SpawnError::Conflict(message)) = &done {
+            self.publish(settled(self.spec, &after));
+
+            return Err(Failure::new(ErrorCode::Conflict, message));
+        }
+
         let end = ended(self.spec, &after, done);
 
         self.publish(end.clone());
 
-        end
+        Ok(end)
     }
 
     fn publish(&self, info: EngineInfo) {
@@ -139,7 +152,7 @@ impl Run {
     }
 
     /// Publishes the progress lines, at most one event per [`PROGRESS_EVERY`].
-    async fn forward(&self, mut received: mpsc::Receiver<String>) {
+    async fn forward(&self, mut received: mpsc::Receiver<EngineProgress>) {
         let mut coalescer = Coalescer::new(PROGRESS_EVERY);
 
         loop {
@@ -156,11 +169,11 @@ impl Run {
                     }
                 }
             };
-            let Some(line) = line else {
+            let Some(EngineProgress { line, skipped }) = line else {
                 break;
             };
 
-            self.progress(coalescer.push(line, Instant::now()));
+            self.progress(coalescer.push(line, skipped, Instant::now()));
         }
 
         self.progress(coalescer.finish(Instant::now()));
@@ -182,19 +195,23 @@ impl Run {
     }
 }
 
+/// The engine as the manifest lists it: installed with its version, or absent.
+fn settled(spec: &EngineSpec, manifest: &[Installed]) -> EngineInfo {
+    match listed(spec, manifest) {
+        Some(item) => info(spec, EngineState::Installed, item.version.clone(), None),
+        None => info(spec, EngineState::Absent, None, None),
+    }
+}
+
 /// How the operation ended, from what the manifest says now: the engine is installed or absent,
 /// or the operation failed (an engine that is still installed, after a rollback, keeps its version).
-fn ended(
-    spec: &EngineSpec,
-    manifest: &[dune_launcher::engines::manifest::Installed],
-    done: Result<(), SpawnError>,
-) -> EngineInfo {
-    let item = listed(spec, manifest);
-    let version = item.and_then(|item| item.version.clone());
-
+fn ended(spec: &EngineSpec, manifest: &[Installed], done: Result<(), SpawnError>) -> EngineInfo {
     match done {
-        Ok(()) if item.is_some() => info(spec, EngineState::Installed, version, None),
-        Ok(()) => info(spec, EngineState::Absent, None, None),
-        Err(error) => info(spec, EngineState::Failed, version, Some(error.to_string())),
+        Ok(()) => settled(spec, manifest),
+        Err(error) => {
+            let version = listed(spec, manifest).and_then(|item| item.version.clone());
+
+            info(spec, EngineState::Failed, version, Some(error.to_string()))
+        }
     }
 }

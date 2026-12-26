@@ -59,8 +59,16 @@ fn install_runs_nix_profile_add_as_the_agent_with_its_home() {
 
     let env = engine_env(&ctx, |_: &str| None);
 
-    assert!(env.contains(&("HOME".into(), "/home/dune-agent".into())));
-    assert!(env.contains(&("NIXPKGS_ALLOW_UNFREE".into(), "1".into())));
+    assert_eq!(
+        env,
+        vec![
+            ("PATH".into(), "/nix/var/nix/profiles/default/bin".into()),
+            ("HOME".into(), "/home/dune-agent".into()),
+            ("USER".into(), "dune-agent".into()),
+            ("GIT_TERMINAL_PROMPT".into(), "0".into()),
+            ("NIXPKGS_ALLOW_UNFREE".into(), "1".into()),
+        ]
+    );
 }
 
 #[test]
@@ -116,8 +124,8 @@ fn update_removes_then_adds_from_the_pin_and_remove_uses_the_element_name() {
     assert_eq!(remove.len(), 1);
     assert_eq!(tail(&remove[0]), tail(&update[0]));
     assert_eq!(
-        rollback_step(&ctx)[11..],
-        argv(&["profile", "rollback", "--profile", PROFILE])[..]
+        rollback_step(&ctx, 5)[11..],
+        argv(&["profile", "rollback", "--profile", PROFILE, "--to", "5"])[..]
     );
 }
 
@@ -167,11 +175,13 @@ fn only_certificate_files_the_sandbox_shows_reach_nix() {
         _ => None,
     });
 
-    assert!(env.contains(&(
-        "NIX_SSL_CERT_FILE".into(),
-        "/etc/ssl/certs/ca-bundle.crt".into()
-    )));
-    assert!(env.iter().all(|(name, _)| name != "SSL_CERT_FILE"));
+    assert_eq!(
+        env[5..],
+        [(
+            "NIX_SSL_CERT_FILE".into(),
+            "/etc/ssl/certs/ca-bundle.crt".into()
+        )]
+    );
 }
 
 #[test]
@@ -208,6 +218,18 @@ fn the_manifest_lists_installed_engines_with_versions() {
     assert_eq!(found[0].element, "codex");
     assert_eq!(found[0].version.as_deref(), Some("0.170.0"));
     assert!(installed("not json").is_empty());
+
+    // An output of the package (`-man`) is not its version: the plain output wins.
+    let outputs = r#"{"elements":{"codex":{"storePaths":[
+        "/nix/store/abcdfghijklmnpqrsvwxyz0123456789-codex-0.171.0-man",
+        "/nix/store/abcdfghijklmnpqrsvwxyz0123456789-codex-0.171.0"]}}}"#;
+
+    assert_eq!(installed(outputs)[0].version.as_deref(), Some("0.171.0"));
+
+    let only_output = r#"{"elements":{"codex":{"storePaths":[
+        "/nix/store/abcdfghijklmnpqrsvwxyz0123456789-codex-0.171.0-doc"]}}}"#;
+
+    assert_eq!(installed(only_output)[0].version, None);
     assert!(installed("{}").is_empty());
 }
 

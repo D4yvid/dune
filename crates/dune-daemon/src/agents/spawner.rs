@@ -48,6 +48,9 @@ pub struct HolderHandle {
 /// What an engine operation does (the launcher's own type).
 pub type EngineAction = dune_launcher::protocol::EngineAction;
 
+/// One line of an engine operation's progress, with the lines dropped before it.
+pub type EngineProgress = dune_launcher::engines::Progress;
+
 /// A new worktree of a session.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct WorktreeHandle {
@@ -171,12 +174,13 @@ pub trait Spawner: Send + Sync + Debug {
     }
 
     /// Installs, updates or removes `engine` (a catalog id), sending the lines the installer
-    /// prints on `progress` (capacity 64; a full channel drops the line, progress is best effort). The default cannot.
+    /// prints on `progress` (capacity 64). A spawner never waits for room: it drops the line and counts it into the
+    /// `skipped` of the next one it sends. The default cannot.
     fn engine_action<'a>(
         &'a self,
         _engine: &'a str,
         _action: EngineAction,
-        _progress: tokio::sync::mpsc::Sender<String>,
+        _progress: tokio::sync::mpsc::Sender<EngineProgress>,
     ) -> SpawnFuture<'a, ()> {
         Box::pin(async {
             Err(SpawnError::NotAvailable(

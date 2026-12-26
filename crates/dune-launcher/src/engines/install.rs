@@ -2,44 +2,29 @@
 //! nix prints sent on as progress.
 
 use std::ffi::OsString;
-use std::process::Stdio;
 use std::time::Duration;
 
-use tokio::process::Command;
 use tokio::sync::mpsc;
 
-use super::lines::pump;
-use super::{EngineSpec, check_engine, profile_in};
+pub use super::command::engine_env;
+use super::command::run_step;
+use super::lines::{ProgressSink, cap_bytes, tail_bytes};
+use super::manifest::Installed;
+use super::profile::{generation, read_manifest};
+use super::{EngineSpec, Progress, check_engine, profile_in};
 use crate::Context;
 use crate::fsdirs::{Owner, ensure_dir};
-use crate::projects::{CA_VARS, agent_command, agent_env, visible_ca};
+use crate::projects::agent_command;
 use crate::protocol::{EngineAction, ErrorCode, Reply};
-use crate::sandboxed::{Failure, exit_code, kill_group};
+use crate::sandboxed::Failure;
 
 /// The longest one nix command runs.
 pub const ENGINE_LIMIT: Duration = Duration::from_secs(30 * 60);
-/// How long a failure message gets, in characters.
-const MESSAGE_CHARS: usize = 1000;
-
-/// The environment of a nix command: the agent's project environment, unfree packages allowed
-/// (`--impure` lets that reach the flake), and the CA bundle variables of the launcher (`inherited`)
-/// that name a file the agent can read.
-pub fn engine_env(
-    ctx: &Context,
-    inherited: impl Fn(&str) -> Option<OsString>,
-) -> Vec<(OsString, OsString)> {
-    let mut env = agent_env(ctx);
-
-    env.push(("NIXPKGS_ALLOW_UNFREE".into(), "1".into()));
-
-    for var in CA_VARS {
-        if let Some(value) = inherited(var).filter(|value| visible_ca(value.as_ref())) {
-            env.push((var.into(), value));
-        }
-    }
-
-    env
-}
+/// What a reply message may hold, so the reply line stays under the client's 4 KiB line cap.
+const MESSAGE_BYTES: usize = 2048;
+/// The parts of a message: the reason, and the rollback's reason.
+const REASON_BYTES: usize = 1200;
+const ROLLBACK_BYTES: usize = 500;
 
 fn profile(ctx: &Context) -> OsString {
     profile_in(&ctx.profiles_root, &ctx.agent.name).into()
@@ -92,27 +77,50 @@ pub fn steps(ctx: &Context, spec: &EngineSpec, action: EngineAction) -> Vec<Vec<
     }
 }
 
-/// `nix profile rollback`: the generation before the last change.
-pub fn rollback_step(ctx: &Context) -> Vec<OsString> {
-    nix(ctx, &["rollback".into(), "--profile".into(), profile(ctx)])
+/// `nix profile rollback --to <generation>`: back to a generation that had the engine.
+pub fn rollback_step(ctx: &Context, generation: u64) -> Vec<OsString> {
+    nix(
+        ctx,
+        &[
+            "rollback".into(),
+            "--profile".into(),
+            profile(ctx),
+            "--to".into(),
+            generation.to_string().into(),
+        ],
+    )
 }
 
-/// Runs `action` on `engine`, sending nix's lines on `progress`. Only one runs at a time.
+/// Runs `action` on `engine`, sending nix's lines on `progress`. Only one runs at a time. An
+/// update of an engine the profile does not list is an install.
 pub async fn engine_op(
     ctx: &Context,
     engine: &str,
     action: EngineAction,
-    progress: mpsc::Sender<String>,
+    progress: mpsc::Sender<Progress>,
 ) -> Reply {
     engine_op_limited(ctx, engine, action, &progress, ENGINE_LIMIT).await
 }
 
-/// [`engine_op`] with `limit` for each nix command.
+/// [`engine_op`] with `limit` for each nix command. The one place that caps a failure message.
 pub async fn engine_op_limited(
     ctx: &Context,
     engine: &str,
     action: EngineAction,
-    progress: &mpsc::Sender<String>,
+    progress: &mpsc::Sender<Progress>,
+    limit: Duration,
+) -> Reply {
+    match guarded(ctx, engine, action, progress, limit).await {
+        Reply::Error { error, message } => Reply::error(error, cap_bytes(&message, MESSAGE_BYTES)),
+        reply => reply,
+    }
+}
+
+async fn guarded(
+    ctx: &Context,
+    engine: &str,
+    action: EngineAction,
+    progress: &mpsc::Sender<Progress>,
     limit: Duration,
 ) -> Reply {
     let spec = match check_engine(engine) {
@@ -128,56 +136,107 @@ pub async fn engine_op_limited(
         return Reply::failed(format!("cannot make the profile folder: {error}"));
     }
 
+    let action = match action {
+        EngineAction::Update if !listed(ctx, spec).await => EngineAction::Install,
+        other => other,
+    };
+
+    run_steps(
+        ctx,
+        spec,
+        action,
+        &mut ProgressSink::new(progress.clone()),
+        limit,
+    )
+    .await
+}
+
+/// Whether the agent's profile lists the engine.
+async fn listed(ctx: &Context, spec: &EngineSpec) -> bool {
+    let profile = profile_in(&ctx.profiles_root, &ctx.agent.name);
+    let manifest = tokio::task::spawn_blocking(move || read_manifest(&profile))
+        .await
+        .unwrap_or_default();
+
+    manifest
+        .iter()
+        .any(|item: &Installed| item.element == spec.element)
+}
+
+async fn run_steps(
+    ctx: &Context,
+    spec: &EngineSpec,
+    action: EngineAction,
+    sink: &mut ProgressSink,
+    limit: Duration,
+) -> Reply {
+    let profile = profile_in(&ctx.profiles_root, &ctx.agent.name);
+    let mut before = None;
+
     for (index, step) in steps(ctx, spec, action).iter().enumerate() {
-        let Err(failure) = run_step(ctx, step, progress, limit).await else {
+        if action == EngineAction::Update && index == 0 {
+            before = generation(&profile);
+        }
+
+        let Err(failure) = run_step(ctx, step, sink, limit).await else {
             continue;
         };
 
         if action == EngineAction::Update && index > 0 {
-            return rolled_back(ctx, progress, limit, &failure).await;
+            return after_failed_add(ctx, sink, limit, &failure, before).await;
         }
 
-        return failure.reply(&format!("nix profile {}", verb(action)));
+        return failure.reply(&format!("nix profile {}", verb(action, index)));
     }
 
     Reply::Done
 }
 
-fn verb(action: EngineAction) -> &'static str {
-    match action {
-        EngineAction::Install => "add",
-        EngineAction::Update => "update",
-        EngineAction::Remove => "remove",
+/// The nix verb of step `index` of `action`.
+fn verb(action: EngineAction, index: usize) -> &'static str {
+    match (action, index) {
+        (EngineAction::Install, _) | (EngineAction::Update, 1..) => "add",
+        (EngineAction::Update, 0) | (EngineAction::Remove, _) => "remove",
     }
 }
 
-/// The add of an update failed after the remove worked: roll back once, to the generation that
-/// still had the engine, and say what is left.
-async fn rolled_back(
+/// The add of an update failed after the remove worked. When the remove made a generation (the
+/// link moved from `before`), roll back to `before` once, and say what is left. When it made none
+/// there is nothing to roll back to.
+async fn after_failed_add(
     ctx: &Context,
-    progress: &mpsc::Sender<String>,
+    sink: &mut ProgressSink,
     limit: Duration,
     failed: &Failure,
+    before: Option<u64>,
 ) -> Reply {
-    let reason = cut(&failed.message);
+    let reason = tail_bytes(&failed.message, REASON_BYTES);
+    let profile = profile_in(&ctx.profiles_root, &ctx.agent.name);
 
-    match run_step(ctx, &rollback_step(ctx), progress, limit).await {
+    let Some(before) = before else {
+        return Reply::failed(format!(
+            "update failed; the engine may be missing: {reason}"
+        ));
+    };
+
+    if generation(&profile) == Some(before) {
+        return Reply::failed(format!("nix profile add failed: {reason}"));
+    }
+
+    match run_step(ctx, &rollback_step(ctx, before), sink, limit).await {
         Ok(()) => Reply::failed(format!(
             "update failed; the previous version is back: {reason}"
         )),
         Err(rollback) => Reply::failed(format!(
             "update failed and the rollback failed too ({}): {reason}",
-            cut(&rollback.message)
+            tail_bytes(&rollback.message, ROLLBACK_BYTES)
         )),
     }
 }
 
-fn cut(text: &str) -> String {
-    text.chars().take(MESSAGE_CHARS).collect()
-}
-
-/// `<profiles>/per-user/<agent>`, owned by the agent. The folders on the way are made as the
-/// launcher's own user (root in production).
+/// `<profiles>/per-user/<agent>`, owned by the agent. The profiles folder must exist (it is
+/// opened without following a link); `per-user`, if missing, is made 0755 as the launcher's own
+/// user (root in production).
 async fn make_profile_dir(ctx: &Context) -> std::io::Result<()> {
     let root = ctx.profiles_root.clone();
     let agent = ctx.agent.clone();
@@ -186,7 +245,7 @@ async fn make_profile_dir(ctx: &Context) -> std::io::Result<()> {
         let me = Owner {
             uid: rustix::process::geteuid().as_raw(),
             gid: rustix::process::getegid().as_raw(),
-            mode: 0o1777,
+            mode: 0o755,
         };
         let leaf = Owner {
             uid: agent.uid,
@@ -194,64 +253,8 @@ async fn make_profile_dir(ctx: &Context) -> std::io::Result<()> {
             mode: 0o755,
         };
 
-        std::fs::create_dir_all(&root)?;
         ensure_dir(&root, &["per-user", agent.name.as_str()], me, leaf).map(drop)
     })
     .await
     .map_err(std::io::Error::other)?
-}
-
-/// Runs one command with stderr streamed as progress, for up to `limit`.
-async fn run_step(
-    ctx: &Context,
-    argv: &[OsString],
-    progress: &mpsc::Sender<String>,
-    limit: Duration,
-) -> Result<(), Failure> {
-    let (program, args) = argv
-        .split_first()
-        .ok_or_else(|| Failure::bad_request("empty command"))?;
-    let mut command = Command::new(program);
-
-    command
-        .args(args)
-        .env_clear()
-        .envs(engine_env(ctx, |var| std::env::var_os(var)))
-        .current_dir("/")
-        .stdin(Stdio::null())
-        .stdout(Stdio::null())
-        .stderr(Stdio::piped())
-        .process_group(0)
-        .kill_on_drop(true);
-
-    let mut child = command
-        .spawn()
-        .map_err(|error| Failure::failed(format!("cannot run nix: {error}")))?;
-    let stderr = child.stderr.take();
-    let pid = child.id();
-    let finished = tokio::time::timeout(limit, async {
-        tokio::join!(child.wait(), pump(stderr, progress))
-    })
-    .await;
-
-    let Ok((status, tail)) = finished else {
-        kill_group(pid);
-
-        let _ = child.wait().await;
-
-        return Err(Failure::timed_out(format!("still running after {limit:?}")));
-    };
-
-    let code = status
-        .map(exit_code)
-        .map_err(|error| Failure::failed(error.to_string()))?;
-
-    if code != 0 {
-        return Err(Failure::failed(format!(
-            "exit status {code}: {}",
-            tail.join(" | ")
-        )));
-    }
-
-    Ok(())
 }

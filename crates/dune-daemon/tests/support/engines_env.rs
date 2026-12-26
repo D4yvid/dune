@@ -6,7 +6,7 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 
 use dune_daemon::agents::{
-    EngineAction, HolderHandle, HolderRequest, SpawnError, SpawnFuture, Spawner,
+    EngineAction, EngineProgress, HolderHandle, HolderRequest, SpawnError, SpawnFuture, Spawner,
 };
 use dune_daemon::config::ServiceConfig;
 use dune_proto::model::engine::{EngineInfo, EngineState};
@@ -54,13 +54,18 @@ impl Spawner for Fake {
         &'a self,
         engine: &'a str,
         action: EngineAction,
-        progress: mpsc::Sender<String>,
+        progress: mpsc::Sender<EngineProgress>,
     ) -> SpawnFuture<'a, ()> {
         Box::pin(async move {
             self.seen.lock().unwrap().push((engine.to_owned(), action));
 
             for line in &self.lines {
-                let _ = progress.send(line.clone()).await;
+                let _ = progress
+                    .send(EngineProgress {
+                        line: line.clone(),
+                        skipped: 0,
+                    })
+                    .await;
             }
 
             if let Some(gate) = &self.gate {

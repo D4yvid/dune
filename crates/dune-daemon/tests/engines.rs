@@ -267,3 +267,32 @@ async fn without_the_launcher_engines_are_manual() {
     assert_eq!(code, ErrorCode::NotAvailable);
     assert_eq!(message, "engine install needs the launcher");
 }
+
+#[tokio::test]
+async fn a_launcher_conflict_is_a_conflict_and_restores_the_engines_state() {
+    let mut fixture = start(|mut fake| {
+        fake.outcome = Err(SpawnError::Conflict("an engine install is running".into()));
+
+        fake
+    })
+    .await;
+    let answer = fixture
+        .env
+        .client
+        .request_keeping("i", install(EngineKind::Codex))
+        .await;
+
+    assert!(
+        matches!(&answer, Event::Error(error) if error.code == ErrorCode::Conflict),
+        "{answer:?}"
+    );
+
+    let events = engine_events(&mut fixture.env, EngineState::Absent).await;
+
+    assert!(
+        events.iter().all(
+            |event| !matches!(event, Event::EngineUpdated(i) if i.state == EngineState::Failed)
+        ),
+        "{events:?}"
+    );
+}

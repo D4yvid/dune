@@ -4,13 +4,14 @@ use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use dune_launcher::client::{send, send_streaming};
+use dune_launcher::engines::ProgressSink;
 use dune_launcher::protocol::{ErrorCode, Reply, Request};
 use dune_launcher::sandbox::sandbox_work_dir_for;
 use dune_launcher::worktrees::{CHECKOUT_LIMIT, GIT_LIMIT};
 
 use super::{
-    EngineAction, HolderHandle, HolderRequest, MergeOutcome, SpawnError, SpawnFuture, Spawner,
-    WorktreeHandle,
+    EngineAction, EngineProgress, HolderHandle, HolderRequest, MergeOutcome, SpawnError,
+    SpawnFuture, Spawner, WorktreeHandle,
 };
 
 /// A holder start waits for the holder to listen (the launcher gives up after ten seconds).
@@ -221,18 +222,19 @@ impl Spawner for LauncherSpawner {
         &'a self,
         engine: &'a str,
         action: EngineAction,
-        progress: tokio::sync::mpsc::Sender<String>,
+        progress: tokio::sync::mpsc::Sender<EngineProgress>,
     ) -> SpawnFuture<'a, ()> {
         Box::pin(async move {
             let request = Request::Engine {
                 engine: engine.to_owned(),
                 action,
             };
-            // The daemon reads lines as fast as they come: a full channel only drops progress.
+            // A full channel drops the line; the sink counts it into the next one.
+            let mut sink = ProgressSink::new(progress);
             let sent = tokio::time::timeout(
                 ENGINE_LIMIT,
-                send_streaming(&self.socket, &request, |line| {
-                    let _ = progress.try_send(line);
+                send_streaming(&self.socket, &request, |line, skipped| {
+                    sink.send(line, skipped);
                 }),
             )
             .await;

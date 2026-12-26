@@ -27,9 +27,11 @@ impl Coalescer {
         }
     }
 
-    /// A new line: it replaces a waiting one (which counts as dropped), and goes out at once
-    /// when the interval since the last event has passed.
-    pub(super) fn push(&mut self, line: String, now: Instant) -> Option<Emit> {
+    /// A new line that already carries `skipped` dropped lines: it replaces a waiting one (which
+    /// counts as dropped), and goes out at once when the interval since the last event has passed.
+    pub(super) fn push(&mut self, line: String, skipped: u32, now: Instant) -> Option<Emit> {
+        self.dropped = self.dropped.saturating_add(skipped);
+
         if self.pending.replace(line).is_some() {
             self.dropped = self.dropped.saturating_add(1);
         }
@@ -80,9 +82,9 @@ mod tests {
         let start = Instant::now();
         let mut coalescer = Coalescer::new(STEP);
 
-        assert_eq!(coalescer.push(line("a"), start), Some((line("a"), 0)));
-        assert_eq!(coalescer.push(line("b"), start), None);
-        assert_eq!(coalescer.push(line("c"), start), None);
+        assert_eq!(coalescer.push(line("a"), 0, start), Some((line("a"), 0)));
+        assert_eq!(coalescer.push(line("b"), 0, start), None);
+        assert_eq!(coalescer.push(line("c"), 0, start), None);
         assert_eq!(coalescer.wait(start), Some(STEP));
         assert_eq!(coalescer.flush(start + STEP / 2), None);
         // "b" was replaced by "c": one line dropped.
@@ -95,12 +97,24 @@ mod tests {
         let start = Instant::now();
         let mut coalescer = Coalescer::new(STEP);
 
-        coalescer.push(line("a"), start);
+        coalescer.push(line("a"), 0, start);
 
         assert_eq!(
-            coalescer.push(line("b"), start + STEP * 2),
+            coalescer.push(line("b"), 0, start + STEP * 2),
             Some((line("b"), 0))
         );
+    }
+
+    #[test]
+    fn lines_dropped_upstream_count_into_the_event() {
+        let start = Instant::now();
+        let mut coalescer = Coalescer::new(STEP);
+
+        assert_eq!(coalescer.push(line("a"), 3, start), Some((line("a"), 3)));
+        assert_eq!(coalescer.push(line("b"), 2, start), None);
+        assert_eq!(coalescer.push(line("c"), 4, start), None);
+        // "b" was replaced (1) with the 2 it carried, and "c" carried 4.
+        assert_eq!(coalescer.finish(start), Some((line("c"), 7)));
     }
 
     #[test]
@@ -111,7 +125,7 @@ mod tests {
         let mut skipped = 0_u32;
 
         for n in 0..100 {
-            if let Some((_, dropped)) = coalescer.push(format!("line {n}"), start) {
+            if let Some((_, dropped)) = coalescer.push(format!("line {n}"), 0, start) {
                 events += 1;
                 skipped += dropped;
             }

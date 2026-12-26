@@ -42,12 +42,30 @@ fn item(element: &str, value: &Value) -> Installed {
     }
 }
 
-/// `/nix/store/<hash>-<element>-<version>` gives `<version>`.
-fn version(element: &str, value: &Value) -> Option<String> {
-    let path = value.get("storePaths")?.as_array()?.first()?.as_str()?;
-    let name = path.rsplit('/').next()?;
-    let (_, name) = name.split_once('-')?;
-    let version = name.strip_prefix(element)?.strip_prefix('-')?;
+/// Output names Nix appends to a store path name (`<hash>-<name>-<version>-man`). A path that
+/// ends with one is another output of the package, not the one that names the version.
+const OUTPUT_SUFFIXES: [&str; 8] = ["man", "doc", "dev", "lib", "bin", "info", "devdoc", "out"];
 
-    (!version.is_empty()).then(|| version.to_owned())
+/// The version of the first store path `/nix/store/<hash>-<element>-<version>` that has the
+/// shape and is not another output of the package: the version starts with a digit and the name
+/// does not end with an output suffix. `None` when no store path qualifies.
+fn version(element: &str, value: &Value) -> Option<String> {
+    let paths = value.get("storePaths")?.as_array()?;
+
+    paths
+        .iter()
+        .filter_map(Value::as_str)
+        .filter_map(|path| path.rsplit('/').next())
+        .filter_map(|name| name.split_once('-'))
+        .filter_map(|(_, name)| name.strip_prefix(element)?.strip_prefix('-'))
+        .find(|version| is_version(version))
+        .map(str::to_owned)
+}
+
+fn is_version(version: &str) -> bool {
+    let suffixed = version
+        .rsplit_once('-')
+        .is_some_and(|(_, last)| OUTPUT_SUFFIXES.contains(&last));
+
+    version.starts_with(|c: char| c.is_ascii_digit()) && !suffixed
 }

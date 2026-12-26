@@ -62,7 +62,7 @@ pub use launcher::LauncherSpawner;
 pub use manager::{SessionManager, SessionTimings};
 pub(crate) use revive::reattach_all;
 pub use spawner::{
-    EngineAction, HolderHandle, HolderRequest, MergeOutcome, SpawnError, SpawnFuture, Spawner,
-    WorktreeHandle,
+    EngineAction, EngineProgress, HolderHandle, HolderRequest, MergeOutcome, SpawnError,
+    SpawnFuture, Spawner, WorktreeHandle,
 };
 pub(crate) use wake::wake_session;

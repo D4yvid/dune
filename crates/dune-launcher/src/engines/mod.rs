@@ -5,11 +5,14 @@ use std::path::{Path, PathBuf};
 
 use crate::policy::PolicyError;
 
+mod command;
 pub mod install;
 mod lines;
 pub mod manifest;
+pub mod profile;
 pub mod slot;
 
+pub use lines::{Progress, ProgressSink};
 pub use slot::{EngineSlot, SlotGuard};
 
 /// An engine of the catalog.

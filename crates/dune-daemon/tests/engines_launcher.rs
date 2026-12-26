@@ -45,7 +45,7 @@ async fn the_launcher_spawner_streams_progress_and_ends_on_done() {
         &socket,
         &[
             r#"{"progress":"copying path"}"#,
-            r#"{"progress":"building"}"#,
+            r#"{"progress":"building","skipped":4}"#,
             r#"{"ok":true,"done":true}"#,
         ],
     );
@@ -58,8 +58,11 @@ async fn the_launcher_spawner_streams_progress_and_ends_on_done() {
         .await
         .unwrap();
 
-    assert_eq!(received.recv().await.as_deref(), Some("copying path"));
-    assert_eq!(received.recv().await.as_deref(), Some("building"));
+    let first = received.recv().await.unwrap();
+    let second = received.recv().await.unwrap();
+
+    assert_eq!((first.line.as_str(), first.skipped), ("copying path", 0));
+    assert_eq!((second.line.as_str(), second.skipped), ("building", 4));
     assert_eq!(received.recv().await, None);
 
     let request = request.await.unwrap();
