@@ -94,7 +94,8 @@ working. Revoke every device you no longer trust after a password change.
 
 Recommended: HTTPS in front of port 7420, through Tailscale Serve or a reverse
 proxy on the host. Add the public origin with `DUNE_ALLOWED_ORIGINS`. Both reach
-the loopback port, so the default needs no change.
+the loopback port, so the default needs no change. For your own domain with an
+automatic certificate, follow `docs/install/devbox.md` (Caddy on the host).
 
 Without a proxy, publish the port on every address of the host to reach it from
 your LAN. In a `.env` file next to `compose.yaml`, set all three, then run
@@ -218,6 +219,9 @@ entry and empty entries. The numeric limits must be at least 1.
 | `DUNE_DATA_DIR` | Data directory | `/var/lib/dune` |
 | `DUNE_FIXTURES` | Serve fake data for frontend development | `false` |
 | `DUNE_ALLOWED_ORIGINS` | Comma-separated origins allowed to open the WebSocket | none |
+| `DUNE_WEB_DIR` | Folder with the built PWA the daemon serves (the image sets `/usr/share/dune/web`) | unset |
+| `DUNE_STATIC_RATE_BURST` | Static-file requests per IP allowed back to back (every path outside `/v1/`) | `600` |
+| `DUNE_STATIC_RATE_PER_SEC` | Static-file requests per IP and second after the burst | `100` |
 | `DUNE_INSECURE_HTTP` | Cookie without `Secure` (plain HTTP testing) | `false` |
 | `DUNE_FIXTURES_TICK_MS` | Milliseconds between fixture events | `2000` |
 | `DUNE_SERVER_PASSWORD` | Owner password | unset |
