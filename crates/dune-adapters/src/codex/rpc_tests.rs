@@ -73,6 +73,7 @@ fn a_failed_write_or_a_close_means_the_app_server_is_gone() {
         .stdin(Stdio::piped())
         .spawn()
         .unwrap();
+
     let broken = Rpc::new(dead.stdin.take().unwrap());
 
     dead.wait().unwrap();

@@ -3,7 +3,7 @@
 
 use std::sync::atomic::Ordering;
 use std::sync::{Arc, Condvar, Mutex, PoisonError};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use super::Codex;
 use super::rpc::EXITED;
@@ -15,6 +15,10 @@ use crate::locked;
 /// How long a setup that failed because the app-server is going away waits for its exit to be
 /// handled: the reader may give a lingering app-server `EXIT_GRACE` before it kills it.
 const EXIT_LIMIT: Duration = Duration::from_secs(15);
+
+/// How long a failed setup watches a live app-server for an exit right after its answer.
+const SETUP_EXIT_GRACE: Duration = Duration::from_millis(500);
+const EXIT_POLL: Duration = Duration::from_millis(20);
 
 impl Codex {
     /// When stdout closes: fail every waiting request and the running prompt, then, unless the
@@ -58,10 +62,28 @@ impl Codex {
 
     /// A setup that failed because the app-server is going away waits until the reader handled
     /// its exit: dropped first, this adapter would take the exit for its own stop and never
-    /// report it, and `dune acp codex` would outlive its engine.
+    /// report it, and `dune acp codex` would outlive its engine. Going away: a write failed,
+    /// its stdout closed, or it exits within `SETUP_EXIT_GRACE` (an error answer, then exit).
     pub(super) fn await_exit(&self) {
-        if self.rpc.gone() && !self.ended.wait(EXIT_LIMIT) {
+        let going = self.rpc.gone() || self.exits_within(SETUP_EXIT_GRACE);
+
+        if going && !self.ended.wait(EXIT_LIMIT) {
             tracing::warn!("codex went away during the setup, but its exit was never handled");
+        }
+    }
+
+    /// Whether the app-server has exited, or exits within `grace`. Its status stays readable.
+    fn exits_within(&self, grace: Duration) -> bool {
+        let deadline = Instant::now() + grace;
+
+        loop {
+            let exited = matches!(locked(&self.child).try_wait(), Ok(Some(_)));
+
+            if exited || Instant::now() >= deadline {
+                return exited;
+            }
+
+            std::thread::sleep(EXIT_POLL);
         }
     }
 }

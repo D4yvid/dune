@@ -121,6 +121,9 @@ impl Codex {
         let thread = match me.open(folder, choice) {
             Ok(thread) => thread,
             Err(error) => {
+                // Still unreported: codex exits but a descendant keeps its stdin and stdout
+                // open, so there is no EPIPE and no EOF; the call times out after `CALL_LIMIT`
+                // and the exit is taken for the adapter's own stop.
                 me.await_exit();
 
                 return Err(error);
