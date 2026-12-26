@@ -18,6 +18,24 @@ DESIGN §26 says *what* each milestone holds. This file says *in which order* th
 
 **Stage A ends** when the owner's end-to-end check in A5 passes. From then on, dune is developed inside dune.
 
+**The backend implements the full contract, even where the behaviour behind it is simple.** The PWA was designed for the whole product, and no screen changes to fit an unfinished dune. Each screen's adapter gets its real backend with the contract complete, and the order of the blocks only decides how much behaviour sits behind that contract.
+- **Complete from stage A:**
+  - chat and 1:1 conversations;
+  - worktrees and merges;
+  - machines and terminals;
+  - the Inbox and its approvals;
+  - browsing docs and code;
+  - tools and languages.
+- **Teams: the full contract, simple behaviour.**
+  - Each project has a real roster with ids, and the orchestrator routes the owner's thread posts by mention.
+  - Work items have a real state, assignee and priority, and agent notes are plain memory files.
+  - Leases, dependencies, delivery levels, the loop guard and the two memory layers come in B2, without changing the shapes.
+- **Pages whose engine comes later** (Views, Skills, MCP servers, subscription limits, symbols):
+  - reads answer with real data, often empty at first (Skills lists the real files in `~/.dune/skills` and `.dune/skills`), and the screen shows its empty state;
+  - writes without an engine answer `not_available`, and the UI shows a calm "not available yet" message;
+  - nothing pretends to work.
+- **The frontend's part.** Every screen gets loading skeletons, local error states that never crash the app, empty states and the "not available yet" message. The adapters are the only seam, so swapping a mock for the real adapter changes adapter files only.
+
 The frontend gap inventory decides what A4 and A5 must add, together with its contradictions (message format, agent ids, data that lives only in localStorage). Each of those gets a ruling in the spec of the plan that touches it, before that plan is written.
 
 ## 2. Stage B: after dune is usable
