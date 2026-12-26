@@ -11,6 +11,8 @@ use super::{HolderHandle, HolderRequest, SpawnError, SpawnFuture, Spawner};
 
 /// A holder start waits for the holder to listen (the launcher gives up after ten seconds).
 const SPAWN_LIMIT: Duration = Duration::from_secs(120);
+/// A delete may wait for a checkout's git steps in the launcher.
+const DELETE_LIMIT: Duration = Duration::from_secs(300);
 /// A clone may take ten minutes in the launcher.
 const CLONE_LIMIT: Duration = Duration::from_secs(660);
 
@@ -123,6 +125,26 @@ impl Spawner for LauncherSpawner {
 
     fn close_session<'a>(&'a self, session: &'a str) -> SpawnFuture<'a, ()> {
         Box::pin(self.kill(session, true))
+    }
+
+    fn delete_session<'a>(
+        &'a self,
+        session: &'a str,
+        project: Option<&'a str>,
+        worktree_base: Option<&'a str>,
+    ) -> SpawnFuture<'a, bool> {
+        let request = Request::DeleteSession {
+            session: session.to_owned(),
+            project: project.map(str::to_owned),
+            worktree_base: worktree_base.map(str::to_owned),
+        };
+
+        Box::pin(async move {
+            match self.ask(request, DELETE_LIMIT).await? {
+                Reply::Deleted { kept_branch } => Ok(kept_branch),
+                other => Err(unexpected(&other)),
+            }
+        })
     }
 
     fn projects_root(&self) -> Option<&Path> {

@@ -29,6 +29,8 @@ mod holders;
 mod reaper;
 mod start;
 
+pub use fsdirs::read_small;
+pub use fsremove::remove_tree;
 pub use holders::{Holders, Pending};
 pub use start::{LauncherConfig, run};
 

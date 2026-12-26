@@ -1,6 +1,6 @@
 //! The session manager: one task per live session.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::sync::Mutex;
 use std::sync::PoisonError;
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -13,6 +13,9 @@ use super::revive;
 pub(crate) use super::routes::handle;
 use super::session::{Actor, Op, Seed};
 use crate::server::{Failure, SharedState};
+
+/// Why a session being deleted refuses a prompt or a re-attach.
+const DELETING: &str = "the session is being deleted";
 
 /// How often a command looks for its session's task again after the task ended under it.
 pub(super) const ATTEMPTS: usize = 3;
@@ -67,6 +70,20 @@ pub struct SessionManager {
     live: Mutex<HashMap<String, Entry>>,
     tokens: AtomicU64,
     timings: SessionTimings,
+    /// Sessions being deleted: none gets a task, a prompt or a re-attach meanwhile.
+    deleting: Mutex<HashSet<String>>,
+}
+
+/// Marks a session as being deleted until it is dropped.
+pub(super) struct Deleting<'a> {
+    manager: &'a SessionManager,
+    id: String,
+}
+
+impl Drop for Deleting<'_> {
+    fn drop(&mut self) {
+        self.manager.marked().remove(&self.id);
+    }
 }
 
 impl SessionManager {
@@ -76,7 +93,29 @@ impl SessionManager {
             live: Mutex::default(),
             tokens: AtomicU64::new(0),
             timings,
+            deleting: Mutex::default(),
         }
+    }
+
+    fn marked(&self) -> std::sync::MutexGuard<'_, HashSet<String>> {
+        self.deleting.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    /// Marks `id` as being deleted; `None` when a delete of it is already running.
+    pub(super) fn begin_delete(&self, id: &str) -> Option<Deleting<'_>> {
+        self.marked().insert(id.to_owned()).then(|| Deleting {
+            manager: self,
+            id: id.to_owned(),
+        })
+    }
+
+    /// The refusal of anything that would bring a session being deleted back.
+    fn refuse_deleting(&self, id: &str) -> Result<(), Failure> {
+        if self.marked().contains(id) {
+            return Err(Failure::new(ErrorCode::Conflict, DELETING));
+        }
+
+        Ok(())
     }
 
     pub(crate) fn timings(&self) -> SessionTimings {
@@ -127,6 +166,13 @@ impl SessionManager {
     /// The task of the stored session `id`: the running one, or one loaded from the store (which
     /// re-attaches to the session's holder when it still listens).
     pub(super) async fn revive(&self, app: &SharedState, id: &str) -> Result<Ops, Failure> {
+        self.refuse_deleting(id)?;
+
+        self.task(app, id).await
+    }
+
+    /// [`SessionManager::revive`] for the delete itself, which closes the session first.
+    pub(super) async fn task(&self, app: &SharedState, id: &str) -> Result<Ops, Failure> {
         match self.lookup(id) {
             Some(ops) => Ok(ops),
             None => Ok(self.adopt(app, revive::load(app, id).await?)),
@@ -140,6 +186,10 @@ impl SessionManager {
     /// Starts the task of `seed`'s session and has it bring its agent up (which sends the
     /// queued prompts); nobody waits for the answer.
     pub(super) fn kick(&self, app: &SharedState, seed: Seed) {
+        if self.refuse_deleting(&seed.row.id).is_err() {
+            return;
+        }
+
         let (reply, _) = oneshot::channel();
 
         let _ = self.adopt(app, seed).send(Op::Prompt { text: None, reply });

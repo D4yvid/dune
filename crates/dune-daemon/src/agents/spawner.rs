@@ -32,6 +32,9 @@ pub enum SpawnError {
     Forbidden(String),
     #[error("{0}")]
     Internal(String),
+    /// This spawner does not do what was asked.
+    #[error("{0}")]
+    NotAvailable(String),
 }
 
 impl SpawnError {
@@ -41,6 +44,7 @@ impl SpawnError {
             Self::Conflict(_) => ErrorCode::Conflict,
             Self::Forbidden(_) => ErrorCode::Forbidden,
             Self::Internal(_) => ErrorCode::Internal,
+            Self::NotAvailable(_) => ErrorCode::NotAvailable,
         }
     }
 }
@@ -70,6 +74,23 @@ pub trait Spawner: Send + Sync + Debug {
     /// reopened and resumed. The default only stops the holder.
     fn close_session<'a>(&'a self, session: &'a str) -> SpawnFuture<'a, ()> {
         self.kill_holder(session)
+    }
+
+    /// Deletes `session` for good: stops its holder, removes its session dir, its scratch dir
+    /// and, for a worktree session (`worktree_base` set, to its base branch; only then),
+    /// its worktree and its branch once the base has it all. Returns whether the branch was
+    /// kept (unmerged work). Not an error when some of it is already gone.
+    fn delete_session<'a>(
+        &'a self,
+        _session: &'a str,
+        _project: Option<&'a str>,
+        _worktree_base: Option<&'a str>,
+    ) -> SpawnFuture<'a, bool> {
+        Box::pin(async {
+            Err(SpawnError::NotAvailable(
+                "this spawner cannot delete sessions".to_owned(),
+            ))
+        })
     }
 
     /// The folder projects live in, when this process knows it: client messages show it as

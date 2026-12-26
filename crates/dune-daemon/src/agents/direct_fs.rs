@@ -1,9 +1,15 @@
 //! The direct spawner's folders: made private, removed, and path checks run off the async
 //! workers.
 
+use std::ffi::OsStr;
 use std::path::{Path, PathBuf};
 
+use dune_launcher::policy::{check_branch, check_name, check_session_id};
+use dune_launcher::sandboxed::{Failure, FailureKind};
+use dune_launcher::worktrees;
+
 use super::SpawnError;
+use super::direct_git::{DirectGit, remove_worktree_dir};
 
 /// Runs a policy check (it resolves symlinks on disk) off the async workers.
 pub async fn blocking(
@@ -38,4 +44,50 @@ pub async fn private_dir(path: &Path) -> Result<PathBuf, SpawnError> {
         })?;
 
     Ok(path.to_owned())
+}
+
+/// The session dir and the scratch dir of `session`.
+pub async fn remove_session_dirs(state_dir: &Path, session: &str) -> Result<(), SpawnError> {
+    check_session_id(session).map_err(|error| SpawnError::BadRequest(error.0))?;
+
+    remove_dir(&state_dir.join("sessions").join(session)).await?;
+    remove_dir(&state_dir.join("scratch").join(session)).await
+}
+
+/// The worktree of `session` in `project` and, when `base` has it all, its branch; whether the
+/// branch was kept. A project folder that is gone leaves no branch to keep: only the worktree
+/// folder goes.
+pub async fn remove_worktree(
+    git: &OsStr,
+    root: &Path,
+    project: &str,
+    session: &str,
+    base: &str,
+) -> Result<bool, SpawnError> {
+    let bad = |error: dune_launcher::policy::PolicyError| SpawnError::BadRequest(error.0);
+
+    check_name("project", project).map_err(bad)?;
+    check_branch(base).map_err(bad)?;
+    check_session_id(session).map_err(bad)?;
+
+    let Ok(run) = DirectGit::new(git, root, project) else {
+        remove_worktree_dir(root.to_owned(), project.to_owned(), session.to_owned())
+            .await
+            .map_err(spawn_error)?;
+
+        return Ok(false);
+    };
+
+    worktrees::remove(&run, run.paths(), session, base)
+        .await
+        .map_err(spawn_error)
+}
+
+/// A failed git step as a spawner error.
+pub fn spawn_error(failure: Failure) -> SpawnError {
+    match failure.kind {
+        FailureKind::BadRequest => SpawnError::BadRequest(failure.message),
+        FailureKind::Failed => SpawnError::Internal(failure.message),
+        FailureKind::TimedOut => SpawnError::Internal(format!("timed out: {}", failure.message)),
+    }
 }

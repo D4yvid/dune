@@ -155,12 +155,24 @@ pub(crate) async fn run_command(
     let (program, args) = command
         .split_first()
         .ok_or_else(|| Failure::bad_request("empty command"))?;
+    let mut command = tokio::process::Command::new(program);
 
-    let mut child = tokio::process::Command::new(program)
+    command
         .args(args)
         .env_clear()
         .envs(agent_env(ctx))
-        .current_dir("/")
+        .current_dir("/");
+
+    run_child(command, limit).await
+}
+
+/// Runs a prepared `command` with no stdin and piped output, in its own process group, and
+/// kills that group when it outlives `limit`. Stdout keeps its first MiB, stderr its last 4 KiB.
+pub async fn run_child(
+    mut command: tokio::process::Command,
+    limit: Duration,
+) -> Result<Output, Failure> {
+    let mut child = command
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
@@ -168,7 +180,13 @@ pub(crate) async fn run_command(
         .kill_on_drop(true)
         .spawn()
         .map_err(|error| {
-            Failure::failed(format!("cannot run {}: {error}", program.to_string_lossy()))
+            let program = command
+                .as_std()
+                .get_program()
+                .to_string_lossy()
+                .into_owned();
+
+            Failure::failed(format!("cannot run {program}: {error}"))
         })?;
 
     let (stdout, stderr) = (child.stdout.take(), child.stderr.take());

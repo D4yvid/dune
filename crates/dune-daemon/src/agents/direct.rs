@@ -6,13 +6,13 @@ use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use dune_launcher::policy::{
-    check_clone_url, check_env, check_import_path, check_name, check_session_id, project_dir,
+    check_clone_url, check_env, check_name, check_session_id, project_dir,
 };
 
-use super::direct_fs::{blocking, private_dir, remove_dir};
+use super::direct_fs::{blocking, private_dir};
 use super::direct_run::{RunFailure, SOCKET, lent_env, run, start_holder};
 use super::holder_pids::HolderPids;
-use super::{HolderHandle, HolderRequest, SpawnError, SpawnFuture, Spawner};
+use super::{HolderHandle, HolderRequest, SpawnError};
 
 const COMMAND_LIMIT: Duration = Duration::from_secs(60);
 const CLONE_LIMIT: Duration = Duration::from_secs(600);
@@ -21,13 +21,13 @@ const CLONE_LIMIT: Duration = Duration::from_secs(600);
 /// dirs and engine accounts under `state_dir`.
 #[derive(Clone, Debug)]
 pub struct DirectSpawner {
-    projects_root: PathBuf,
-    state_dir: PathBuf,
-    dune_bin: PathBuf,
-    git: OsString,
-    clone_limit: Duration,
-    idle_ttl: Option<Duration>,
-    pids: HolderPids,
+    pub(super) projects_root: PathBuf,
+    pub(super) state_dir: PathBuf,
+    pub(super) dune_bin: PathBuf,
+    pub(super) git: OsString,
+    pub(super) clone_limit: Duration,
+    pub(super) idle_ttl: Option<Duration>,
+    pub(super) pids: HolderPids,
 }
 
 impl DirectSpawner {
@@ -86,7 +86,7 @@ impl DirectSpawner {
         Ok(target)
     }
 
-    async fn create(&self, name: &str) -> Result<PathBuf, SpawnError> {
+    pub(super) async fn create(&self, name: &str) -> Result<PathBuf, SpawnError> {
         let target = self.new_target(name).await?;
         let git = [
             self.git.as_os_str(),
@@ -103,7 +103,7 @@ impl DirectSpawner {
         Ok(target)
     }
 
-    async fn clone_repo(&self, name: &str, url: &str) -> Result<PathBuf, SpawnError> {
+    pub(super) async fn clone_repo(&self, name: &str, url: &str) -> Result<PathBuf, SpawnError> {
         check_clone_url(url).map_err(|error| SpawnError::BadRequest(error.0))?;
 
         let target = self.new_target(name).await?;
@@ -129,7 +129,7 @@ impl DirectSpawner {
         }
     }
 
-    async fn spawn(&self, request: HolderRequest) -> Result<HolderHandle, SpawnError> {
+    pub(super) async fn spawn(&self, request: HolderRequest) -> Result<HolderHandle, SpawnError> {
         let bad = |error: dune_launcher::policy::PolicyError| SpawnError::BadRequest(error.0);
 
         check_session_id(&request.session).map_err(bad)?;
@@ -226,7 +226,7 @@ impl DirectSpawner {
         blocking(move || project_dir(&root, &name)).await
     }
 
-    async fn kill(&self, session: &str) -> Result<(), SpawnError> {
+    pub(super) async fn kill(&self, session: &str) -> Result<(), SpawnError> {
         check_session_id(session).map_err(|error| SpawnError::BadRequest(error.0))?;
 
         self.pids
@@ -243,42 +243,5 @@ impl DirectSpawner {
         check_name("account", name).map_err(|error| SpawnError::BadRequest(error.0))?;
 
         private_dir(&self.state_dir.join("accounts").join(name)).await
-    }
-}
-
-impl Spawner for DirectSpawner {
-    fn spawn_holder(&self, request: HolderRequest) -> SpawnFuture<'_, HolderHandle> {
-        Box::pin(self.spawn(request))
-    }
-
-    fn create_project<'a>(&'a self, name: &'a str) -> SpawnFuture<'a, PathBuf> {
-        Box::pin(self.create(name))
-    }
-
-    fn clone_project<'a>(&'a self, name: &'a str, url: &'a str) -> SpawnFuture<'a, PathBuf> {
-        Box::pin(self.clone_repo(name, url))
-    }
-
-    fn import_project<'a>(&'a self, path: &'a Path) -> SpawnFuture<'a, PathBuf> {
-        let (path, root) = (path.to_owned(), self.projects_root.clone());
-
-        Box::pin(blocking(move || check_import_path(&path, &root)))
-    }
-
-    fn kill_holder<'a>(&'a self, session: &'a str) -> SpawnFuture<'a, ()> {
-        Box::pin(self.kill(session))
-    }
-
-    fn close_session<'a>(&'a self, session: &'a str) -> SpawnFuture<'a, ()> {
-        Box::pin(async move {
-            self.kill(session).await?;
-
-            // The scratch dir stays: a closed session can be reopened and resumed.
-            remove_dir(&self.state_dir.join("sessions").join(session)).await
-        })
-    }
-
-    fn projects_root(&self) -> Option<&Path> {
-        Some(&self.projects_root)
     }
 }

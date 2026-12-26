@@ -6,7 +6,7 @@ use tokio::sync::oneshot;
 
 use super::manager::{ATTEMPTS, Ops, bad};
 use super::session::{Answer, Op};
-use super::{seed, stored};
+use super::{delete, seed, stored};
 use crate::server::{Failure, SharedState};
 
 /// Handles the session commands.
@@ -39,6 +39,7 @@ pub(crate) async fn handle(state: &SharedState, command: Command) -> Result<Repl
         }
         Command::SessionStop { session_id } => stop(state, &session_id).await,
         Command::SessionClose { session_id } => close(state, &session_id).await,
+        Command::SessionDelete { session_id } => delete::delete(state, &session_id).await,
         Command::SessionTranscript {
             session_id,
             from,
@@ -144,8 +145,21 @@ async fn ask_in_turn(
 /// A close always goes through the session's task (loaded from the store when it has none):
 /// only the task drops queued prompts for good and stops the holder.
 async fn close(state: &SharedState, id: &str) -> Result<Reply, Failure> {
+    close_with(state, id, false).await
+}
+
+/// [`close`]; a delete closes a session it has marked, so it takes the task past the mark.
+pub(super) async fn close_with(
+    state: &SharedState,
+    id: &str,
+    deleting: bool,
+) -> Result<Reply, Failure> {
     for _ in 0..ATTEMPTS {
-        let ops = state.sessions.revive(state, id).await?;
+        let ops = if deleting {
+            state.sessions.task(state, id).await?
+        } else {
+            state.sessions.revive(state, id).await?
+        };
 
         if let Some(closed) = send(&ops, |reply| Op::Close { reply }).await {
             return closed;

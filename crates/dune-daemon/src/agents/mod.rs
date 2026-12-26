@@ -2,8 +2,11 @@
 //! manager.
 
 mod connect;
+mod delete;
 mod direct;
 mod direct_fs;
+mod direct_git;
+mod direct_impl;
 mod direct_run;
 mod dispatch;
 mod events;

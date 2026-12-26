@@ -77,29 +77,7 @@ impl Spawner for Slow {
         })
     }
 
-    fn create_project<'a>(&'a self, name: &'a str) -> SpawnFuture<'a, PathBuf> {
-        self.inner.create_project(name)
-    }
-
-    fn clone_project<'a>(&'a self, name: &'a str, url: &'a str) -> SpawnFuture<'a, PathBuf> {
-        self.inner.clone_project(name, url)
-    }
-
-    fn import_project<'a>(&'a self, path: &'a Path) -> SpawnFuture<'a, PathBuf> {
-        self.inner.import_project(path)
-    }
-
-    fn kill_holder<'a>(&'a self, session: &'a str) -> SpawnFuture<'a, ()> {
-        self.inner.kill_holder(session)
-    }
-
-    fn close_session<'a>(&'a self, session: &'a str) -> SpawnFuture<'a, ()> {
-        self.inner.close_session(session)
-    }
-
-    fn projects_root(&self) -> Option<&Path> {
-        self.inner.projects_root()
-    }
+    forward_rest!();
 }
 
 /// A spawner that starts no real holder: its socket is a deaf stand-in (`deaf`), or nothing at

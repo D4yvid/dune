@@ -29,7 +29,7 @@ use guard::{GIT_LIMIT, Git, LFS_WARNING, Place};
 pub(crate) use guard::words;
 
 pub use merge::{MergeRefusal, merge};
-pub use runner::LauncherGit;
+pub use runner::{GIT_ENV, LauncherGit};
 
 /// The longest a checkout (a worktree add or a fast-forward) may take.
 const CHECKOUT_LIMIT: Duration = Duration::from_secs(600);

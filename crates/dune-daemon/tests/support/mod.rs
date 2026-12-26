@@ -21,6 +21,9 @@ use tokio_tungstenite::tungstenite;
 use tokio_tungstenite::tungstenite::client::IntoClientRequest;
 use tokio_tungstenite::tungstenite::http::{HeaderValue, Request};
 
+#[macro_use]
+mod forward;
+pub mod delete_doubles;
 pub mod fixtures;
 pub mod intruder;
 pub mod projects_env;
