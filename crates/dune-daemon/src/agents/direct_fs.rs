@@ -70,12 +70,18 @@ pub async fn remove_worktree(
     check_branch(base).map_err(bad)?;
     check_session_id(session).map_err(bad)?;
 
-    let Ok(run) = DirectGit::new(git, root, project) else {
-        remove_worktree_dir(root.to_owned(), project.to_owned(), session.to_owned())
-            .await
-            .map_err(spawn_error)?;
+    let run = match DirectGit::new(git, root, project) {
+        Ok(run) => run,
+        // Only a project folder that is not there leaves just a worktree folder to remove; any
+        // other refusal (a link out of the root, say) stops the delete.
+        Err(_) if absent(&root.join(project)).await => {
+            remove_worktree_dir(root.to_owned(), project.to_owned(), session.to_owned())
+                .await
+                .map_err(spawn_error)?;
 
-        return Ok(false);
+            return Ok(false);
+        }
+        Err(failure) => return Err(spawn_error(failure)),
     };
 
     worktrees::remove(&run, run.paths(), session, base)
@@ -90,4 +96,12 @@ pub fn spawn_error(failure: Failure) -> SpawnError {
         FailureKind::Failed => SpawnError::Internal(failure.message),
         FailureKind::TimedOut => SpawnError::Internal(format!("timed out: {}", failure.message)),
     }
+}
+
+/// Whether nothing at all is at `path` (a dangling symlink is something).
+async fn absent(path: &Path) -> bool {
+    matches!(
+        tokio::fs::symlink_metadata(path).await,
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound
+    )
 }

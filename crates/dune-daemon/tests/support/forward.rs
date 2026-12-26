@@ -25,12 +25,6 @@ macro_rules! forward_rest {
         fn kill_holder<'a>(&'a self, session: &'a str) -> dune_daemon::agents::SpawnFuture<'a, ()> {
             self.inner.kill_holder(session)
         }
-        fn close_session<'a>(
-            &'a self,
-            session: &'a str,
-        ) -> dune_daemon::agents::SpawnFuture<'a, ()> {
-            self.inner.close_session(session)
-        }
         fn projects_root(&self) -> Option<&std::path::Path> {
             self.inner.projects_root()
         }

@@ -78,7 +78,7 @@ async fn start(
 ) -> Result<Reply, Failure> {
     let prompt = prompt.filter(|text| !text.trim().is_empty());
     let seed = seed::create(state, profile_id, project_id, title, prompt.as_deref()).await?;
-    let ops = state.sessions.adopt(state, seed);
+    let ops = state.sessions.adopt(state, seed, false)?;
 
     send(&ops, |reply| Op::Prompt {
         text: prompt.clone(),
@@ -156,12 +156,17 @@ pub(super) async fn close_with(
 ) -> Result<Reply, Failure> {
     for _ in 0..ATTEMPTS {
         let ops = if deleting {
-            state.sessions.task(state, id).await?
+            state.sessions.task(state, id, true).await?
         } else {
             state.sessions.revive(state, id).await?
         };
 
-        if let Some(closed) = send(&ops, |reply| Op::Close { reply }).await {
+        if let Some(closed) = send(&ops, |reply| Op::Close {
+            reply,
+            join: deleting,
+        })
+        .await
+        {
             return closed;
         }
     }

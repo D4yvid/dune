@@ -30,6 +30,11 @@ impl Failure {
     }
 
     /// What the client is told.
+    #[cfg(test)]
+    pub(crate) fn code(&self) -> ErrorCode {
+        self.code
+    }
+
     pub(crate) fn message(&self) -> &str {
         &self.message
     }

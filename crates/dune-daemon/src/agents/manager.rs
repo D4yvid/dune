@@ -15,7 +15,7 @@ use super::session::{Actor, Op, Seed};
 use crate::server::{Failure, SharedState};
 
 /// Why a session being deleted refuses a prompt or a re-attach.
-const DELETING: &str = "the session is being deleted";
+pub(super) const DELETING: &str = "the session is being deleted";
 
 /// How often a command looks for its session's task again after the task ended under it.
 pub(super) const ATTEMPTS: usize = 3;
@@ -103,6 +103,10 @@ impl SessionManager {
 
     /// Marks `id` as being deleted; `None` when a delete of it is already running.
     pub(super) fn begin_delete(&self, id: &str) -> Option<Deleting<'_>> {
+        // The `live` lock first, as in `admit`: a task created before the mark is in the map by
+        // now, and none is created after it.
+        let _live = self.live();
+
         self.marked().insert(id.to_owned()).then(|| Deleting {
             manager: self,
             id: id.to_owned(),
@@ -110,6 +114,10 @@ impl SessionManager {
     }
 
     /// The refusal of anything that would bring a session being deleted back.
+    pub(super) fn is_deleting(&self, id: &str) -> bool {
+        self.marked().contains(id)
+    }
+
     fn refuse_deleting(&self, id: &str) -> Result<(), Failure> {
         if self.marked().contains(id) {
             return Err(Failure::new(ErrorCode::Conflict, DELETING));
@@ -140,27 +148,50 @@ impl SessionManager {
         self.live().get(id).map(|entry| entry.ops.clone())
     }
 
-    /// The task of `seed`'s session: the running one, or a new one started from `seed`.
-    pub(super) fn adopt(&self, app: &SharedState, seed: Seed) -> Ops {
+    /// The task of `seed`'s session: the running one, or a new one started from `seed`. A
+    /// session being deleted gets none, unless `bypass` (the delete's own close).
+    pub(super) fn adopt(
+        &self,
+        app: &SharedState,
+        seed: Seed,
+        bypass: bool,
+    ) -> Result<Ops, Failure> {
+        let id = seed.row.id.clone();
+
+        self.admit(&id, bypass, |token| Actor::spawn(app, seed, token))
+    }
+
+    /// The running task of `id`, else the one `start` makes (given its token). The check of the
+    /// delete mark and the insertion happen under the `live` lock, so no task is created for a
+    /// session once its delete has marked it.
+    pub(super) fn admit(
+        &self,
+        id: &str,
+        bypass: bool,
+        start: impl FnOnce(u64) -> Ops,
+    ) -> Result<Ops, Failure> {
         let mut live = self.live();
 
-        if let Some(entry) = live.get(&seed.row.id) {
-            return entry.ops.clone();
+        if let Some(entry) = live.get(id) {
+            return Ok(entry.ops.clone());
+        }
+
+        if !bypass {
+            self.refuse_deleting(id)?;
         }
 
         let token = self.tokens.fetch_add(1, Ordering::Relaxed);
-        let id = seed.row.id.clone();
-        let ops = Actor::spawn(app, seed, token);
+        let ops = start(token);
 
         live.insert(
-            id,
+            id.to_owned(),
             Entry {
                 token,
                 ops: ops.clone(),
             },
         );
 
-        ops
+        Ok(ops)
     }
 
     /// The task of the stored session `id`: the running one, or one loaded from the store (which
@@ -168,14 +199,19 @@ impl SessionManager {
     pub(super) async fn revive(&self, app: &SharedState, id: &str) -> Result<Ops, Failure> {
         self.refuse_deleting(id)?;
 
-        self.task(app, id).await
+        self.task(app, id, false).await
     }
 
     /// [`SessionManager::revive`] for the delete itself, which closes the session first.
-    pub(super) async fn task(&self, app: &SharedState, id: &str) -> Result<Ops, Failure> {
+    pub(super) async fn task(
+        &self,
+        app: &SharedState,
+        id: &str,
+        bypass: bool,
+    ) -> Result<Ops, Failure> {
         match self.lookup(id) {
             Some(ops) => Ok(ops),
-            None => Ok(self.adopt(app, revive::load(app, id).await?)),
+            None => self.adopt(app, revive::load(app, id).await?, bypass),
         }
     }
 
@@ -186,13 +222,11 @@ impl SessionManager {
     /// Starts the task of `seed`'s session and has it bring its agent up (which sends the
     /// queued prompts); nobody waits for the answer.
     pub(super) fn kick(&self, app: &SharedState, seed: Seed) {
-        if self.refuse_deleting(&seed.row.id).is_err() {
-            return;
-        }
-
         let (reply, _) = oneshot::channel();
 
-        let _ = self.adopt(app, seed).send(Op::Prompt { text: None, reply });
+        if let Ok(ops) = self.adopt(app, seed, false) {
+            let _ = ops.send(Op::Prompt { text: None, reply });
+        }
     }
 
     /// Has every live session task save what it can; for a server that stops. Waits at most a

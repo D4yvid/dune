@@ -78,6 +78,19 @@ impl Spawner for Slow {
     }
 
     forward_rest!();
+
+    fn close_session<'a>(&'a self, session: &'a str) -> SpawnFuture<'a, ()> {
+        self.inner.close_session(session)
+    }
+
+    fn delete_session<'a>(
+        &'a self,
+        session: &'a str,
+        project: Option<&'a str>,
+        base: Option<&'a str>,
+    ) -> SpawnFuture<'a, bool> {
+        self.inner.delete_session(session, project, base)
+    }
 }
 
 /// A spawner that starts no real holder: its socket is a deaf stand-in (`deaf`), or nothing at
@@ -154,6 +167,15 @@ impl Spawner for Stub {
         self.kills.lock().unwrap().push(session.to_owned());
 
         Box::pin(async { Ok(()) })
+    }
+
+    fn delete_session<'a>(
+        &'a self,
+        _: &'a str,
+        _: Option<&'a str>,
+        _: Option<&'a str>,
+    ) -> SpawnFuture<'a, bool> {
+        Box::pin(async { Ok(false) })
     }
 
     fn projects_root(&self) -> Option<&Path> {

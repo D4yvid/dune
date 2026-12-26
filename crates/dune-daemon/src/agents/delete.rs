@@ -2,9 +2,11 @@
 //! task (a working turn dies with the agent), cleaned up through the spawner (holder, session
 //! dir, scratch dir, worktree), and only then removed from the store.
 
+use dune_launcher::policy::worktree_branch;
 use dune_proto::{ErrorCode, Event, Reply};
 use dune_store::{projects, sessions};
 
+use super::manager::DELETING;
 use super::projects::{spawn_failure, unavailable};
 use super::routes::close_with;
 use super::stored::stored;
@@ -17,7 +19,7 @@ pub(super) async fn delete(state: &SharedState, id: &str) -> Result<Reply, Failu
     let _marked = state
         .sessions
         .begin_delete(id)
-        .ok_or_else(|| Failure::new(ErrorCode::Conflict, "the session is already being deleted"))?;
+        .ok_or_else(|| Failure::new(ErrorCode::Conflict, DELETING))?;
     let (row, _) = stored(state, id).await?;
 
     let project = project_folder(state, row.project_id).await?;
@@ -25,24 +27,20 @@ pub(super) async fn delete(state: &SharedState, id: &str) -> Result<Reply, Failu
 
     close_with(state, id, true).await?;
 
-    spawner
+    let kept = spawner
         .delete_session(id, project.as_deref(), base.as_deref())
         .await
         .map_err(|error| spawn_failure(state, error))?;
 
-    let stored_id = id.to_owned();
-
-    state
-        .store
-        .write(move |tx| sessions::delete_session(tx, &stored_id))
-        .await
-        .map_err(|error| Failure::internal(&error))?;
-
-    if let Err(error) = state.hub.publish(Event::SessionDeleted {
-        session_id: id.to_owned(),
-    }) {
-        tracing::error!(%error, "cannot publish a session deletion");
+    if kept {
+        tracing::info!(
+            session = id,
+            branch = worktree_branch(id),
+            "kept the branch of the deleted session: it has work its base does not"
+        );
     }
+
+    forget(state, id).await?;
 
     Ok(Reply::Ok)
 }
@@ -66,4 +64,23 @@ async fn project_folder(
             .file_name()
             .map(|name| name.to_string_lossy().into_owned())
     }))
+}
+
+/// Removes the row and its transcript, and announces it.
+async fn forget(state: &SharedState, id: &str) -> Result<(), Failure> {
+    let stored_id = id.to_owned();
+
+    state
+        .store
+        .write(move |tx| sessions::delete_session(tx, &stored_id))
+        .await
+        .map_err(|error| Failure::internal(&error))?;
+
+    if let Err(error) = state.hub.publish(Event::SessionDeleted {
+        session_id: id.to_owned(),
+    }) {
+        tracing::error!(%error, "cannot publish a session deletion");
+    }
+
+    Ok(())
 }

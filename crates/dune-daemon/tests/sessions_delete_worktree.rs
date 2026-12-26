@@ -103,6 +103,8 @@ async fn the_direct_spawner_keeps_an_unmerged_branch() {
 }
 
 #[tokio::test]
+// core.fsmonitor cannot fire on the remove path (no status runs); it is covered where a status
+// runs. The hook does: removing the branch updates a ref.
 async fn a_hook_the_agent_planted_does_not_run_during_a_worktree_removal() {
     use std::os::unix::fs::PermissionsExt;
 
@@ -131,4 +133,41 @@ async fn a_hook_the_agent_planted_does_not_run_during_a_worktree_removal() {
         .unwrap();
 
     assert!(!proof.exists());
+}
+
+#[tokio::test]
+async fn a_project_that_is_a_symlink_out_of_the_root_is_refused_and_nothing_is_removed() {
+    let (root, state) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
+    let outside = tempfile::tempdir().unwrap();
+    let spawner = direct(root.path(), state.path());
+    let session = "s_00000000000000a4";
+    let tree = root.path().join(".dune-worktrees/alpha").join(session);
+
+    std::fs::create_dir_all(&tree).unwrap();
+    std::os::unix::fs::symlink(outside.path(), root.path().join("alpha")).unwrap();
+
+    let refused = spawner
+        .delete_session(session, Some("alpha"), Some("master"))
+        .await;
+
+    assert!(refused.is_err(), "{refused:?}");
+    assert!(tree.is_dir());
+}
+
+#[tokio::test]
+async fn a_project_folder_that_is_gone_only_loses_its_worktree_folder() {
+    let (root, state) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
+    let spawner = direct(root.path(), state.path());
+    let session = "s_00000000000000a5";
+    let tree = root.path().join(".dune-worktrees/alpha").join(session);
+
+    std::fs::create_dir_all(&tree).unwrap();
+
+    let kept = spawner
+        .delete_session(session, Some("alpha"), Some("master"))
+        .await
+        .unwrap();
+
+    assert!(!kept);
+    assert!(!tree.exists());
 }

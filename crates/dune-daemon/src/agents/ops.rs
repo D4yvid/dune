@@ -22,31 +22,21 @@ pub(crate) type Answer = oneshot::Sender<Result<Reply, Failure>>;
 /// A command for a session task.
 pub(crate) enum Op {
     /// Brings the agent up if it is not, then sends `text` (a bare start has none).
-    Prompt {
-        text: Option<String>,
-        reply: Answer,
-    },
+    Prompt { text: Option<String>, reply: Answer },
     /// Joins the running turn, or queues `text` when no turn runs or the agent refuses.
-    Steer {
-        text: String,
-        reply: Answer,
-    },
+    Steer { text: String, reply: Answer },
     /// Cancels the running turn; a no-op otherwise.
-    Stop {
-        reply: Answer,
-    },
+    Stop { reply: Answer },
     /// Saves what can be saved now (the server is stopping).
-    Save {
-        reply: Answer,
-    },
+    Save { reply: Answer },
     Answer {
         request_id: String,
         option_id: String,
         reply: Answer,
     },
-    Close {
-        reply: Answer,
-    },
+    /// Ends the session. A `join` (a delete's close) that finds a close running waits for it
+    /// instead of being refused.
+    Close { reply: Answer, join: bool },
     Transcript {
         from: u32,
         limit: u32,
@@ -137,6 +127,8 @@ pub(super) struct Waiting {
 
 pub(super) struct Closing {
     pub reply: Answer,
+    /// Closes that joined this one: they get the same answer.
+    pub joined: Vec<Answer>,
     pub deadline: Instant,
 }
 

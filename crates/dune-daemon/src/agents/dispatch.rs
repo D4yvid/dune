@@ -17,9 +17,7 @@ impl Actor {
                 self.on_event(app, event).await
             }
             Input::Inner(Some(Inner::Connected { generation, result })) => {
-                self.on_connected(app, generation, result).await;
-
-                Flow::Stay
+                self.on_connected(app, generation, result).await
             }
             Input::Inner(Some(Inner::TurnDone { turn, result })) => {
                 self.on_turn_done(app, turn, result).await
@@ -108,7 +106,7 @@ impl Actor {
 
                 let _ = reply.send(answered);
             }
-            Op::Close { reply } => return self.on_close(app, reply).await,
+            Op::Close { reply, join } => return self.on_close(app, reply, join).await,
             Op::Transcript { from, limit, reply } => {
                 let _ = reply.send(Ok(page(&self.transcript.items, from, limit)));
             }

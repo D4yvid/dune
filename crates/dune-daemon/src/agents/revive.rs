@@ -103,6 +103,11 @@ fn listing_failed(error: &anyhow::Error) {
 }
 
 async fn revive(state: &SharedState, row: &SessionRow, since: u64) -> Result<(), Failure> {
+    // A session being deleted is closed by its delete: no state is rewritten under it.
+    if state.sessions.is_deleting(&row.id) {
+        return Ok(());
+    }
+
     let leftover = row.state == "starting" && row.updated_at < since;
 
     if leftover && !state.sessions.is_live(&row.id) {

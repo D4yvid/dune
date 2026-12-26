@@ -1,57 +1,24 @@
 //! A session's agent coming up and going away: the holder request, the connect, adopting the
 //! opened connection, and closing.
 
-use std::collections::BTreeMap;
-use std::path::Path;
+use std::sync::Arc;
+use std::sync::atomic::Ordering;
 
 use dune_proto::ErrorCode;
 use dune_proto::model::session::SessionState;
 use dune_store::sessions;
-use serde_json::json;
 use tokio::sync::mpsc::error::SendError;
 use tokio::time::Instant;
 
-use super::HolderRequest;
-use super::connect::{Conn, ConnectError, Plan, close_session, connect, stop_holder};
+use super::connect::{Conn, ConnectError, close_session, connect, stop_holder};
 use super::events::exit_report;
-use super::instructions::instructions;
-use super::profiles::{engine_argv, engine_kind};
 use super::projects::{spawn_failure, unavailable};
-use super::seed::corrupt;
 use super::session::{Actor, Answer, Closing, Flow, Inner, Link, Up, Waiting};
 use super::turn::{CLOSING, busy};
 use crate::hub::now_ms;
 use crate::server::{Failure, SharedState};
 
 impl Actor {
-    /// The holder request and the open meta for this session.
-    fn plan(&self) -> Result<Plan, Failure> {
-        let project = self.row.project_id.as_deref();
-        let folder = self.project.as_ref().and_then(|project| {
-            Path::new(&project.path)
-                .file_name()
-                .map(|name| name.to_string_lossy().into_owned())
-        });
-
-        Ok(Plan {
-            request: HolderRequest {
-                session: self.row.id.clone(),
-                engine_argv: engine_argv(&self.profile).map_err(corrupt)?,
-                engine_kind: engine_kind(&self.profile).map_err(corrupt)?,
-                project: folder,
-                account: Some(self.profile.account.clone()),
-                env: BTreeMap::new(),
-                worktree: false,
-            },
-            meta: json!({
-                "model": self.profile.model,
-                "permission_mode": "bypassPermissions",
-                "resume": self.row.resume_token,
-                "instructions": instructions(&self.profile.name, project, &self.row.id),
-            }),
-        })
-    }
-
     pub(super) async fn begin_connect(
         &mut self,
         app: &SharedState,
@@ -75,10 +42,14 @@ impl Actor {
         self.set_state(app, SessionState::Starting, None).await;
 
         let (generation, inner) = (self.generation, self.inner.clone());
+        let cancel = Arc::clone(&self.cancel);
 
         tokio::spawn(async move {
-            // A task that ended (the session was closed) cancels the connect.
-            let result = connect(spawner, plan, || inner.is_closed()).await;
+            // A task that ended, or a close that began, cancels the connect.
+            let result = connect(spawner, plan, || {
+                inner.is_closed() || cancel.load(Ordering::SeqCst)
+            })
+            .await;
             let sent = inner.send(Inner::Connected { generation, result });
 
             if let Err(SendError(Inner::Connected {
@@ -95,14 +66,19 @@ impl Actor {
         app: &SharedState,
         generation: u64,
         result: Result<Conn, ConnectError>,
-    ) {
-        if generation != self.generation {
+    ) -> Flow {
+        if generation != self.generation || self.closing.is_some() {
             // A cancelled start: its agent is not wanted.
             if let Ok(conn) = result {
                 conn.client.kill();
             }
 
-            return;
+            // A close waited for the start to settle (its holder is stopped by now): it ends.
+            if generation == self.generation && self.closing.is_some() {
+                return self.finish_close(app).await;
+            }
+
+            return Flow::Stay;
         }
 
         let waiting = self.waiting.take();
@@ -121,6 +97,8 @@ impl Actor {
                 }
             }
         }
+
+        Flow::Stay
     }
 
     async fn adopt(&mut self, app: &SharedState, conn: Conn, mut waiting: Option<Waiting>) {
@@ -194,15 +172,21 @@ impl Actor {
         }
     }
 
-    pub(super) async fn on_close(&mut self, app: &SharedState, reply: Answer) -> Flow {
-        if self.closing.is_some() {
-            let _ = reply.send(Err(busy(CLOSING)));
+    pub(super) async fn on_close(&mut self, app: &SharedState, reply: Answer, join: bool) -> Flow {
+        if let Some(closing) = &mut self.closing {
+            // A delete waits for the close that runs; a second close is refused.
+            if join {
+                closing.joined.push(reply);
+            } else {
+                let _ = reply.send(Err(busy(CLOSING)));
+            }
 
             return Flow::Stay;
         }
 
         self.closing = Some(Closing {
             reply,
+            joined: Vec::new(),
             deadline: Instant::now() + self.timings.close_wait,
         });
 
@@ -213,12 +197,14 @@ impl Actor {
 
                 Flow::Stay
             }
-            // A start in progress is dropped: its result is of an older generation, and its
-            // connect, which sees the task gone, stops the holder it brought up.
+            // A start in progress is waited for: its connect, told to cancel, stops the holder
+            // it brought up (or finds none) and reports back, and the close ends there. Ending
+            // the close first would leave that holder, and the folders it makes, behind a
+            // delete. The close deadline bounds the wait.
             Link::Connecting => {
-                self.generation += 1;
+                self.cancel.store(true, Ordering::SeqCst);
 
-                self.finish_close(app).await
+                Flow::Stay
             }
             Link::Down => self.finish_close(app).await,
         }
@@ -271,12 +257,16 @@ impl Actor {
         self.save(app, true).await;
         self.set_state(app, SessionState::Closed, None).await;
 
-        let replies = [
-            self.closing.take().map(|closing| closing.reply),
-            self.waiting.take().map(|waiting| waiting.reply),
-        ];
+        let mut replies: Vec<Answer> = Vec::new();
 
-        for reply in replies.into_iter().flatten() {
+        if let Some(closing) = self.closing.take() {
+            replies.push(closing.reply);
+            replies.extend(closing.joined);
+        }
+
+        replies.extend(self.waiting.take().map(|waiting| waiting.reply));
+
+        for reply in replies {
             let _ = reply.send(Ok(self.session_reply()));
         }
 

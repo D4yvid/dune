@@ -1,6 +1,8 @@
 //! Running agents: the spawner backends, the project and profile commands, and the session
 //! manager.
 
+#[cfg(test)]
+mod admit_tests;
 mod connect;
 mod delete;
 mod direct;
@@ -21,6 +23,7 @@ mod outbox;
 mod message;
 mod ops;
 mod persist;
+mod plan;
 pub mod profiles;
 pub(crate) mod projects;
 mod queue;

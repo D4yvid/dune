@@ -5,25 +5,14 @@
 mod support;
 
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
 use std::sync::atomic::Ordering;
 
 use dune_proto::model::session::SessionState;
 use dune_proto::{Command, ErrorCode, Event, Reply};
-use support::delete_doubles::Gated;
+use support::delete_doubles::{delete, delete_command, gated};
 use support::projects_env::create;
 use support::sessions_doubles::{END_TURN, shell_profile};
 use support::sessions_env::*;
-
-fn delete_command(id: &str) -> Command {
-    Command::SessionDelete {
-        session_id: id.to_owned(),
-    }
-}
-
-async fn delete(client: &mut support::WsClient, id: &str) {
-    assert_eq!(ask(client, "delete", delete_command(id)).await, Reply::Ok);
-}
 
 fn scratch(env: &Env, id: &str) -> PathBuf {
     env.state.path().join("scratch").join(id)
@@ -31,25 +20,6 @@ fn scratch(env: &Env, id: &str) -> PathBuf {
 
 fn session_dir(env: &Env, id: &str) -> PathBuf {
     env.state.path().join("sessions").join(id)
-}
-
-async fn gated(hold: bool) -> (Env, Arc<Gated>) {
-    let (root, state) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
-    let gate = Arc::new(Gated {
-        inner: support::sessions_env::spawner(root.path(), state.path()),
-        hold,
-        fail: Arc::default(),
-        entered: Arc::default(),
-        release: Arc::default(),
-    });
-    let setup = support::Setup {
-        spawner: Some(gate.clone()),
-        profiles: vec![fake_profile()],
-        ..support::Setup::default()
-    };
-    let server = support::start_in(tempfile::tempdir().unwrap(), setup).await;
-
-    (connect(server, root, state).await, gate)
 }
 
 #[tokio::test]
@@ -188,6 +158,11 @@ async fn a_prompt_during_a_delete_is_refused_and_does_not_revive_it() {
     .await;
 
     assert!(listed(&mut env.client).await.is_empty());
+
+    // Nothing came back: no holder, no scratch folder, no session folder.
+    assert!(!listens(&holder_socket(env.state.path(), &session.id)));
+    assert!(!scratch(&env, &session.id).exists());
+    assert!(!session_dir(&env, &session.id).exists());
 }
 
 #[tokio::test]

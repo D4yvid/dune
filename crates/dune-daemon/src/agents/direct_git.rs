@@ -152,3 +152,62 @@ pub async fn remove_worktree_dir(
         .map_err(|error| Failure::failed(error.to_string()))?
         .map_err(|error| Failure::failed(format!("cannot remove the worktree: {error}")))
 }
+
+#[cfg(test)]
+mod tests {
+    use std::process::Command;
+
+    use super::*;
+
+    fn git(dir: &Path, args: &[&str]) {
+        let status = Command::new("git")
+            .args(["-c", "user.name=t", "-c", "user.email=t@t"])
+            .args(args)
+            .current_dir(dir)
+            .status()
+            .unwrap();
+
+        assert!(status.success(), "git {args:?}");
+    }
+
+    /// The repo configures a hooks folder and a hook file; neither runs through `DirectGit`.
+    #[tokio::test]
+    async fn git_runs_with_hooks_off() {
+        use std::os::unix::fs::PermissionsExt;
+
+        let root = tempfile::tempdir().unwrap();
+        let repo = root.path().join("alpha");
+        let proof = root.path().join("hook-ran");
+        let hooks = root.path().join("hooks");
+
+        std::fs::create_dir_all(&hooks).unwrap();
+        git(root.path(), &["init", "-q", "alpha"]);
+        git(&repo, &["commit", "-q", "--allow-empty", "-m", "first"]);
+
+        let script = format!("#!/bin/sh\ntouch {}\n", proof.display());
+
+        for dir in [hooks.clone(), repo.join(".git/hooks")] {
+            let hook = dir.join("reference-transaction");
+
+            std::fs::write(&hook, &script).unwrap();
+            std::fs::set_permissions(&hook, std::fs::Permissions::from_mode(0o755)).unwrap();
+        }
+
+        git(
+            &repo,
+            &["config", "core.hooksPath", hooks.to_str().unwrap()],
+        );
+
+        let run = DirectGit::new("git".as_ref(), root.path(), "alpha").unwrap();
+        let args = ["--git-dir", ".git", "update-ref", "refs/heads/x", "HEAD"]
+            .map(OsString::from)
+            .to_vec();
+        let done = run
+            .git(args, Vec::new(), Duration::from_secs(30))
+            .await
+            .unwrap();
+
+        assert_eq!(done.status, 0, "{}", done.stderr_tail);
+        assert!(!proof.exists(), "a hook ran");
+    }
+}
