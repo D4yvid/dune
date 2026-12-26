@@ -165,7 +165,22 @@ check_launcher_restarts_serve() {
   echo "dune serve $serve was killed and restarted as $(pid_of "/usr/local/bin/dune serve")"
 }
 
+check_launcher_git() {
+  local audited found
+
+  echo "==> the image's git is the one GIT_BASE_ARGS and the worktree guard were audited against"
+  audited=$(sed -n 's/^pub const AUDITED_GIT_VERSION: &str = "\(.*\)";$/\1/p' crates/dune-launcher/src/gitargs.rs)
+  [ -n "$audited" ] || { echo "smoke failed: no AUDITED_GIT_VERSION in gitargs.rs" >&2; exit 1; }
+  found=$(in_dune -u dune-agent dune git --version)
+  if [ "$found" != "$audited" ]; then
+    echo "smoke failed: the image has \"$found\", the launcher was audited against \"$audited\"" >&2
+    exit 1
+  fi
+  echo "$found"
+}
+
 check_launcher() {
+  check_launcher_git
   check_launcher_socket
   check_launcher_spawn
   check_launcher_refusals

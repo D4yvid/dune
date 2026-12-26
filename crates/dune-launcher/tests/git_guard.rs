@@ -244,3 +244,32 @@ async fn a_checkout_keeps_the_tree_conversions_and_runs_no_tree_driver() {
         "{outcome:?}"
     );
 }
+
+#[tokio::test]
+async fn nested_attributes_and_macros_name_no_driver_that_runs() {
+    let dir = tempfile::tempdir().unwrap();
+    let ctx = demo(&dir).await;
+    let project = repo(&ctx);
+
+    // `evil` through a macro of the top file, `inner` through a nested file.
+    std::fs::write(
+        project.join(".gitattributes"),
+        "[attr]boom filter=evil\n*.m boom\n",
+    )
+    .unwrap();
+    std::fs::create_dir(project.join("sub")).unwrap();
+    std::fs::write(project.join("sub/.gitattributes"), "*.dat filter=inner\n").unwrap();
+    git(&project, &["add", ".gitattributes", "sub/.gitattributes"]);
+    commit(&project, "a.m", "macro\n");
+    commit(&project, "sub/f.dat", "nested\n");
+    plant_drivers(&ctx, dir.path());
+    std::fs::remove_file(project.join(".git/info/attributes")).unwrap();
+
+    new_worktree(&ctx, S1, "main").await;
+
+    assert_eq!(ran(dir.path()), Vec::<String>::new());
+    assert_eq!(
+        std::fs::read_to_string(worktree(&ctx, S1).join("sub/f.dat")).unwrap(),
+        "nested\n"
+    );
+}

@@ -39,7 +39,8 @@ pub type BoxFuture<'a, T> = Pin<Box<dyn Future<Output = T> + Send + 'a>>;
 /// Runs git on one project repo. A runner:
 /// - puts [`GIT_BASE_ARGS`](crate::sandboxed::GIT_BASE_ARGS) before every command's arguments;
 /// - runs git from the repo's folder (`RepoPaths::repo`), with the variables of `GIT_ENV`
-///   (`GIT_CONFIG_NOSYSTEM=1`, `GIT_CONFIG_GLOBAL=/dev/null`, `GIT_ATTR_NOSYSTEM=1`) and those
+///   (`GIT_CONFIG_NOSYSTEM=1`, `GIT_CONFIG_GLOBAL=/dev/null`, `GIT_ATTR_NOSYSTEM=1`,
+///   `GIT_NO_LAZY_FETCH=1`) and those
 ///   each command passes, and no other git variable of its own environment;
 /// - reads the repo's files itself (never through a program the repo names), without
 ///   following a symlink.

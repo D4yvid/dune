@@ -11,6 +11,7 @@ use std::sync::Arc;
 use rustix::fs::{Gid, Uid};
 use tokio::net::UnixListener;
 
+use crate::gitargs::unaudited_git_warning;
 use crate::policy::{check_users, root_is_host_root};
 use crate::supervise::{ServeSpec, StopSignal, check_serve_args, serve_home};
 use crate::users::{find_program, lookup_user};
@@ -47,6 +48,9 @@ pub async fn run(config: LauncherConfig) -> io::Result<()> {
 
     let passwd = std::fs::read_to_string("/etc/passwd")?;
     let ctx = Arc::new(context(&config, &passwd)?);
+
+    warn_if_unaudited_git(&ctx.git).await;
+
     let home = serve_home(config.data_dir.as_deref(), &passwd, &config.serve_user)
         .ok_or_else(|| io::Error::other(format!("{} has no home", config.serve_user)))?;
 
@@ -77,6 +81,30 @@ pub async fn run(config: LauncherConfig) -> io::Result<()> {
     .await;
 
     Ok(())
+}
+
+/// A git other than the audited one may run what `GIT_BASE_ARGS` does not turn off: say so,
+/// without refusing to start.
+async fn warn_if_unaudited_git(git: &Path) {
+    let ran = tokio::time::timeout(
+        std::time::Duration::from_secs(10),
+        tokio::process::Command::new(git)
+            .arg("--version")
+            .env_clear()
+            .kill_on_drop(true)
+            .output(),
+    )
+    .await;
+
+    let found = match ran {
+        Ok(Ok(output)) => String::from_utf8_lossy(&output.stdout).into_owned(),
+        Ok(Err(error)) => error.to_string(),
+        Err(_) => "no answer within 10 s".to_owned(),
+    };
+
+    if let Some(warning) = unaudited_git_warning(&found) {
+        tracing::warn!("{warning}");
+    }
 }
 
 fn warn_if_host_root() {

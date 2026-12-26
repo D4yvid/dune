@@ -6,12 +6,16 @@
 //! the repo's attributes name and its config defines: git has no switch for the repo's own config
 //! (`GIT_CONFIG_NOSYSTEM` and `GIT_CONFIG_GLOBAL` leave it in place), so the names are made
 //! harmless instead:
-//! - `attr.tree` is a tree dune read first (the empty tree, or the commit a checkout writes,
-//!   whose `.gitattributes` blobs are immutable), so the work tree's and the index's attribute
-//!   files are never read, and every driver the tree names gets an empty command;
+//! - `GIT_ATTR_SOURCE` is a tree dune read first (the empty tree, or the commit a checkout
+//!   writes, whose `.gitattributes` blobs are immutable), so the work tree's and the index's
+//!   attribute files are never read, and every driver the tree names gets an empty command.
+//!   Unlike `attr.tree`, which git ignores when it does not resolve (and then reads the work
+//!   tree), a bad `GIT_ATTR_SOURCE` is fatal, and child gits inherit it;
 //! - the one attributes file left, `$GIT_COMMON_DIR/info/attributes`, is read first too, and
 //!   every driver it names gets an empty command;
-//! - `merge.default=text`, since a path no attribute names falls back to `merge.default`.
+//! - `merge.default=text`, since a path no attribute names falls back to `merge.default`;
+//! - `protocol.allow=never` (and `GIT_NO_LAZY_FETCH=1` from the runner), so a partial clone's
+//!   promisor remote is never fetched from, which would run the transport the config names.
 //!
 //! An empty command on the command line outranks any config. Each command gets `--git-dir`
 //! (and `--work-tree`, and `GIT_COMMON_DIR` for a worktree), so neither a `.git` file the agent
@@ -93,8 +97,10 @@ impl<'a> Git<'a> {
         args: Vec<OsString>,
         limit: Duration,
     ) -> Result<Output, Failure> {
-        let (mut argv, env) = place_args(&self.paths, place);
-        let mut command = guard_args(&attrs.tree, &[&self.info, &attrs.drivers]);
+        let (mut argv, mut env) = place_args(&self.paths, place);
+        let mut command = guard_args(&[&self.info, &attrs.drivers]);
+
+        env.push(("GIT_ATTR_SOURCE".to_owned(), OsString::from(&attrs.tree)));
 
         command.append(&mut argv);
         command.extend(args);
@@ -159,9 +165,12 @@ fn place_args(paths: &RepoPaths, place: Place<'_>) -> (Vec<OsString>, Vec<(Strin
     }
 }
 
-/// `-c attr.tree=<tree> -c merge.default=text`, then an empty command for every driver.
-fn guard_args(tree: &str, drivers: &[&Drivers]) -> Vec<OsString> {
-    let mut settings = vec![format!("attr.tree={tree}"), "merge.default=text".to_owned()];
+/// `-c merge.default=text -c protocol.allow=never`, then an empty command for every driver.
+fn guard_args(drivers: &[&Drivers]) -> Vec<OsString> {
+    let mut settings = vec![
+        "merge.default=text".to_owned(),
+        "protocol.allow=never".to_owned(),
+    ];
 
     for set in drivers {
         for name in &set.filter {

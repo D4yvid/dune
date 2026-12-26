@@ -10,9 +10,17 @@ use super::{CHECKOUT_LIMIT, Entry, RepoPaths};
 use crate::policy::WORKTREES_DIR;
 use crate::sandboxed::Failure;
 
-/// What git says when a fast-forward would overwrite files in the work tree.
-const UNTRACKED_IN_THE_WAY: &str = "untracked working tree files would be overwritten";
-const CHANGES_IN_THE_WAY: &str = "local changes to the following files would be overwritten";
+/// What git says when a fast-forward would overwrite files in the work tree: the header, and
+/// the closing line. git caps the message at 4 KiB, so a long list loses its closing line but
+/// keeps the header in the stderr tail (all but `error: Th` of it).
+const UNTRACKED_IN_THE_WAY: [&str; 2] = [
+    "untracked working tree files would be overwritten",
+    "Please move or remove them before you merge.",
+];
+const CHANGES_IN_THE_WAY: [&str; 2] = [
+    "local changes to the following files would be overwritten",
+    "Please commit your changes or stash them before you merge.",
+];
 
 /// Moves `base` from `old` to `commit` where it is.
 pub async fn advance(
@@ -46,6 +54,8 @@ pub async fn advance(
             dirty: format!("the project folder has uncommitted changes on {base}"),
         };
 
+        check_head(git, &place, base).await?;
+
         return fast_forward(git, &place, old, commit).await;
     }
 
@@ -66,6 +76,8 @@ pub async fn advance(
                 dirty: format!("the worktree of {into} has uncommitted changes"),
             };
 
+            check_head(git, &place, base).await?;
+
             fast_forward(git, &place, old, commit).await
         }
         None => Err(MergeRefusal::CheckedOut(format!(
@@ -79,6 +91,30 @@ struct Where<'p> {
     place: Place<'p>,
     name: String,
     dirty: String,
+}
+
+/// The work tree to fast-forward must have `base` checked out, as git sees it there: the
+/// worktree list comes from files the agent can write.
+async fn check_head(git: &Git<'_>, at: &Where<'_>, base: &str) -> Result<(), Failure> {
+    let head = git
+        .exec(
+            at.place,
+            git.empty(),
+            words(&["symbolic-ref", "--quiet", "HEAD"]),
+            GIT_LIMIT,
+        )
+        .await?;
+
+    let found = head.stdout.trim();
+
+    if head.status != 0 || found != format!("refs/heads/{base}") {
+        return Err(Failure::failed(format!(
+            "{} has {found:?} checked out, not {base}",
+            at.name
+        )));
+    }
+
+    Ok(())
 }
 
 /// `.dune-worktrees/<project>/<into>`: how the worktree of `into` ends, wherever git shows it.
@@ -129,14 +165,16 @@ async fn fast_forward(
         return Ok(());
     }
 
-    if merged.stderr_tail.contains(UNTRACKED_IN_THE_WAY) {
+    let said = |lines: [&str; 2]| lines.iter().any(|line| merged.stderr_tail.contains(line));
+
+    if said(UNTRACKED_IN_THE_WAY) {
         return Err(MergeRefusal::Dirty(format!(
             "untracked files in {} would be overwritten by the merge",
             at.name
         )));
     }
 
-    if merged.stderr_tail.contains(CHANGES_IN_THE_WAY) {
+    if said(CHANGES_IN_THE_WAY) {
         return Err(MergeRefusal::Dirty(at.dirty.clone()));
     }
 

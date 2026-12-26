@@ -14,12 +14,14 @@ use crate::projects::agent_command;
 use crate::sandbox::{SANDBOX_WORKTREES, SandboxSpec, sandbox_work_dir};
 use crate::sandboxed::{Failure, GIT_BASE_ARGS, Output, repo_spec, run_command, run_sandboxed};
 
-/// Settings git would otherwise read from outside the repo. Neither file is the agent's (the
-/// sandbox home is a fresh tmpfs); they go for defence in depth.
-pub const GIT_ENV: [(&str, &str); 3] = [
+/// No config or attributes from outside the repo (neither file is the agent's: the sandbox home
+/// is a fresh tmpfs; they go for defence in depth), and no lazy fetch of a missing object from
+/// a promisor remote the repo's config names (git 2.44+).
+pub const GIT_ENV: [(&str, &str); 4] = [
     ("GIT_CONFIG_NOSYSTEM", "1"),
     ("GIT_CONFIG_GLOBAL", "/dev/null"),
     ("GIT_ATTR_NOSYSTEM", "1"),
+    ("GIT_NO_LAZY_FETCH", "1"),
 ];
 
 /// The longest `info/attributes` read.

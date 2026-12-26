@@ -69,7 +69,8 @@ async fn the_init_and_first_commit_run_inside_bwrap() {
     let mut spec = repo_spec(&ctx, target.clone(), "demo", None);
 
     // Git reads no system or global config or attributes either.
-    let env = "GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_GLOBAL=/dev/null GIT_ATTR_NOSYSTEM=1";
+    let env =
+        "GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_GLOBAL=/dev/null GIT_ATTR_NOSYSTEM=1 GIT_NO_LAZY_FETCH=1";
 
     spec.setenv.extend(
         env.split(' ')

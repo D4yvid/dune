@@ -1,6 +1,6 @@
 //! The attributes of a commit a checkout writes: its `.gitattributes` blobs, read with
 //! `diff-tree` and `cat-file`, which run no driver. The checkout then reads its attributes from
-//! that commit (`attr.tree`), so eol, encoding and `ident` conversions apply, while every driver
+//! that commit (`GIT_ATTR_SOURCE`), so eol, encoding and `ident` conversions apply, while every driver
 //! those blobs name is turned off.
 
 use super::guard::{Attrs, GIT_LIMIT, Git, words};

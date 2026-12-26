@@ -15,7 +15,7 @@ use crate::protocol::Reply;
 use crate::sandbox::{SandboxSpec, WorkDir, sandbox_argv};
 use crate::tail::{read_capped, read_head};
 
-pub use crate::gitargs::{AUDITED_GIT_VERSION, GIT_BASE_ARGS};
+pub use crate::gitargs::{AUDITED_GIT_VERSION, GIT_BASE_ARGS, unaudited_git_warning};
 
 /// How much of a command's stdout is kept (its start), and of its stderr (its end).
 pub const STDOUT_BYTES: usize = 1 << 20;

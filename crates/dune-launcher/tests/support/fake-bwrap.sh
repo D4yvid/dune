@@ -2,10 +2,10 @@
 # A stand-in for bwrap in tests (the real one needs user namespaces; the golden argv tests and the
 # Docker smoke pin the real command line). It applies each `--bind SRC DST` and
 # `--ro-bind SRC DST` by rewriting a DST prefix in `--chdir` and in the command after `--`,
-# applies each `--setenv KEY VALUE` (with the value rewritten the same way) unless KEY is set
-# already, ignores every other option, and execs the command. Keeping what is set keeps the test
-# `HOME` and `PATH`, and the clone's widened `GIT_ALLOW_PROTOCOL` (see `support/mod.rs`); ignoring
-# `--tmpfs` leaves the agent's home visible, which no test relies on.
+# applies each `--setenv KEY VALUE` (with the value rewritten the same way), ignores every other
+# option, and execs the command. Only `HOME`, `PATH` and `GIT_ALLOW_PROTOCOL` keep the values the
+# test set: its own home and tools, and the clone's widened protocols (see `support/mod.rs`).
+# Ignoring `--tmpfs` leaves the agent's home visible, which no test relies on.
 set -euo pipefail
 
 sources=()
@@ -18,9 +18,10 @@ while [ "$#" -gt 0 ]; do
     --) shift; break ;;
     --bind | --ro-bind) sources+=("$2"); targets+=("$3"); shift 3 ;;
     --setenv)
-      if [ -z "${!2+x}" ]; then
-        setenvs+=("$2" "$3")
-      fi
+      case "$2" in
+        HOME | PATH | GIT_ALLOW_PROTOCOL) ;;
+        *) setenvs+=("$2" "$3") ;;
+      esac
       shift 3
       ;;
     --bind-try | --ro-bind-try) shift 3 ;;

@@ -223,3 +223,18 @@ fn the_git_in_use_is_the_audited_one() {
         dune_launcher::sandboxed::AUDITED_GIT_VERSION
     );
 }
+
+#[test]
+fn only_an_unaudited_git_is_warned_about() {
+    use dune_launcher::sandboxed::{AUDITED_GIT_VERSION, unaudited_git_warning};
+
+    assert_eq!(
+        unaudited_git_warning(&format!("{AUDITED_GIT_VERSION}\n")),
+        None
+    );
+
+    let warning = unaudited_git_warning("git version 2.57.0\n").unwrap();
+
+    assert!(warning.contains("\"git version 2.57.0\""), "{warning}");
+    assert!(warning.contains(AUDITED_GIT_VERSION), "{warning}");
+}

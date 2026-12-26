@@ -95,3 +95,15 @@ pub const GIT_BASE_ARGS: [&str; 80] = [
     "-c",
     "hook.post-index-change.enabled=false",
 ];
+
+/// The warning for what `git --version` printed, when it is not the audited git.
+pub fn unaudited_git_warning(version: &str) -> Option<String> {
+    let version = version.trim();
+
+    (version != AUDITED_GIT_VERSION).then(|| {
+        format!(
+            "git is {version:?}, not the audited {AUDITED_GIT_VERSION:?}: \
+             audit GIT_BASE_ARGS and the worktree guard against it"
+        )
+    })
+}

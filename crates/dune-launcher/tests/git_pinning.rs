@@ -148,3 +148,88 @@ async fn a_symlinked_worktree_is_never_removed_through() {
         "?? loose.txt"
     );
 }
+
+#[tokio::test]
+async fn untracked_files_past_the_stderr_tail_are_still_dirty() {
+    let dir = tempfile::tempdir().unwrap();
+    let ctx = demo(&dir).await;
+    let tree = worktree(&ctx, S1);
+
+    new_worktree(&ctx, S1, "main").await;
+
+    // So many files in the way that git's header falls out of the last 4 KiB of stderr.
+    let names: Vec<String> = (0..300)
+        .map(|n| format!("a-rather-long-file-name-in-the-way-{n:04}.txt"))
+        .collect();
+
+    for name in &names {
+        std::fs::write(tree.join(name), "theirs\n").unwrap();
+        std::fs::write(repo(&ctx).join(name), "mine\n").unwrap();
+    }
+
+    git(&tree, &["add", "--all"]);
+    git(&tree, &["commit", "--quiet", "-m", "many"]);
+
+    let Err(MergeRefusal::Dirty(reason)) = merge(&ctx).await else {
+        panic!("the merge was not refused as dirty");
+    };
+
+    assert!(reason.contains("untracked"), "{reason}");
+}
+
+#[tokio::test]
+async fn a_worktree_list_that_lies_about_into_moves_no_other_branch() {
+    let dir = tempfile::tempdir().unwrap();
+    let ctx = demo(&dir).await;
+    let third = "s_0000000000000003";
+
+    git(&repo(&ctx), &["branch", "trunk"]);
+    new_worktree(&ctx, S2, "main").await;
+    new_worktree(&ctx, third, "main").await;
+    git(&worktree(&ctx, third), &["switch", "--quiet", "trunk"]);
+    new_worktree(&ctx, S1, "trunk").await;
+    commit(&worktree(&ctx, S1), "a.txt", "a\n");
+
+    // The agent makes git list the worktree holding `trunk` at the path of S2's worktree.
+    let gitdir = repo(&ctx).join(".git/worktrees").join(third).join("gitdir");
+
+    std::fs::write(&gitdir, format!("{}/.git\n", worktree(&ctx, S2).display())).unwrap();
+
+    let s2 = git(&repo(&ctx), &["rev-parse", &format!("dune/{S2}")]);
+    let trunk = git(&repo(&ctx), &["rev-parse", "trunk"]);
+    let run = runner(&ctx);
+    let refused = worktrees::merge(&run, &run.paths(), S1, "trunk", Some(S2)).await;
+
+    assert!(
+        matches!(refused, Err(MergeRefusal::Failed(_))),
+        "{refused:?}"
+    );
+    assert_eq!(git(&repo(&ctx), &["rev-parse", &format!("dune/{S2}")]), s2);
+    assert_eq!(git(&repo(&ctx), &["rev-parse", "trunk"]), trunk);
+}
+
+#[tokio::test]
+async fn files_in_the_way_are_seen_by_git_s_closing_line_alone() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut ctx = demo(&dir).await;
+
+    new_worktree(&ctx, S1, "main").await;
+    commit(&worktree(&ctx, S1), "a.txt", "a\n");
+
+    // A git whose refusal is so long that only its closing line is in the stderr tail.
+    let body = format!(
+        "#!/bin/bash\ncase \" $* \" in *' --ff-only '*) \
+         for n in $(seq 1 200); do echo \"\ta-rather-long-file-name-in-the-way-$n.txt\"; done >&2; \
+         echo 'Please move or remove them before you merge.' >&2; exit 1 ;; esac\n\
+         exec '{}' \"$@\"\n",
+        ctx.git.display()
+    );
+
+    ctx.git = script(&dir.path().join("long-git"), &body);
+
+    let Err(MergeRefusal::Dirty(reason)) = merge(&ctx).await else {
+        panic!("the merge was not refused as dirty");
+    };
+
+    assert!(reason.contains("untracked"), "{reason}");
+}
