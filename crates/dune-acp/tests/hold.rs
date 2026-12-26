@@ -10,8 +10,23 @@ const TWO_LINES: &str = r#"echo '{"n":1}'; echo '{"n":2}'; read l; echo '{"id":9
 
 #[test]
 fn a_late_attach_gets_the_replay_then_the_exit() {
-    let holder = start(r#"echo '{"n":1}'; echo '{"n":2}'; echo oops >&2"#, config());
+    // The agent waits for a line before it fails, so the journal is full (and the agent alive)
+    // when the late attach comes, whatever the machine load.
+    let holder = start(
+        r#"echo '{"n":1}'; echo '{"n":2}'; read l; echo oops >&2"#,
+        config(),
+    );
+    let mut early = attach(&holder.sock, 0);
+
+    early.expect();
+    assert_eq!(early.expect()["seq"], 1);
+    assert_eq!(early.expect()["seq"], 2);
+    drop(early);
+
     let mut conn = attach(&holder.sock, 0);
+
+    conn.send("go");
+
     let frames = conn.until_exit();
 
     assert_eq!(
