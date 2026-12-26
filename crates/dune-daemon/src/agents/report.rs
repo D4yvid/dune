@@ -24,7 +24,9 @@ impl Actor {
 
         self.flush(app);
 
-        if self.row.state == name && self.row.error == error {
+        let cleared = self.notice.take().is_some();
+
+        if self.row.state == name && self.row.error == error && !cleared {
             return;
         }
 
@@ -48,7 +50,7 @@ impl Actor {
     /// Publishes the session; the item events gathered so far go first.
     pub(super) fn announce(&mut self, app: &SharedState) {
         self.flush(app);
-        publish(app, Event::SessionUpdated(wire(&self.row, self.engine)));
+        publish(app, Event::SessionUpdated(self.view()));
     }
 
     /// Items changed outside any holder line: saved, and published at the next flush.
@@ -83,7 +85,15 @@ impl Actor {
 
     pub(super) fn session_reply(&self) -> Reply {
         Reply::Session {
-            session: wire(&self.row, self.engine),
+            session: self.view(),
+        }
+    }
+
+    /// The session as the wire shows it now.
+    fn view(&self) -> Session {
+        Session {
+            notice: self.notice.clone(),
+            ..wire(&self.row, self.engine)
         }
     }
 
@@ -162,6 +172,7 @@ pub(crate) fn wire(row: &SessionRow, engine: EngineKind) -> Session {
         title: row.title.clone(),
         state: parse_state(&row.state),
         error: row.error.clone(),
+        notice: None,
         created_at: row.created_at,
         updated_at: row.updated_at,
         mode: parse_mode(&row.mode),

@@ -58,6 +58,11 @@ pub struct Session {
     pub title: String,
     pub state: SessionState,
     pub error: Option<String>,
+    /// A non-error status detail, such as why a start is taking long. Absent when there is
+    /// none.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub notice: Option<String>,
     pub created_at: u64,
     pub updated_at: u64,
     #[serde(default)]

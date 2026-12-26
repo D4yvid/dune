@@ -64,10 +64,10 @@ impl Actor {
     /// Says why a start takes long: it waits for the earlier start of the session.
     pub(super) async fn on_waiting(&mut self, app: &SharedState, generation: u64) {
         if generation == self.generation && matches!(self.link, Link::Connecting) {
-            let note = "waiting for the previous start of this session to finish".to_owned();
+            let note = "waiting for the previous start of this session to finish";
 
-            self.set_state(app, SessionState::Starting, Some(note))
-                .await;
+            self.notice = Some(note.to_owned());
+            self.announce(app);
         }
     }
 

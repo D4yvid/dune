@@ -182,6 +182,7 @@ proptest! {
             title: "t".into(),
             state,
             error: None,
+            notice: None,
             created_at: 1,
             updated_at: 2,
             mode,

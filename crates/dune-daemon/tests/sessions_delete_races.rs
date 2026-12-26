@@ -279,7 +279,8 @@ async fn a_start_that_waits_for_an_earlier_one_says_so() {
     let waiting = events_until(&mut env.client, |event| {
         matches!(event, Event::SessionUpdated(session)
             if session.state == SessionState::Starting
-                && session.error.as_deref().is_some_and(|text| text.contains("previous start")))
+                && session.error.is_none()
+                && session.notice.as_deref().is_some_and(|text| text.contains("previous start")))
     })
     .await;
 

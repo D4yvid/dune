@@ -49,6 +49,8 @@ pub(crate) struct Actor {
     /// Unanswered permission requests: the id as text (as the item has it) to the JSON id.
     pub(super) permissions: HashMap<String, Value>,
     pub(super) waiting: Option<Waiting>,
+    /// A non-error status detail the session shows until its state changes.
+    pub(super) notice: Option<String>,
     pub(super) closing: Option<Closing>,
     /// Item events not published yet.
     pub(super) outbox: Outbox,
@@ -122,6 +124,7 @@ impl Actor {
             reinstruct: seed.instruct,
             permissions: HashMap::new(),
             waiting: None,
+            notice: None,
             closing: None,
             outbox: Outbox::new(timings.flush),
             active: Instant::now(),

@@ -6,7 +6,12 @@ import type { WorkMode } from "./WorkMode";
 /**
  * An agent session; times are unix milliseconds.
  */
-export type Session = { id: string, project_id: string | null, profile_id: string, engine: EngineKind, title: string, state: SessionState, error: string | null, created_at: number, updated_at: number, mode: WorkMode, workdir: string | null, branch: string | null, base: string | null, 
+export type Session = { id: string, project_id: string | null, profile_id: string, engine: EngineKind, title: string, state: SessionState, error: string | null, 
+/**
+ * A non-error status detail, such as why a start is taking long. Absent when there is
+ * none.
+ */
+notice?: string, created_at: number, updated_at: number, mode: WorkMode, workdir: string | null, branch: string | null, base: string | null, 
 /**
  * Unix ms at which a sleeping session wakes.
  */
