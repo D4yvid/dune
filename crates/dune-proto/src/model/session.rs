@@ -98,4 +98,9 @@ pub struct MergeResult {
     pub commit: Option<String>,
     pub conflicts: Vec<String>,
     pub uncommitted: u32,
+    /// What the owner should know about the merge (LFS files stay pointers). Absent when there
+    /// is nothing.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    #[ts(optional, as = "Option<Vec<String>>")]
+    pub warnings: Vec<String>,
 }

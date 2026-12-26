@@ -106,13 +106,15 @@ pub fn import_url(name: &str, url: &str) -> Command {
     }
 }
 
-/// An executable `git` stand-in that runs `body`; `$5` is the clone target.
+/// An executable `git` stand-in that runs `body`; `$target` is the clone target (its last
+/// argument).
 pub fn fake_git(dir: &Path, body: &str) -> PathBuf {
     use std::os::unix::fs::PermissionsExt;
 
     let path = dir.join("git");
+    let script = format!("#!/bin/sh\nfor target; do :; done\n{body}\n");
 
-    std::fs::write(&path, format!("#!/bin/sh\n{body}\n")).unwrap();
+    std::fs::write(&path, script).unwrap();
     std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755)).unwrap();
 
     path

@@ -1,14 +1,16 @@
 //! The spawner for tests and native development: no sandbox, no second user. Agents run as the
 //! daemon's own user, under the same environment allowlist the launcher applies.
 
-use std::ffi::OsString;
+use std::ffi::{OsStr, OsString};
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use dune_launcher::policy::{
     check_clone_url, check_env, check_name, check_session_id, project_dir, worktree_dir,
 };
-use dune_launcher::worktrees::GIT_LIMIT;
+use dune_launcher::projects::CLONE_PROTOCOLS;
+use dune_launcher::sandboxed::GIT_BASE_ARGS;
+use dune_launcher::worktrees::{GIT_ENV, GIT_LIMIT};
 
 use super::direct_fs::{blocking, private_dir};
 use super::direct_run::{READY_LIMIT, RunFailure, SOCKET, lent_env, run, start_holder};
@@ -98,16 +100,19 @@ impl DirectSpawner {
         check_clone_url(url).map_err(|error| SpawnError::BadRequest(error.0))?;
 
         let target = self.new_target(name).await?;
-        let argv = [
-            self.git.as_os_str(),
-            "clone".as_ref(),
-            "--quiet".as_ref(),
-            "--".as_ref(),
-            url.as_ref(),
-            target.as_os_str(),
-        ];
+        // The same guard as every other git dune runs on a project, and https or ssh only,
+        // whatever the URL rewrites to.
+        let mut argv = vec![self.git.as_os_str()];
 
-        match run(&argv, self.clone_limit).await {
+        argv.extend(GIT_BASE_ARGS.iter().map(OsStr::new));
+        argv.extend(["clone", "--quiet", "--"].map(OsStr::new));
+        argv.extend([OsStr::new(url), target.as_os_str()]);
+
+        let mut env = GIT_ENV.to_vec();
+
+        env.push(("GIT_ALLOW_PROTOCOL", CLONE_PROTOCOLS));
+
+        match run(&argv, &env, self.clone_limit).await {
             Ok(()) => Ok(target),
             Err(failure) => {
                 if matches!(failure, RunFailure::TimedOut(_)) {

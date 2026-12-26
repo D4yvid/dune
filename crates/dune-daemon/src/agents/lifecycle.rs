@@ -153,6 +153,11 @@ impl Actor {
         self.save(app, true).await;
         self.set_state(app, SessionState::Idle, None).await;
 
+        if let Some(notice) = self.start_notice.take() {
+            self.notice = Some(notice);
+            self.announce(app);
+        }
+
         let text = waiting.as_mut().and_then(|waiting| waiting.text.take());
 
         match text {

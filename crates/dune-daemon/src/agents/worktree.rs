@@ -1,20 +1,21 @@
 //! Worktree sessions: the worktree a `session.start` with `mode: worktree` makes before its row
 //! exists, and `session.merge`, which brings the session's committed work back into its base.
 
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 
+use dune_launcher::policy::check_branch;
 use dune_launcher::read_small;
 use dune_proto::model::session::{MergeResult, WorkMode};
 use dune_proto::{ErrorCode, Reply};
 use dune_store::projects::ProjectRow;
 
-use super::MergeOutcome;
 use super::connect::delete_session;
-use super::delete::project_folder;
+use super::delete::{folder_name, project_folder};
 use super::manager::bad;
 use super::plan::worktree_base;
 use super::projects::{spawn_failure, unavailable};
 use super::stored::stored;
+use super::{MergeOutcome, SpawnError};
 use crate::server::{Failure, SharedState};
 
 /// The longest `.git/HEAD` read.
@@ -29,6 +30,8 @@ pub(super) struct Placement {
     pub workdir: Option<String>,
     pub branch: Option<String>,
     pub base: Option<String>,
+    /// What the owner should know about the checkout (LFS pointers), for the session's notice.
+    pub notice: Option<String>,
 }
 
 impl Placement {
@@ -68,20 +71,36 @@ pub(super) async fn place(
     };
 
     let spawner = state.spawner.as_deref().ok_or_else(unavailable)?;
-    let made = spawner
-        .create_worktree(&folder, id, &base)
-        .await
-        .map_err(|error| spawn_failure(state, error))?;
-
-    Ok(Placement {
+    let created = spawner.create_worktree(&folder, id, &base).await;
+    let mut placement = Placement {
         folder: Some(folder),
-        workdir: Some(made.workdir.display().to_string()),
-        branch: Some(made.branch),
         base: Some(base),
-    })
+        ..Placement::default()
+    };
+
+    let made = match created {
+        Ok(made) => made,
+        Err(error) => {
+            // A create that timed out or failed midway may have made the worktree (a launcher
+            // that finished after the daemon stopped waiting): it goes again, best effort.
+            // Refused names or a taken place made nothing of this session's.
+            if !matches!(error, SpawnError::BadRequest(_) | SpawnError::Conflict(_)) {
+                unplace(state, id, &placement).await;
+            }
+
+            return Err(spawn_failure(state, error));
+        }
+    };
+
+    placement.workdir = Some(made.workdir.display().to_string());
+    placement.branch = Some(made.branch);
+    placement.notice = (!made.warnings.is_empty()).then(|| made.warnings.join("; "));
+
+    Ok(placement)
 }
 
-/// Removes what [`place`] made for the session `id`, whose row could not be stored.
+/// Removes what [`place`] made (or may have made) for the session `id`, whose create failed
+/// midway or whose row could not be stored.
 pub(super) async fn unplace(state: &SharedState, id: &str, placement: &Placement) {
     let (Some(spawner), Some(_)) = (state.spawner.as_deref(), &placement.base) else {
         return;
@@ -90,13 +109,6 @@ pub(super) async fn unplace(state: &SharedState, id: &str, placement: &Placement
     let made = (placement.folder.as_deref(), placement.base.as_deref());
 
     delete_session(spawner, id, made).await;
-}
-
-/// The folder name of a project path: the name the spawner knows it by.
-pub(super) fn folder_name(path: &str) -> Option<String> {
-    Path::new(path)
-        .file_name()
-        .map(|name| name.to_string_lossy().into_owned())
 }
 
 /// The branch checked out in the project folder, from its `.git/HEAD` (read without following a
@@ -117,11 +129,12 @@ async fn current_branch(project: PathBuf) -> Result<String, Failure> {
     }
 }
 
-/// The branch a `HEAD` file names; `None` for a detached one.
+/// The branch a `HEAD` file names; `None` for a detached one, or for a name git would refuse
+/// (a reftable repo's `HEAD` names `refs/heads/.invalid`).
 fn branch_of(head: &str) -> Option<String> {
     head.trim_end()
         .strip_prefix("ref: refs/heads/")
-        .filter(|name| !name.is_empty())
+        .filter(|name| check_branch(name).is_ok())
         .map(str::to_owned)
 }
 
@@ -141,6 +154,7 @@ pub(crate) async fn merge_session(
 ) -> Result<MergeResult, Failure> {
     let spawner = state.spawner.as_deref().ok_or_else(unavailable)?;
     let (row, _) = stored(state, id).await?;
+    let _merging = state.sessions.begin_merge(id)?;
     let base = worktree_base(&row).ok_or_else(|| bad("only worktree sessions merge"))?;
     let project = project_folder(state, row.project_id)
         .await?
@@ -151,16 +165,13 @@ pub(crate) async fn merge_session(
         .await
         .map_err(|error| spawn_failure(state, error))?;
 
-    for warning in &outcome.warnings {
-        tracing::warn!(session = id, %warning, "merge");
-    }
-
     after_merge(state, &project, &outcome).await;
 
     Ok(MergeResult {
         commit: outcome.commit,
         conflicts: outcome.conflicts,
         uncommitted: outcome.uncommitted,
+        warnings: outcome.warnings,
     })
 }
 
@@ -184,6 +195,9 @@ mod tests {
         );
         assert_eq!(branch_of("ref: refs/heads/\n"), None);
         assert_eq!(branch_of("ref: refs/remotes/origin/main\n"), None);
+        // A reftable repo's HEAD names `refs/heads/.invalid`: no branch git would accept.
+        assert_eq!(branch_of("ref: refs/heads/.invalid\n"), None);
+        assert_eq!(branch_of("ref: refs/heads/a..b\n"), None);
     }
 
     #[test]

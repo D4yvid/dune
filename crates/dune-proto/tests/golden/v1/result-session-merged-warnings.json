@@ -1,0 +1,1 @@
+{"v":1,"seq":41,"ts":1735000000031,"type":"result","data":{"id":"c23","reply":{"kind":"session.merged","result":{"commit":"0123abc","conflicts":[],"uncommitted":0,"warnings":["files tracked with Git LFS are checked out as LFS pointers: git-lfs does not run here"]}}}}

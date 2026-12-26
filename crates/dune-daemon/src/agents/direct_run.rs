@@ -34,10 +34,10 @@ pub fn lent_env() -> Vec<(OsString, OsString)> {
         .collect()
 }
 
-/// `argv` under umask 022 (so the folder it makes is readable), without a git password prompt,
-/// killing its whole process group after `limit`. Its stdout is discarded; a failure carries the
+/// `argv` under umask 022 (so the folder it makes is readable), without a git password prompt and
+/// with `env` added, killing its whole process group after `limit`. Its stdout is discarded; a failure carries the
 /// tail of its stderr, of which at most [`CAPTURE_BYTES`] are ever kept.
-pub async fn run(argv: &[&OsStr], limit: Duration) -> Result<(), RunFailure> {
+pub async fn run(argv: &[&OsStr], env: &[(&str, &str)], limit: Duration) -> Result<(), RunFailure> {
     let mut command = tokio::process::Command::new("sh");
 
     command
@@ -46,6 +46,7 @@ pub async fn run(argv: &[&OsStr], limit: Duration) -> Result<(), RunFailure> {
         .env_clear()
         .envs(lent_env())
         .env("GIT_TERMINAL_PROMPT", "0")
+        .envs(env.iter().copied())
         .current_dir("/")
         .stdin(Stdio::null())
         .stdout(Stdio::null())
@@ -230,9 +231,12 @@ mod tests {
             "-c".as_ref(),
             "sleep 30 & exit 1".as_ref(),
         ];
-        let ran = tokio::time::timeout(Duration::from_secs(5), run(&argv, Duration::from_secs(20)))
-            .await
-            .unwrap();
+        let ran = tokio::time::timeout(
+            Duration::from_secs(5),
+            run(&argv, &[], Duration::from_secs(20)),
+        )
+        .await
+        .unwrap();
 
         assert!(matches!(ran, Err(RunFailure::Other(_))));
     }

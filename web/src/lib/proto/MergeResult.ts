@@ -3,4 +3,9 @@
 /**
  * The outcome of merging a worktree session back.
  */
-export type MergeResult = { commit: string | null, conflicts: Array<string>, uncommitted: number, };
+export type MergeResult = { commit: string | null, conflicts: Array<string>, uncommitted: number, 
+/**
+ * What the owner should know about the merge (LFS files stay pointers). Absent when there
+ * is nothing.
+ */
+warnings?: Array<string>, };

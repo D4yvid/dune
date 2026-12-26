@@ -11,6 +11,7 @@ use tokio::sync::{mpsc, oneshot};
 
 use super::connect::Cancel;
 use super::delete_mark::Deleting;
+use super::merge_mark::MERGING;
 use super::revive;
 pub(crate) use super::routes::handle;
 use super::session::{Actor, Op, Seed};
@@ -73,8 +74,11 @@ pub struct SessionManager {
     live: Mutex<HashMap<String, Entry>>,
     tokens: AtomicU64,
     timings: SessionTimings,
-    /// Sessions being deleted: none gets a task, a prompt or a re-attach meanwhile.
+    /// Sessions being deleted: none gets a task, a prompt, a re-attach or a merge meanwhile.
     deleting: Mutex<HashSet<String>>,
+    /// Sessions being merged: one merge at a time, and no delete meanwhile. Taken after
+    /// `deleting` when both are (`live`, then `deleting`, then `merging`).
+    pub(super) merging: Mutex<HashSet<String>>,
     pub(super) starts: Starts,
 }
 
@@ -86,6 +90,7 @@ impl SessionManager {
             tokens: AtomicU64::new(0),
             timings,
             deleting: Mutex::default(),
+            merging: Mutex::default(),
             starts: Starts::default(),
         }
     }
@@ -94,8 +99,9 @@ impl SessionManager {
         self.deleting.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
-    /// Marks `id` as being deleted; `None` when a delete of it is already running.
-    pub(super) fn begin_delete(&self, id: &str) -> Option<Deleting<'_>> {
+    /// Marks `id` as being deleted; refused (with the reason) while a delete or a merge of it
+    /// runs.
+    pub(super) fn begin_delete(&self, id: &str) -> Result<Deleting<'_>, &'static str> {
         // The `live` lock first, as in `admit`: a task created before the mark is in the map by
         // now, and none is created after it.
         let _live = self.live();
@@ -105,11 +111,15 @@ impl SessionManager {
         // (no path takes the starts lock and then the mark).
         let mut marks = self.marked();
 
-        if !marks.insert(id.to_owned()) {
-            return None;
+        if self.merges().contains(id) {
+            return Err(MERGING);
         }
 
-        Some(Deleting::new(self, id, self.starts.raise_delete(id)))
+        if !marks.insert(id.to_owned()) {
+            return Err(DELETING);
+        }
+
+        Ok(Deleting::new(self, id, self.starts.raise_delete(id)))
     }
 
     /// Registers a start of `id`'s agent (see [`Starts`]).

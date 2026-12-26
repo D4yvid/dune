@@ -83,6 +83,11 @@ fn result_session_merged() {
 }
 
 #[test]
+fn result_session_merged_with_warnings() {
+    assert_envelope_roundtrip("result-session-merged-warnings.json");
+}
+
+#[test]
 fn result_project_env() {
     assert_envelope_roundtrip("result-project-env.json");
 }

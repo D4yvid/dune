@@ -6,8 +6,8 @@ mod support;
 
 use std::path::Path;
 
-use dune_proto::ErrorCode;
 use dune_proto::model::session::WorkMode;
+use dune_proto::{Command, ErrorCode};
 use support::sessions_env::*;
 use support::worktree_env::*;
 
@@ -162,4 +162,59 @@ async fn a_created_project_has_a_first_commit_on_main() {
 
     assert_eq!(git(&folder, &["branch", "--show-current"]), "main");
     assert_eq!(git(&folder, &["rev-list", "--count", "main"]), "1");
+}
+
+/// `session.start` of a project-root session of `project` with `mode` and `base`.
+fn start_with(project: &str, mode: Option<WorkMode>, base: Option<&str>) -> Command {
+    let mut command = start_command(None, Some(project));
+
+    if let Command::SessionStart {
+        mode: wanted,
+        base: from,
+        ..
+    } = &mut command
+    {
+        *wanted = mode;
+        *from = base.map(str::to_owned);
+    }
+
+    command
+}
+
+#[tokio::test]
+async fn a_base_on_a_project_root_start_is_a_bad_request() {
+    let mut env = env().await;
+    let alpha = project(&mut env.client, "alpha").await;
+    let command = start_with(&alpha, Some(WorkMode::ProjectRoot), Some("main"));
+
+    assert_eq!(
+        refused(&mut env.client, command).await,
+        (
+            ErrorCode::BadRequest,
+            "only a worktree session has a base".to_owned()
+        )
+    );
+    assert!(listed(&mut env.client).await.is_empty());
+}
+
+#[tokio::test]
+async fn an_unknown_mode_is_a_bad_request() {
+    let mut env = env().await;
+    let alpha = project(&mut env.client, "alpha").await;
+    let command = start_with(&alpha, Some(WorkMode::Unknown), None);
+
+    assert_eq!(
+        refused(&mut env.client, command).await,
+        (ErrorCode::BadRequest, "unknown session mode".to_owned())
+    );
+    assert!(listed(&mut env.client).await.is_empty());
+}
+
+#[tokio::test]
+async fn a_worktree_start_shows_its_checkout_warnings() {
+    let mut env = env().await;
+    let session = lfs_worktree_session(&mut env).await;
+    let notice = session.notice.unwrap_or_default();
+
+    assert!(notice.contains("LFS"), "{notice:?}");
 }

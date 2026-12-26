@@ -24,6 +24,7 @@ pub mod instructions;
 mod launcher;
 mod lifecycle;
 pub(crate) mod manager;
+mod merge_mark;
 mod outbox;
 
 mod message;

@@ -41,7 +41,7 @@ fn a_task_made_before_the_mark_is_there_for_the_delete_to_close() {
     let _mark = manager.begin_delete("s_1").unwrap();
 
     assert!(manager.lookup("s_1").is_some());
-    assert!(manager.begin_delete("s_1").is_none());
+    assert!(manager.begin_delete("s_1").is_err());
 }
 
 #[test]

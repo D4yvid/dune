@@ -51,6 +51,8 @@ pub(crate) struct Actor {
     pub(super) waiting: Option<Waiting>,
     /// A non-error status detail the session shows until its state changes.
     pub(super) notice: Option<String>,
+    /// The notice to show once the agent is up (a new worktree's checkout warnings).
+    pub(super) start_notice: Option<String>,
     pub(super) closing: Option<Closing>,
     /// Item events not published yet.
     pub(super) outbox: Outbox,
@@ -125,6 +127,7 @@ impl Actor {
             permissions: HashMap::new(),
             waiting: None,
             notice: None,
+            start_notice: seed.notice,
             closing: None,
             outbox: Outbox::new(timings.flush),
             active: Instant::now(),

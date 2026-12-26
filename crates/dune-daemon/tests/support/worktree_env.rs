@@ -92,3 +92,15 @@ pub async fn after_a_pwd(client: &mut WsClient) -> Session {
 
     session
 }
+
+/// A worktree session of the new project `alpha`, whose `main` tracks `*.bin` with Git LFS.
+pub async fn lfs_worktree_session(env: &mut Env) -> Session {
+    let alpha = project(&mut env.client, "alpha").await;
+    let folder = env.root.path().join("alpha");
+
+    std::fs::write(folder.join(".gitattributes"), "*.bin filter=lfs\n").unwrap();
+    git(&folder, &["add", ".gitattributes"]);
+    git(&folder, &["commit", "-q", "-m", "lfs"]);
+
+    started(&mut env.client, worktree_start(Some(&alpha), None, None)).await
+}

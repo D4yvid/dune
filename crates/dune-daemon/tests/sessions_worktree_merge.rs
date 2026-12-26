@@ -47,6 +47,7 @@ async fn merge_brings_the_sessions_commits_into_the_base() {
                 commit: None,
                 conflicts: Vec::new(),
                 uncommitted: 0,
+                warnings: Vec::new(),
             }
         }
     );
@@ -69,10 +70,15 @@ async fn a_merge_into_a_dirty_base_is_a_conflict() {
     git(&tree, &["commit", "-qam", "session"]);
     std::fs::write(folder.join("work.txt"), "owner edits\n").unwrap();
 
+    let before = git(&folder, &["rev-parse", "main"]);
     let (code, message) = refused(&mut env.client, merge_command(&session.id)).await;
 
     assert_eq!(code, ErrorCode::Conflict, "{message}");
-    assert!(!message.is_empty());
+    assert_eq!(
+        message,
+        "the project folder has uncommitted changes on main"
+    );
+    assert_eq!(git(&folder, &["rev-parse", "main"]), before);
     assert_eq!(
         std::fs::read_to_string(folder.join("work.txt")).unwrap(),
         "owner edits\n"
@@ -152,4 +158,26 @@ async fn a_worktree_start_cancelled_by_a_delete_leaves_no_worktree() {
         ""
     );
     assert!(listed(&mut env.client).await.is_empty());
+}
+
+#[tokio::test]
+async fn a_merge_says_that_lfs_files_stay_pointers() {
+    let mut env = env().await;
+    let session = lfs_worktree_session(&mut env).await;
+    let tree = worktree(&env, "alpha", &session.id);
+
+    std::fs::write(tree.join("work.txt"), "work\n").unwrap();
+    git(&tree, &["add", "work.txt"]);
+    git(&tree, &["commit", "-q", "-m", "work"]);
+
+    let result = match ask(&mut env.client, "merge", merge_command(&session.id)).await {
+        Reply::SessionMerged { result } => result,
+        other => panic!("expected a merge, got {other:?}"),
+    };
+
+    assert!(result.commit.is_some());
+    assert!(
+        result.warnings.iter().any(|w| w.contains("LFS")),
+        "{result:?}"
+    );
 }

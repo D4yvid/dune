@@ -1,7 +1,8 @@
 //! The spawner doubles' shared forwarding.
 
-/// The `Spawner` methods but `spawn_holder` that go straight to `self.inner`.
-macro_rules! forward_rest {
+/// The `Spawner` methods but `spawn_holder` and the worktree calls that go straight to
+/// `self.inner`.
+macro_rules! forward_base {
     () => {
         fn create_project<'a>(
             &'a self,
@@ -25,6 +26,16 @@ macro_rules! forward_rest {
         fn kill_holder<'a>(&'a self, session: &'a str) -> dune_daemon::agents::SpawnFuture<'a, ()> {
             self.inner.kill_holder(session)
         }
+        fn projects_root(&self) -> Option<&std::path::Path> {
+            self.inner.projects_root()
+        }
+    };
+}
+
+/// The `Spawner` methods but `spawn_holder` that go straight to `self.inner`.
+macro_rules! forward_rest {
+    () => {
+        forward_base!();
         fn create_worktree<'a>(
             &'a self,
             project: &'a str,
@@ -41,9 +52,6 @@ macro_rules! forward_rest {
             into: Option<&'a str>,
         ) -> dune_daemon::agents::SpawnFuture<'a, dune_daemon::agents::MergeOutcome> {
             self.inner.merge_worktree(project, session, base, into)
-        }
-        fn projects_root(&self) -> Option<&std::path::Path> {
-            self.inner.projects_root()
         }
     };
 }

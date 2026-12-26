@@ -6,12 +6,10 @@ use dune_launcher::policy::worktree_branch;
 use dune_proto::{ErrorCode, Event, Reply};
 use dune_store::{projects, sessions};
 
-use super::manager::DELETING;
 use super::plan::worktree_base;
 use super::projects::{spawn_failure, unavailable};
 use super::routes::close_with;
 use super::stored::stored;
-use super::worktree::folder_name;
 use crate::server::{Failure, SharedState};
 
 /// Deletes the stored session `id`. A failure of the spawner leaves the row (closed), so a
@@ -23,7 +21,7 @@ pub(super) async fn delete(state: &SharedState, id: &str) -> Result<Reply, Failu
     let mut marked = state
         .sessions
         .begin_delete(id)
-        .ok_or_else(|| Failure::new(ErrorCode::Conflict, DELETING))?;
+        .map_err(|reason| Failure::new(ErrorCode::Conflict, reason))?;
 
     let base = worktree_base(&row);
     let project = project_folder(state, row.project_id).await?;
@@ -64,6 +62,13 @@ pub(super) async fn project_folder(
         .map_err(|error| Failure::internal(&error))?;
 
     Ok(project.and_then(|project| folder_name(&project.path)))
+}
+
+/// The folder name of a project path: the name the spawner knows it by.
+pub(super) fn folder_name(path: &str) -> Option<String> {
+    std::path::Path::new(path)
+        .file_name()
+        .map(|name| name.to_string_lossy().into_owned())
 }
 
 /// Removes the row and its transcript, and announces it.

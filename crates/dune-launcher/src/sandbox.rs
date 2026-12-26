@@ -6,6 +6,8 @@
 use std::ffi::OsString;
 use std::path::{Path, PathBuf};
 
+use crate::protocol::SpawnHolder;
+
 /// Where the work dir appears inside the sandbox.
 pub const SANDBOX_WORK: &str = "/work";
 
@@ -25,6 +27,20 @@ const ETC_FILES: [&str; 6] = [
 /// The work dir the sandbox shows for `project`, or for a projectless session.
 pub fn sandbox_work_dir(project: Option<&str>) -> PathBuf {
     Path::new(SANDBOX_WORK).join(project.unwrap_or("scratch"))
+}
+
+/// The work dir of a session's worktree, as the sandbox shows it.
+pub fn sandbox_worktree_dir(project: &str, session: &str) -> PathBuf {
+    Path::new(SANDBOX_WORKTREES).join(project).join(session)
+}
+
+/// The work dir the agent of `request` sees: its worktree, its project or its scratch dir. The
+/// sandbox of its holder (`SandboxSpec::work_dir`) shows the same path.
+pub fn sandbox_work_dir_for(request: &SpawnHolder) -> PathBuf {
+    match (&request.project, request.worktree) {
+        (Some(project), true) => sandbox_worktree_dir(project, &request.session),
+        (project, _) => sandbox_work_dir(project.as_deref()),
+    }
 }
 
 /// What the session works in.
@@ -80,9 +96,7 @@ impl SandboxSpec {
                 sandbox_work_dir(Some(name))
             }
             WorkDir::Scratch { .. } => sandbox_work_dir(None),
-            WorkDir::Worktree { name, session, .. } => {
-                Path::new(SANDBOX_WORKTREES).join(name).join(session)
-            }
+            WorkDir::Worktree { name, session, .. } => sandbox_worktree_dir(name, session),
         }
     }
 
@@ -207,5 +221,74 @@ impl Argv {
         self.word("--setenv");
         self.word(key);
         self.0.push(value.into());
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::collections::BTreeMap;
+
+    use super::*;
+    use crate::protocol::EngineKind;
+
+    fn request(project: Option<&str>, worktree: bool) -> SpawnHolder {
+        SpawnHolder {
+            session: "s_0000000000000001".into(),
+            engine_argv: vec!["dune".into()],
+            engine_kind: EngineKind::Acp,
+            project: project.map(str::to_owned),
+            account: None,
+            env: BTreeMap::new(),
+            worktree,
+        }
+    }
+
+    fn spec(work: WorkDir) -> SandboxSpec {
+        SandboxSpec {
+            agent_user: "dune-agent".into(),
+            agent_home: "/home/dune-agent".into(),
+            dune_bin: "/usr/local/bin/dune".into(),
+            work,
+            account: None,
+            setenv: Vec::new(),
+        }
+    }
+
+    #[test]
+    fn the_agent_sees_the_work_dir_its_sandbox_shows() {
+        let session = "s_0000000000000001".to_owned();
+        let cases = [
+            (
+                request(Some("alpha"), true),
+                WorkDir::Worktree {
+                    git_dir: "/p/alpha/.git".into(),
+                    source: "/p/.dune-worktrees/alpha/s".into(),
+                    name: "alpha".into(),
+                    session,
+                },
+            ),
+            (
+                request(Some("alpha"), false),
+                WorkDir::Project {
+                    source: "/p/alpha".into(),
+                    name: "alpha".into(),
+                },
+            ),
+            (
+                request(None, false),
+                WorkDir::Scratch {
+                    source: "/s".into(),
+                },
+            ),
+        ];
+
+        for (request, work) in cases {
+            assert_eq!(sandbox_work_dir_for(&request), spec(work).work_dir());
+        }
+
+        assert_eq!(
+            sandbox_work_dir_for(&request(Some("alpha"), true)),
+            Path::new("/work/.dune-worktrees/alpha/s_0000000000000001")
+        );
     }
 }

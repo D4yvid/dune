@@ -57,6 +57,8 @@ pub(crate) struct Seed {
     pub live: bool,
     /// The live holder's agent still owes the harness rule.
     pub instruct: bool,
+    /// A notice the session shows once its agent is up (a new worktree's checkout warnings).
+    pub notice: Option<String>,
 }
 
 /// Results of work the task started, tagged with the connection generation they belong to (moe

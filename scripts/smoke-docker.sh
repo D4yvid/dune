@@ -193,6 +193,9 @@ check_launcher
 # shellcheck source=scripts/smoke-docker-agents.sh
 . scripts/smoke-docker-agents.sh
 check_agents
+# shellcheck source=scripts/smoke-docker-worktrees.sh
+. scripts/smoke-docker-worktrees.sh
+check_worktrees
 
 echo "==> the entrypoint refuses agent ids of root or of the dune user"
 for ids in DUNE_UID=0 DUNE_UID=900 DUNE_GID=900; do

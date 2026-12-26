@@ -62,13 +62,10 @@ impl DirectSpawner {
             .await
             .map_err(spawn_error)?;
 
-        for warning in created.warnings {
-            tracing::warn!(session, %warning, "worktree checkout");
-        }
-
         Ok(WorktreeHandle {
             workdir: run.paths().worktree(session),
             branch: created.branch,
+            warnings: created.warnings,
         })
     }
 

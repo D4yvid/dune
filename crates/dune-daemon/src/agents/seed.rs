@@ -146,6 +146,7 @@ pub(super) async fn create(
         items: Vec::new(),
         live: false,
         instruct: false,
+        notice: placement.notice,
     })
 }
 
@@ -186,6 +187,7 @@ pub(super) async fn load(state: &SharedState, id: &str) -> Result<Seed, Failure>
         project,
         live: false,
         instruct: false,
+        notice: None,
     })
 }
 

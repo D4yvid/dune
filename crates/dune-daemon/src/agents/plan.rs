@@ -6,10 +6,10 @@ use serde_json::json;
 
 use super::HolderRequest;
 use super::connect::Plan;
+use super::delete::folder_name;
 use super::instructions::instructions;
 use super::profiles::{engine_argv, engine_kind};
 use super::seed::corrupt;
-use super::worktree::folder_name;
 use dune_store::sessions::SessionRow;
 
 use super::session::Actor;

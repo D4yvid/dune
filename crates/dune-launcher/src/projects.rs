@@ -95,7 +95,7 @@ pub async fn create(ctx: &Context, name: &str) -> Reply {
 }
 
 /// The protocols a clone may use, whatever the URL rewrites to: no `file`, `ext` or `git`.
-const CLONE_PROTOCOLS: &str = "https:ssh";
+pub const CLONE_PROTOCOLS: &str = "https:ssh";
 
 /// CA bundle variables the clone takes from the launcher, and where their files may be: paths the
 /// sandbox binds read-only.

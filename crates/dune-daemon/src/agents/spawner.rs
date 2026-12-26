@@ -52,6 +52,8 @@ pub struct WorktreeHandle {
     pub workdir: PathBuf,
     /// Its branch, `dune/<session>`.
     pub branch: String,
+    /// What the owner should know about the checkout (LFS pointers).
+    pub warnings: Vec<String>,
 }
 
 /// What a merge of a worktree session did; the launcher's own answer.
