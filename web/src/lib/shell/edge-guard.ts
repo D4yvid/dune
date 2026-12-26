@@ -45,11 +45,12 @@ export function installEdgeGuard(win: Window = window): () => void {
     begun.target.closest<HTMLElement>(TAPPABLE)?.click();
   };
 
-  win.addEventListener('touchstart', onStart, { passive: false });
-  win.addEventListener('touchend', onEnd);
+  // Capture: a component that stops a touch's propagation must not let the browser's swipe start.
+  win.addEventListener('touchstart', onStart, { passive: false, capture: true });
+  win.addEventListener('touchend', onEnd, { capture: true });
 
   return () => {
-    win.removeEventListener('touchstart', onStart);
-    win.removeEventListener('touchend', onEnd);
+    win.removeEventListener('touchstart', onStart, { capture: true });
+    win.removeEventListener('touchend', onEnd, { capture: true });
   };
 }
