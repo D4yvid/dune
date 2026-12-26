@@ -14,7 +14,7 @@ use tokio::net::UnixListener;
 use crate::gitargs::unaudited_git_warning;
 use crate::policy::{check_users, root_is_host_root};
 use crate::supervise::{ServeSpec, StopSignal, check_serve_args, serve_home};
-use crate::users::{find_program, lookup_user, mcp_dir_owner};
+use crate::users::{find_program, lookup_user, make_mcp_dir, mcp_dir_owner};
 use crate::{Context, Holders, Identity, Pending, server, supervise};
 
 /// The launcher's settings (`dune launcher --help`).
@@ -63,7 +63,7 @@ pub async fn run(config: LauncherConfig) -> io::Result<()> {
     // reachable. The socket dir and the socket get their modes explicitly.
     let listener = bind_socket(&config.socket, ctx.serve.gid)?;
 
-    make_mcp_dir(&config.mcp_dir, &ctx.serve, &ctx.agent)?;
+    make_mcp_dir(&config.mcp_dir, mcp_dir_owner(&ctx.serve, &ctx.agent))?;
 
     // Everything started from here (serve, holders, git) creates private files by default.
     rustix::process::umask(rustix::fs::Mode::from_raw_mode(0o077));
@@ -188,21 +188,6 @@ fn bind_socket(socket: &Path, group: u32) -> io::Result<UnixListener> {
 fn restrict(path: &Path, group: u32, mode: u32) -> io::Result<()> {
     rustix::fs::chown(path, Some(Uid::ROOT), Some(Gid::from_raw(group)))?;
     std::fs::set_permissions(path, Permissions::from_mode(mode))
-}
-
-/// Creates the MCP socket folder for serve (owner) and the agents (group, setgid, so the socket
-/// the daemon makes there gets the agent group). Other users get nothing.
-fn make_mcp_dir(dir: &Path, serve: &Identity, agent: &Identity) -> io::Result<()> {
-    let owner = mcp_dir_owner(serve, agent);
-
-    std::fs::create_dir_all(dir)?;
-    rustix::fs::chown(
-        dir,
-        Some(Uid::from_raw(owner.uid)),
-        Some(Gid::from_raw(owner.gid)),
-    )?;
-
-    std::fs::set_permissions(dir, Permissions::from_mode(owner.mode))
 }
 
 /// A socket left by an earlier launcher is removed; anything else at the path is an error.

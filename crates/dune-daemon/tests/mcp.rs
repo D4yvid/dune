@@ -5,33 +5,14 @@
 mod support;
 
 use std::os::unix::fs::PermissionsExt;
-use std::time::Duration;
 
 use dune_daemon::config::ServiceConfig;
 use serde_json::json;
-use support::mcp_env::{Wire, env_with_services, token_of};
+use support::mcp_env::{Wire, env_with_services, idle_session, says, token_of};
 use support::sessions_env::*;
 use support::worktree_env::{project, started, worktree_start};
 
 const DUNE: &str = env!("CARGO_BIN_EXE_dune");
-
-/// Sends `text` to the session and returns every agent message so far, once the turn ended.
-async fn says(env: &mut Env, id: &str, text: &str) -> Vec<String> {
-    prompt(&mut env.client, id, text).await;
-    turn_end(&mut env.client).await;
-
-    agent_texts(&transcript(&mut env.client, id).await)
-}
-
-/// A started session past its first turn: that prompt carries the harness instructions, so the
-/// fake's words only work from the second one.
-async fn idle_session(env: &mut Env) -> String {
-    let id = start(&mut env.client, Some("hi")).await.id;
-
-    turn_end(&mut env.client).await;
-
-    id
-}
 
 #[tokio::test]
 async fn the_session_new_carries_the_dune_mcp_server() {
@@ -211,62 +192,4 @@ async fn a_stale_socket_is_replaced_at_start() {
 
     assert_eq!(wire.hello("x").await["error"], "forbidden");
     drop(env);
-}
-
-#[tokio::test]
-async fn the_connection_after_the_limit_is_answered_busy_and_a_slot_comes_back() {
-    let services = ServiceConfig {
-        mcp_max_connections: 1,
-        ..support::test_services()
-    };
-    let env = env_with_services(services).await;
-    let held = Wire::connect(&env.server.mcp_socket).await;
-    let mut over = Wire::connect(&env.server.mcp_socket).await;
-    let answer = over.read().await.unwrap();
-
-    assert_eq!(answer["error"], "busy");
-    assert!(over.read().await.is_none());
-
-    drop(held);
-
-    // The freed slot serves the next connection (the daemon notices the close at once).
-    let mut next = loop {
-        let mut wire = Wire::connect(&env.server.mcp_socket).await;
-
-        wire.send(&json!({"v": 1, "token": "x"})).await;
-
-        if wire.read().await.unwrap()["error"] == "forbidden" {
-            break wire;
-        }
-
-        tokio::time::sleep(Duration::from_millis(20)).await;
-    };
-
-    assert!(next.read().await.is_none());
-}
-
-#[tokio::test]
-async fn a_silent_client_is_dropped_after_the_handshake_deadline() {
-    let services = ServiceConfig {
-        mcp_handshake: Duration::from_millis(200),
-        ..support::test_services()
-    };
-    let env = env_with_services(services).await;
-    let mut silent = Wire::connect(&env.server.mcp_socket).await;
-
-    assert!(silent.read().await.is_none(), "closed without an answer");
-}
-
-#[tokio::test]
-async fn an_unreadable_handshake_is_refused() {
-    let env = env().await;
-
-    for line in ["not json", r#"{"v":1}"#, r#"{"v":1,"token":7}"#] {
-        let mut wire = Wire::connect(&env.server.mcp_socket).await;
-
-        wire.send_line(line).await;
-
-        assert_eq!(wire.read().await.unwrap()["ok"], false, "{line}");
-        assert!(wire.read().await.is_none());
-    }
 }

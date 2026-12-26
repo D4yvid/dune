@@ -5,7 +5,9 @@ use std::os::unix::fs::PermissionsExt;
 use std::path::PathBuf;
 
 use dune_launcher::Identity;
-use dune_launcher::users::{DirOwner, find_program, lookup_home, lookup_user, mcp_dir_owner};
+use dune_launcher::users::{
+    DirOwner, find_program, lookup_home, lookup_user, make_mcp_dir, mcp_dir_owner,
+};
 
 const PASSWD: &str = "root:x:0:0:root:/root:/bin/sh\n\
     dune:x:900:900::/var/lib/dune:/sbin/nologin\n\
@@ -69,5 +71,43 @@ fn the_mcp_dir_is_owned_by_serve_with_the_agent_group_setgid() {
             gid: 1001,
             mode: 0o2750
         }
+    );
+}
+
+fn mine() -> DirOwner {
+    DirOwner {
+        uid: rustix::process::geteuid().as_raw(),
+        gid: rustix::process::getegid().as_raw(),
+        mode: 0o2750,
+    }
+}
+
+#[test]
+fn make_mcp_dir_applies_the_owner_and_mode_to_the_folder() {
+    let root = tempfile::tempdir().unwrap();
+    let dir = root.path().join("run/dune-mcp");
+
+    make_mcp_dir(&dir, mine()).unwrap();
+
+    let meta = std::fs::metadata(&dir).unwrap();
+
+    assert_eq!(meta.permissions().mode() & 0o7777, 0o2750);
+}
+
+#[test]
+fn make_mcp_dir_refuses_a_symlink_at_the_path() {
+    let root = tempfile::tempdir().unwrap();
+    let target = root.path().join("elsewhere");
+    let link = root.path().join("dune-mcp");
+
+    std::fs::create_dir(&target).unwrap();
+    std::fs::set_permissions(&target, std::fs::Permissions::from_mode(0o755)).unwrap();
+    std::os::unix::fs::symlink(&target, &link).unwrap();
+
+    assert!(make_mcp_dir(&link, mine()).is_err());
+    assert_eq!(
+        std::fs::metadata(&target).unwrap().permissions().mode() & 0o7777,
+        0o755,
+        "the target was changed"
     );
 }

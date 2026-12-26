@@ -75,7 +75,7 @@ pub async fn start(
 ) -> anyhow::Result<Bound<impl Future<Output = anyhow::Result<()>>>> {
     let state = open_state(&config).await?;
     // Bound before the sessions reattach, so an agent that starts at once finds the socket.
-    let background = services::start(&state);
+    let background = services::start(&state)?;
 
     // Sessions whose holders outlived the last run go on where they were.
     tokio::spawn(crate::agents::reattach_all(Arc::clone(&state)));

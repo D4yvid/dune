@@ -77,6 +77,7 @@ impl ServeArgs {
             Some(path) => path,
             None => std::env::current_exe().context("cannot find the dune binary")?,
         };
+        let mcp_required = self.launcher.is_some();
         let mcp_socket = self.mcp_socket.or_else(|| {
             self.launcher
                 .is_some()
@@ -105,6 +106,7 @@ impl ServeArgs {
                 mcp_socket,
                 dune_bin,
                 agent_user: self.agent_user,
+                mcp_required,
                 ..ServiceConfig::default()
             },
         })

@@ -10,12 +10,11 @@ use tokio::net::UnixStream;
 use tokio::net::unix::OwnedWriteHalf;
 use tokio::sync::OwnedSemaphorePermit;
 
+use super::reply::{LINE_MAX, tool_reply};
 use super::token::token_hash;
 use super::tools;
 use crate::server::SharedState;
 
-/// The longest line either side may send.
-const LINE_MAX: usize = 1024 * 1024;
 /// How long a reply may take to leave: a client that never reads is dropped.
 const WRITE_LIMIT: Duration = Duration::from_secs(30);
 
@@ -149,20 +148,20 @@ async fn requests(
     hash: &str,
 ) {
     loop {
-        let bytes = match read_line(reader).await {
-            Ok(Line::Text(bytes)) => bytes,
-            Ok(Line::TooLong) => {
-                refuse(writer, "bad_request", "the line is over 1 MiB").await;
-
-                return;
-            }
-            Ok(Line::Eof) | Err(_) => return,
+        // A line over the limit has no usable id: the connection just closes.
+        let Ok(Line::Text(bytes)) = read_line(reader).await else {
+            return;
         };
 
         let session = match lookup(state, hash).await {
             Ok(Some(session)) => session,
             Ok(None) => {
-                refuse(writer, "forbidden", "the token is no longer valid").await;
+                // On the request wire, so the bridge reports the reason, not a lost connection.
+                let id = serde_json::from_slice::<Value>(&bytes)
+                    .map_or(Value::Null, |v| v["id"].clone());
+                let text = "forbidden: the token is no longer valid";
+
+                let _ = reply(writer, &tool_reply(&id, false, text)).await;
 
                 return;
             }
@@ -183,17 +182,17 @@ async fn requests(
 
 async fn answer(state: &SharedState, session: &SessionRow, bytes: &[u8]) -> Value {
     let Ok(request) = serde_json::from_slice::<Value>(bytes) else {
-        return json!({"id": null, "ok": false, "text": "the request is not JSON"});
+        return tool_reply(&Value::Null, false, "the request is not JSON");
     };
 
-    let id = request["id"].clone();
+    let id = &request["id"];
     let Some(tool) = request["tool"].as_str() else {
-        return json!({"id": id, "ok": false, "text": "the request has no tool"});
+        return tool_reply(id, false, "the request has no tool");
     };
 
     match tools::dispatch(state, session, tool, request["args"].clone()).await {
-        Ok(text) => json!({"id": id, "ok": true, "text": text}),
-        Err(text) => json!({"id": id, "ok": false, "text": text}),
+        Ok(text) => tool_reply(id, true, &text),
+        Err(text) => tool_reply(id, false, &text),
     }
 }
 

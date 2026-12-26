@@ -11,7 +11,9 @@ use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
 use tokio::net::UnixStream;
 use tokio::net::unix::{OwnedReadHalf, OwnedWriteHalf};
 
-use super::sessions_env::{Env, connect, fake_profile, spawner};
+use super::sessions_env::{
+    Env, agent_texts, connect, fake_profile, prompt, spawner, start, transcript, turn_end,
+};
 use super::{Setup, start_in};
 
 /// How long a test waits for the daemon to answer or close.
@@ -39,6 +41,24 @@ pub async fn env_with_services(services: ServiceConfig) -> Env {
     connect(server, root, state).await
 }
 
+/// Sends `text` to the session and returns every agent message so far, once the turn ended.
+pub async fn says(env: &mut Env, id: &str, text: &str) -> Vec<String> {
+    prompt(&mut env.client, id, text).await;
+    turn_end(&mut env.client).await;
+
+    agent_texts(&transcript(&mut env.client, id).await)
+}
+
+/// A started session past its first turn: that prompt carries the harness instructions, so the
+/// fake's words only work from the second one.
+pub async fn idle_session(env: &mut Env) -> String {
+    let id = start(&mut env.client, Some("hi")).await.id;
+
+    turn_end(&mut env.client).await;
+
+    id
+}
+
 /// A connection to the daemon's MCP socket.
 pub struct Wire {
     reader: BufReader<OwnedReadHalf>,
@@ -61,6 +81,11 @@ impl Wire {
             .write_all(format!("{line}\n").as_bytes())
             .await
             .unwrap();
+    }
+
+    /// Writes `bytes`; `false` when the daemon has closed the connection.
+    pub async fn try_write(&mut self, bytes: &[u8]) -> bool {
+        self.writer.write_all(bytes).await.is_ok()
     }
 
     pub async fn send(&mut self, message: &Value) {

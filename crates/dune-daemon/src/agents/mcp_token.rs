@@ -66,9 +66,7 @@ impl Actor {
     }
 
     /// Ends the session's token: no agent can call the daemon with it any more.
-    pub(super) async fn clear_token(&mut self, app: &SharedState) {
-        self.row.mcp_token_hash = None;
-
+    pub(super) async fn clear_token(&self, app: &SharedState) {
         let slot = TokenSlot {
             app: app.clone(),
             session: self.row.id.clone(),

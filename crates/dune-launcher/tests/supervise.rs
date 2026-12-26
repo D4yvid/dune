@@ -78,10 +78,18 @@ fn a_launcher_flag_among_the_serve_args_is_refused() {
         os(&["--launcher", "/tmp/x"]),
         os(&["--launcher=/tmp/x"]),
         os(&["--fixtures", "--launcher"]),
+        os(&["--mcp-socket", "/tmp/x"]),
+        os(&["--mcp-socket=/tmp/x"]),
     ] {
         let error = check_serve_args(&args).unwrap_err();
 
-        assert!(error.contains("--launcher"), "{error}");
+        let flag = if args.iter().any(|arg| arg.to_string_lossy().contains("mcp")) {
+            "--mcp-socket"
+        } else {
+            "--launcher"
+        };
+
+        assert!(error.contains(flag), "{error}");
     }
 }
 

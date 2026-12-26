@@ -156,6 +156,7 @@ async fn connect(
         Err(error) => {
             // The holder runs, but this daemon cannot reach it: stop it, so it does not linger.
             stop_holder(spawner.as_ref(), &session).await;
+            plan.token.clear().await;
 
             return Err(ConnectError::Agent(format!(
                 "cannot attach to the agent: {error}"
@@ -177,6 +178,7 @@ async fn connect(
         Err(error) => {
             // An agent that refused stays up in its holder; stop it so a retry can respawn.
             client.kill();
+            plan.token.clear().await;
 
             Err(failed_open(error, &mut events).await)
         }

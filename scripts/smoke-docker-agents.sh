@@ -110,6 +110,22 @@ check_agent_session() {
     && test ! -e /proc/$agent/root/var/lib/dune" \
     || { echo "smoke failed: the agent is not sandboxed to its project" >&2; exit 1; }
   echo "holder $holder runs as uid $DUNE_UID; agent $agent is sandboxed"
+  check_agent_mcp
+}
+
+# The agent's `dune mcp` runs in the real sandbox as the agent user, reaches the daemon's
+# socket through the read-only setgid bind of /run/dune-mcp, and searches its project.
+check_agent_mcp() {
+  local word=mcpsmokeword
+
+  echo "==> the agent's dune mcp server answers from inside the sandbox"
+  in_dune -u dune-agent dune sh -c "printf '$word is here\n' > /work/smoke-agents/README.md"
+  printf '%s\n' "{\"kind\":\"session.prompt\",\"session_id\":\"$session_id\",\"text\":\"mcp search {\\\"pattern\\\":\\\"$word\\\"}\"}" \
+    | agent_client >/dev/null
+  wait_transcript "$session_id" \
+    "any(.[]; .kind == \"agent\" and (.text | test(\"README.md:[0-9]+:$word\")))" \
+    "dune mcp did not find the README word"
+  echo "dune mcp searched the project from inside the sandbox"
 }
 
 # A restart of dune serve in the middle of a turn loses and repeats nothing.

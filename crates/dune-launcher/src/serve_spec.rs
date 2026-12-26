@@ -68,19 +68,22 @@ pub fn serve_home(data_dir: Option<&Path>, passwd: &str, serve_user: &str) -> Op
         .or_else(|| lookup_home(passwd, serve_user))
 }
 
-/// The launcher passes `--launcher` to serve itself; one among the serve arguments is refused.
+/// Flags the launcher sets for serve itself (the socket flag by environment): one among the
+/// serve arguments is refused.
+const RESERVED: [&str; 2] = ["--launcher", "--mcp-socket"];
+
 pub fn check_serve_args(args: &[OsString]) -> Result<(), String> {
-    let given = args.iter().any(|arg| {
+    for arg in args {
         let arg = arg.to_string_lossy();
 
-        arg == "--launcher" || arg.starts_with("--launcher=")
-    });
-
-    if given {
-        return Err(
-            "do not pass --launcher to dune serve: the launcher sets it to its own socket"
-                .to_owned(),
-        );
+        if let Some(flag) = RESERVED
+            .iter()
+            .find(|flag| arg == **flag || arg.starts_with(&format!("{flag}=")))
+        {
+            return Err(format!(
+                "do not pass {flag} to dune serve: the launcher sets it itself"
+            ));
+        }
     }
 
     Ok(())

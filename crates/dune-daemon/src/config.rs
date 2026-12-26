@@ -57,6 +57,9 @@ pub struct ServiceConfig {
     pub mcp_max_connections: usize,
     /// How long an MCP connection gets to send its token line.
     pub mcp_handshake: Duration,
+    /// Serve refuses to start when the MCP socket cannot open (set with the launcher, where
+    /// agents are sandboxed and need it); otherwise the failure is logged.
+    pub mcp_required: bool,
 }
 
 impl Default for ServiceConfig {
@@ -67,6 +70,7 @@ impl Default for ServiceConfig {
             agent_user: DEFAULT_AGENT_USER.to_owned(),
             mcp_max_connections: MCP_MAX_CONNECTIONS,
             mcp_handshake: MCP_HANDSHAKE,
+            mcp_required: false,
         }
     }
 }

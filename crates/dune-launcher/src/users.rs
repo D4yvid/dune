@@ -61,3 +61,27 @@ pub fn mcp_dir_owner(serve: &Identity, agent: &Identity) -> DirOwner {
         mode: 0o2750,
     }
 }
+
+/// Creates `dir` (and its parents) when missing, then gives it `owner` and its mode through a
+/// handle opened without following a link: a symlink planted at the path is refused, and never
+/// has its target changed.
+pub fn make_mcp_dir(dir: &std::path::Path, owner: DirOwner) -> std::io::Result<()> {
+    use rustix::fs::{Gid, Mode, OFlags, Uid};
+
+    std::fs::create_dir_all(dir)?;
+
+    let fd = rustix::fs::open(
+        dir,
+        OFlags::RDONLY | OFlags::DIRECTORY | OFlags::NOFOLLOW | OFlags::CLOEXEC,
+        Mode::empty(),
+    )?;
+
+    rustix::fs::fchown(
+        &fd,
+        Some(Uid::from_raw(owner.uid)),
+        Some(Gid::from_raw(owner.gid)),
+    )?;
+    rustix::fs::fchmod(&fd, Mode::from_raw_mode(owner.mode))?;
+
+    Ok(())
+}
