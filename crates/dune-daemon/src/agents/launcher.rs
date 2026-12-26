@@ -148,6 +148,10 @@ impl Spawner for LauncherSpawner {
         })
     }
 
+    fn spawn_limit(&self) -> Duration {
+        SPAWN_LIMIT
+    }
+
     fn delete_limit(&self) -> Duration {
         DELETE_LIMIT
     }

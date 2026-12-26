@@ -100,12 +100,15 @@ impl SessionManager {
         // now, and none is created after it.
         let _live = self.live();
 
-        if !self.marked().insert(id.to_owned()) {
+        // Marked implies flagged: a start in flight, even one whose task has gone, cleans up
+        // everything it makes. The mark is held while it is raised, so the two are one step
+        // (no path takes the starts lock and then the mark).
+        let mut marks = self.marked();
+
+        if !marks.insert(id.to_owned()) {
             return None;
         }
 
-        // Marked implies flagged: a start in flight, even one whose task has gone, cleans up
-        // everything it makes.
         Some(Deleting::new(self, id, self.starts.raise_delete(id)))
     }
 

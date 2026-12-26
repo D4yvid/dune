@@ -1,6 +1,7 @@
 //! What the daemon needs to start agents and make project folders. Two backends implement it: the
 //! launcher (production, sandboxed) and a direct one (tests and native development).
 
+use super::connect::{KILL_LIMIT, OPEN_LIMIT};
 use std::fmt::Debug;
 use std::future::Future;
 use std::path::{Path, PathBuf};
@@ -91,6 +92,22 @@ pub trait Spawner: Send + Sync + Debug {
                 "this spawner cannot delete sessions".to_owned(),
             ))
         })
+    }
+
+    /// The longest a [`Spawner::spawn_holder`] may take.
+    fn spawn_limit(&self) -> std::time::Duration {
+        std::time::Duration::from_secs(120)
+    }
+
+    /// The longest a start of a session can take, cleanup of a cancelled one included: the
+    /// spawn, an attach (10 s), the open, then a kill or a delete, and a margin. A later start
+    /// of the same session waits this long for it.
+    fn start_limit(&self) -> std::time::Duration {
+        self.spawn_limit()
+            + std::time::Duration::from_secs(10)
+            + OPEN_LIMIT
+            + KILL_LIMIT.max(self.delete_limit())
+            + std::time::Duration::from_secs(60)
     }
 
     /// The longest a [`Spawner::delete_session`] may take: up to six git steps and the folder

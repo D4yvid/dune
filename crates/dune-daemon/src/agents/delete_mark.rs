@@ -1,4 +1,5 @@
-//! The mark of a session being deleted.
+//! The mark of a session being deleted. Undoing it puts back the flag it raised on a start in
+//! flight; it cannot reverse a cleanup that start already ran.
 
 use super::manager::SessionManager;
 use super::starts::Raised;
@@ -33,8 +34,8 @@ impl Drop for Deleting<'_> {
         self.manager.marked().remove(&self.id);
 
         // A delete that failed leaves the session (and a start still in flight) as it was.
-        if let Some(raised) = self.raised.filter(|_| !self.committed) {
-            self.manager.starts.undo(&self.id, raised);
+        if let Some(raised) = self.raised.take().filter(|_| !self.committed) {
+            self.manager.starts.undo(raised);
         }
     }
 }

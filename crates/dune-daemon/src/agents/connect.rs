@@ -14,14 +14,14 @@ use super::starts::Start;
 use super::{HolderHandle, HolderRequest, SpawnError, SpawnFuture, Spawner};
 
 /// How long the agent gets to answer `initialize` and `session/new`.
-const OPEN_LIMIT: Duration = Duration::from_secs(60);
+pub(super) const OPEN_LIMIT: Duration = Duration::from_secs(60);
 /// After an agent exits, its holder takes a moment to give up the socket; a respawn waits for it.
 const CONFLICT_RETRIES: u32 = 20;
 const CONFLICT_WAIT: Duration = Duration::from_millis(100);
 /// How long a failed open waits for the agent's exit and its stderr.
 const EXIT_WAIT: Duration = Duration::from_secs(2);
 /// How long the spawner gets to stop a holder.
-const KILL_LIMIT: Duration = Duration::from_secs(5);
+pub(super) const KILL_LIMIT: Duration = Duration::from_secs(5);
 
 /// Why a start is cancelled, as the closing session task tells its connect.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -111,7 +111,7 @@ pub(super) async fn start_agent(
     closed: impl Fn() -> bool,
 ) -> Result<Conn, ConnectError> {
     start
-        .after_previous()
+        .after_previous(spawner.start_limit())
         .await
         .map_err(|stuck| ConnectError::Agent(stuck.to_string()))?;
 

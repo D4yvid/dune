@@ -24,6 +24,8 @@ pub(crate) mod manager;
 mod outbox;
 
 mod message;
+#[cfg(test)]
+mod null_spawner;
 mod ops;
 mod persist;
 mod plan;
