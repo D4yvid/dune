@@ -148,13 +148,11 @@ pub async fn quota_env(limit: &str) -> Env {
 
 /// The unix milliseconds now.
 pub fn now_millis() -> u64 {
-    now_secs() * 1000
-        + u64::from(
-            std::time::SystemTime::now()
-                .duration_since(std::time::UNIX_EPOCH)
-                .unwrap()
-                .subsec_millis(),
-        )
+    let since = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap();
+
+    u64::try_from(since.as_millis()).unwrap()
 }
 
 /// The unix seconds now.
@@ -236,41 +234,12 @@ pub async fn counting_env(limit: &str) -> (Env, Arc<Counting>) {
     (connect(server, root, state_dir).await, counting)
 }
 
-async fn open_store(parked: &Parked) -> dune_store::Store {
-    dune_store::Store::open(&parked.dir.path().join("dune.db")).unwrap()
-}
+/// A first turn that waits until the file `gate` exists, then echoes.
+pub fn gated_echo_profile(gate: &Path) -> ProfileRow {
+    let first = format!(
+        "while [ ! -f '{}' ]; do sleep 0.05; done\n{ECHO}",
+        gate.display()
+    );
 
-/// Removes the account's stored sleep (the daemon is not running).
-pub async fn forget_sleep(parked: &Parked, engine: &str, account: &str) {
-    let (engine, account) = (engine.to_owned(), account.to_owned());
-
-    open_store(parked)
-        .await
-        .write(move |tx| dune_store::sleeps::clear_sleep(tx, &engine, &account))
-        .await
-        .unwrap();
-}
-
-/// Stores the session as `idle` with the cut mark (the daemon is not running).
-pub async fn mark_idle_and_cut(parked: &Parked, id: &str) {
-    let id = id.to_owned();
-
-    open_store(parked)
-        .await
-        .write(move |tx| {
-            dune_store::sessions::set_state(tx, &id, "idle", None, 1)?;
-            dune_store::sessions::set_cut(tx, &id, true)
-        })
-        .await
-        .unwrap();
-}
-
-/// Whether the stored session carries the cut mark (the daemon is not running).
-pub async fn cut_of(parked: &Parked, id: &str) -> bool {
-    let store = open_store(parked).await;
-
-    dune_store::sessions::get_session(&store.reader().unwrap(), id)
-        .unwrap()
-        .unwrap()
-        .cut
+    shell_profile(&[&first, ECHO])
 }

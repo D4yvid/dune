@@ -29,6 +29,7 @@ pub mod intruder;
 pub mod mcp_env;
 pub mod projects_env;
 pub mod quota_env;
+pub mod quota_store;
 mod rejects;
 pub mod restart_env;
 pub mod sessions_doubles;

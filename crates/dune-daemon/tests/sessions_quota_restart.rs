@@ -7,6 +7,8 @@ mod support;
 use dune_daemon::agents::Spawner;
 use dune_proto::model::session::SessionState;
 use support::quota_env::*;
+use support::quota_store::*;
+use support::restart_env::Parked;
 use support::sessions_env::*;
 
 const LIMIT: &str = "You have hit your limit - resets soon";
@@ -137,28 +139,87 @@ async fn a_sleep_that_ended_while_the_daemon_was_down_wakes_the_re_attached_sess
     assert_eq!(said(&items_of(&mut env, &working.id).await), "got continue");
 }
 
+/// Stops the daemon and starts it again, until the stored session no longer carries the cut
+/// mark or `deadline` (unix ms) passes; returns the daemon, running, and whether it cleared.
+async fn restart_until_cut_clears(mut parked: Parked, id: &str, deadline: u64) -> (Env, bool) {
+    loop {
+        let (counting, _) = Counting::arc(parked.root.path(), parked.state.path());
+        let env = restart_timed(parked, counting).await;
+
+        if now_millis() > deadline {
+            return (env, false);
+        }
+
+        parked = env.stop().await;
+
+        if !cut_of(&parked, id).await {
+            let (counting, _) = Counting::arc(parked.root.path(), parked.state.path());
+
+            return (restart_timed(parked, counting).await, true);
+        }
+    }
+}
+
 #[tokio::test]
 async fn a_wake_clears_the_cut_of_a_session_that_is_not_asleep() {
     let (mut env, _) = counting_env(&claude_limit(LIMIT, 429)).await;
     let working = sleeper(&mut env, "work").await;
+    let until = working.sleep_until.unwrap();
     let parked = env.stop().await;
 
     // The row says idle (as a wake that was half done leaves it) but still carries the cut.
     mark_idle_and_cut(&parked, &working.id).await;
 
-    let mut parked = parked;
-
-    // Each round runs a daemon; the clock wakes the account once its reset comes.
-    for _ in 0..40 {
-        let (counting, _) = Counting::arc(parked.root.path(), parked.state.path());
-        let env = restart_timed(parked, counting).await;
-
-        parked = env.stop().await;
-
-        if !cut_of(&parked, &working.id).await {
-            return;
-        }
+    // The reset passes while the daemon is down (bounded by the reset itself).
+    while now_millis() <= until {
+        tokio::time::sleep(std::time::Duration::from_millis(50)).await;
     }
 
-    panic!("the wake left the cut mark on an idle session");
+    let (_, cleared) = restart_until_cut_clears(parked, &working.id, until + 15_000).await;
+
+    assert!(cleared, "the wake left the cut mark on an idle session");
+}
+
+#[tokio::test]
+async fn a_wake_clears_the_cut_of_a_session_in_a_running_turn() {
+    let gate = tempfile::tempdir().unwrap();
+    let gate = gate.path().join("go");
+    let mut env = env_timed(vec![gated_echo_profile(&gate)], None, timings()).await;
+    let session = start(&mut env.client, Some("later-prompt")).await;
+
+    // Its turn is held at the gate while the daemon goes away and comes back.
+    state(&mut env.client, SessionState::Working).await;
+
+    let parked = env.stop().await;
+    let due = now_millis();
+
+    sleep_and_cut(&parked, &session.id, due).await;
+
+    let (mut env, cleared) = restart_until_cut_clears(parked, &session.id, due + 15_000).await;
+
+    std::fs::write(&gate, "").unwrap();
+    reaches(&mut env, &session.id, SessionState::Idle).await;
+
+    assert!(cleared, "the wake left the cut mark on a session in a turn");
+}
+
+#[tokio::test]
+async fn a_session_closed_while_its_account_sleeps_stays_closed_at_the_wake() {
+    let (mut env, counting) = counting_env(&claude_limit(LIMIT, 429)).await;
+    let closing = start(&mut env.client, None).await;
+
+    state(&mut env.client, SessionState::Idle).await;
+
+    let working = sleeper(&mut env, "work").await;
+
+    reaches(&mut env, &closing.id, SessionState::Sleeping).await;
+    close(&mut env.client, &closing.id).await;
+    reaches(&mut env, &working.id, SessionState::Idle).await;
+
+    // Its task is gone: the wake finds it closed and leaves it so, starting nothing.
+    assert_eq!(
+        shown(&mut env, &closing.id).await.state,
+        SessionState::Closed
+    );
+    assert_eq!(starts_of(&counting.started, &closing.id), 1);
 }
