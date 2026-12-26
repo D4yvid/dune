@@ -4,6 +4,7 @@
 use std::fs;
 use std::io::{BufRead, BufReader, Read, Write};
 use std::os::unix::fs::PermissionsExt;
+use std::os::unix::process::CommandExt;
 use std::path::Path;
 use std::process::{Child, Command, ExitStatus, Stdio};
 use std::sync::mpsc::channel;
@@ -51,13 +52,14 @@ fn a_missing_codex_binary_exits_127_with_the_not_found_line() {
     missing("codex", "dune-adapter: not found: codex");
 }
 
-/// A `dune acp` process, killed and reaped when the test ends, however it ends: a failed or
-/// timed-out test leaves no adapter behind.
+/// A `dune acp` process leading its own process group, which is killed and the adapter reaped
+/// when the test ends, however it ends: a failed or timed-out test leaves no adapter behind,
+/// nor the engine it started.
 struct Adapter(Child);
 
 impl Drop for Adapter {
     fn drop(&mut self) {
-        self.0.kill().ok();
+        dune_acp::process::kill_group(self.0.id()).ok();
         self.0.wait().ok();
     }
 }
@@ -90,6 +92,7 @@ fn adapter_with(engine: &str, dir: &Path, script: &str) -> Adapter {
     let child = dune(engine)
         .env("PATH", dir)
         .stdin(Stdio::piped())
+        .process_group(0)
         .spawn()
         .unwrap();
 
@@ -202,4 +205,51 @@ fn a_claude_that_closes_stdout_but_lingers_fails_the_prompt_and_is_stopped() {
     );
     drop(stdin);
     assert!(started.elapsed() < Duration::from_secs(15));
+}
+
+/// Whether the process `pid` still runs (a zombie does not).
+fn runs(pid: &str) -> bool {
+    fs::read_to_string(format!("/proc/{pid}/stat")).is_ok_and(|stat| {
+        stat.rsplit(')')
+            .next()
+            .is_some_and(|rest| !rest.starts_with(" Z"))
+    })
+}
+
+#[test]
+fn a_dropped_adapter_takes_its_engine_along() {
+    let dir = tempfile::tempdir().unwrap();
+    // It ignores its stdin: only a kill ends it.
+    let pid_file = dir.path().join("engine.pid");
+    let script = format!("echo $$ > {}\nexec /bin/sleep 60", pid_file.display());
+    let mut adapter = adapter_with("claude", dir.path(), &script);
+    let mut stdin = adapter.0.stdin.take().unwrap();
+    let new =
+        json!({"jsonrpc": "2.0", "id": 1, "method": "session/new", "params": {"cwd": "/tmp"}});
+
+    writeln!(stdin, "{new}").unwrap();
+
+    let deadline = Instant::now() + Duration::from_secs(15);
+
+    while fs::read_to_string(&pid_file).map_or(true, |pid| !pid.ends_with('\n')) {
+        assert!(Instant::now() < deadline, "the engine never started");
+        std::thread::sleep(Duration::from_millis(20));
+    }
+
+    let pid = fs::read_to_string(&pid_file).unwrap().trim().to_owned();
+
+    assert!(runs(&pid));
+    drop(adapter);
+
+    let deadline = Instant::now() + Duration::from_secs(15);
+
+    while runs(&pid) {
+        assert!(
+            Instant::now() < deadline,
+            "the engine outlived its dropped adapter"
+        );
+        std::thread::sleep(Duration::from_millis(20));
+    }
+
+    drop(stdin);
 }
