@@ -10,11 +10,16 @@ use dune_launcher::policy::{
 };
 
 use super::direct_fs::{blocking, private_dir};
-use super::direct_run::{RunFailure, SOCKET, lent_env, run, start_holder};
+use super::direct_run::{READY_LIMIT, RunFailure, SOCKET, lent_env, run, start_holder};
 use super::holder_pids::HolderPids;
 use super::{HolderHandle, HolderRequest, SpawnError};
 
 const COMMAND_LIMIT: Duration = Duration::from_secs(60);
+/// A spawn: the worktree preparation (a git command) and the holder's readiness.
+pub(super) const SPAWN_LIMIT: Duration =
+    Duration::from_secs(COMMAND_LIMIT.as_secs() + READY_LIMIT.as_secs());
+/// A delete: up to six git steps and the folder removal.
+pub(super) const DELETE_LIMIT: Duration = Duration::from_secs(COMMAND_LIMIT.as_secs() * 6);
 const CLONE_LIMIT: Duration = Duration::from_secs(600);
 
 /// Spawns `dune hold` directly. Project folders live under `projects_root`; sessions, scratch

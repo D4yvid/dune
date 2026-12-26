@@ -13,7 +13,7 @@ use super::holder_pids::{HolderPids, reap_after_forgetting};
 
 pub const SOCKET: &str = "hold.sock";
 const LOG: &str = "hold.log";
-const READY_LIMIT: Duration = Duration::from_secs(10);
+pub(super) const READY_LIMIT: Duration = Duration::from_secs(10);
 const POLL: Duration = Duration::from_millis(50);
 const TAIL_LINES: usize = 20;
 /// How long stderr gets to reach EOF once the command's group has been killed.

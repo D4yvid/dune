@@ -1,13 +1,15 @@
 //! What the daemon needs to start agents and make project folders. Two backends implement it: the
 //! launcher (production, sandboxed) and a direct one (tests and native development).
 
-use super::connect::{KILL_LIMIT, OPEN_LIMIT};
 use std::fmt::Debug;
 use std::future::Future;
 use std::path::{Path, PathBuf};
 use std::pin::Pin;
 
+use dune_acp::client::HELLO_TIMEOUT;
 use dune_proto::ErrorCode;
+
+use super::connect::{KILL_LIMIT, OPEN_LIMIT};
 
 /// Start a holder for a session; the same request the launcher takes.
 pub type HolderRequest = dune_launcher::protocol::SpawnHolder;
@@ -104,7 +106,7 @@ pub trait Spawner: Send + Sync + Debug {
     /// of the same session waits this long for it.
     fn start_limit(&self) -> std::time::Duration {
         self.spawn_limit()
-            + std::time::Duration::from_secs(10)
+            + HELLO_TIMEOUT
             + OPEN_LIMIT
             + KILL_LIMIT.max(self.delete_limit())
             + std::time::Duration::from_secs(60)

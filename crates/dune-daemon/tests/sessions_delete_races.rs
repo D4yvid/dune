@@ -265,3 +265,26 @@ async fn a_start_queued_behind_another_never_spawns_once_the_session_is_deleted(
     assert!(eventually(|| !session_dir(&env, &session.id).exists()).await);
     assert!(eventually(|| !env.state.path().join("scratch").join(&session.id).exists()).await);
 }
+
+#[tokio::test]
+async fn a_start_that_waits_for_an_earlier_one_says_so() {
+    let (mut env, gate, session) = closed_mid_start().await;
+    let prompt = Command::SessionPrompt {
+        session_id: session.id.clone(),
+        text: "again".to_owned(),
+    };
+
+    env.client.send_command("again", prompt).await;
+
+    let waiting = events_until(&mut env.client, |event| {
+        matches!(event, Event::SessionUpdated(session)
+            if session.state == SessionState::Starting
+                && session.error.as_deref().is_some_and(|text| text.contains("previous start")))
+    })
+    .await;
+
+    assert!(!waiting.is_empty());
+
+    gate.spawn_release.notify_one();
+    wait_result(&mut env.client, "again").await;
+}

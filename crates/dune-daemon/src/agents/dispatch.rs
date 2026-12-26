@@ -19,6 +19,11 @@ impl Actor {
             Input::Inner(Some(Inner::Connected { generation, result })) => {
                 self.on_connected(app, generation, result).await
             }
+            Input::Inner(Some(Inner::Waiting { generation })) => {
+                self.on_waiting(app, generation).await;
+
+                Flow::Stay
+            }
             Input::Inner(Some(Inner::TurnDone { turn, result })) => {
                 self.on_turn_done(app, turn, result).await
             }

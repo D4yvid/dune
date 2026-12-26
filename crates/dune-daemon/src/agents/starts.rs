@@ -31,6 +31,9 @@ struct Slot {
 
 type Slots = Arc<Mutex<HashMap<String, Slot>>>;
 
+/// The cap on the wait of a start dropped before it ever waited itself.
+const DEFAULT_CAP: Duration = Duration::from_secs(1030);
+
 /// The earlier start of the session did not settle in time.
 #[derive(Debug, thiserror::Error)]
 #[error("the earlier start of this session did not finish; try again later")]
@@ -84,6 +87,8 @@ pub(super) struct Start {
     /// The settled signal of the start before this one.
     previous: Option<watch::Receiver<bool>>,
     finish: Option<Finish>,
+    /// How long a drop waits for the earlier start, at most (set by `after_previous`).
+    cap: Duration,
 }
 
 fn lock(slots: &Slots) -> std::sync::MutexGuard<'_, HashMap<String, Slot>> {
@@ -123,6 +128,7 @@ impl Starts {
                 token,
                 settled,
             }),
+            cap: DEFAULT_CAP,
         }
     }
 
@@ -170,9 +176,18 @@ impl Slot {
 }
 
 impl Start {
+    /// Whether the earlier start of the session has not settled yet.
+    pub fn is_waiting(&self) -> bool {
+        self.previous
+            .as_ref()
+            .is_some_and(|settled| !*settled.borrow())
+    }
+
     /// Waits for the earlier start of the session to settle, for at most `within`. A start that
     /// gives up still settles only after the earlier one has (see [`Drop`]).
     pub async fn after_previous(&mut self, within: Duration) -> Result<(), Stuck> {
+        self.cap = within;
+
         let Some(settled) = self.previous.as_mut() else {
             return Ok(());
         };
@@ -197,9 +212,16 @@ impl Drop for Start {
             return finish.run();
         };
 
-        // The earlier start still runs: this one settles when it does, bounded by its limits.
+        // The earlier start still runs: this one settles when it does, but not later than `cap`
+        // (the limits of a start), so a hung spawner cannot pile up waiters.
+        let cap = self.cap;
+
         runtime.spawn(async move {
-            let _ = earlier.wait_for(|done| *done).await;
+            let waited = tokio::time::timeout(cap, earlier.wait_for(|done| *done)).await;
+
+            if waited.is_err() {
+                tracing::warn!(session = %finish.id, "an earlier start never settled; going on");
+            }
 
             finish.run();
         });
@@ -207,84 +229,4 @@ impl Drop for Start {
 }
 
 #[cfg(test)]
-mod tests {
-    use futures_util::FutureExt;
-
-    use super::*;
-
-    const LONG: Duration = Duration::from_secs(3600);
-
-    #[tokio::test]
-    async fn a_start_waits_for_the_one_before_it_and_cancels_reach_the_latest() {
-        let starts = Starts::default();
-        let first = starts.begin("s");
-        let mut second = starts.begin("s");
-
-        assert!(second.after_previous(LONG).now_or_never().is_none());
-
-        // A close raised after the second began reaches the second only; a delete reaches both
-        // and is not lowered.
-        starts.cancel("s", Cancel::Close);
-
-        assert_eq!(second.cancel.get(), Cancel::Close);
-        assert_eq!(first.cancel.get(), Cancel::No);
-
-        starts.cancel("s", Cancel::Delete);
-        starts.cancel("s", Cancel::Close);
-
-        assert_eq!(second.cancel.get(), Cancel::Delete);
-        assert_eq!(first.cancel.get(), Cancel::Delete);
-
-        // The first settling does not remove the second's slot.
-        drop(first);
-
-        assert!(matches!(
-            second.after_previous(LONG).now_or_never(),
-            Some(Ok(()))
-        ));
-
-        starts.cancel("s", Cancel::Close);
-
-        assert_eq!(second.cancel.get(), Cancel::Delete);
-        assert!(starts.raise_delete("s").is_some());
-
-        drop(second);
-
-        assert!(starts.raise_delete("s").is_none());
-    }
-
-    #[tokio::test(start_paused = true)]
-    async fn a_start_does_not_wait_forever_for_one_that_hangs() {
-        let starts = Starts::default();
-        let hung = starts.begin("s");
-        let mut next = starts.begin("s");
-
-        assert!(next.after_previous(Duration::from_secs(2)).await.is_err());
-
-        drop(hung);
-    }
-
-    #[tokio::test(start_paused = true)]
-    async fn a_start_that_gives_up_does_not_break_the_chain() {
-        let starts = Starts::default();
-        let first = starts.begin("s");
-        let mut second = starts.begin("s");
-
-        assert!(second.after_previous(Duration::from_secs(2)).await.is_err());
-        drop(second);
-
-        // The first still runs: the third waits for it, and a delete still reaches it.
-        let mut third = starts.begin("s");
-
-        assert!(third.after_previous(LONG).now_or_never().is_none());
-        assert!(starts.raise_delete("s").is_some());
-
-        starts.cancel("s", Cancel::Delete);
-
-        assert_eq!(first.cancel.get(), Cancel::Delete);
-
-        drop(first);
-
-        assert!(third.after_previous(LONG).await.is_ok());
-    }
-}
+mod tests;

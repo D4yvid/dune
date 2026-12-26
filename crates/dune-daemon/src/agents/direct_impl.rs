@@ -1,10 +1,11 @@
 //! The direct spawner's [`Spawner`] implementation.
 
 use std::path::{Path, PathBuf};
+use std::time::Duration;
 
 use dune_launcher::policy::check_import_path;
 
-use super::direct::DirectSpawner;
+use super::direct::{DELETE_LIMIT, DirectSpawner, SPAWN_LIMIT};
 use super::direct_fs::{blocking, remove_dir, remove_session_dirs, remove_worktree};
 use super::{HolderHandle, HolderRequest, SpawnFuture, Spawner};
 
@@ -57,6 +58,14 @@ impl Spawner for DirectSpawner {
                 _ => Ok(false),
             }
         })
+    }
+
+    fn spawn_limit(&self) -> Duration {
+        SPAWN_LIMIT
+    }
+
+    fn delete_limit(&self) -> Duration {
+        DELETE_LIMIT
     }
 
     fn projects_root(&self) -> Option<&Path> {

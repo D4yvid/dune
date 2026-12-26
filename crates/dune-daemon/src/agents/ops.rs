@@ -62,6 +62,8 @@ pub(crate) struct Seed {
 /// Results of work the task started, tagged with the connection generation they belong to (moe
 /// ADR 0033): one from an older connection is ignored.
 pub(super) enum Inner {
+    /// The start of `generation` waits for the earlier start of the session to settle.
+    Waiting { generation: u64 },
     Connected {
         generation: u64,
         result: Result<Conn, ConnectError>,

@@ -26,7 +26,8 @@ use rpc::Inner;
 pub use rpc::Reply;
 
 /// How long a holder gets to accept the attach and answer with its hello.
-const HELLO_TIMEOUT: Duration = Duration::from_secs(10);
+/// How long a holder gets to answer an attach.
+pub const HELLO_TIMEOUT: Duration = Duration::from_secs(10);
 
 #[derive(Debug, thiserror::Error)]
 pub enum AcpError {

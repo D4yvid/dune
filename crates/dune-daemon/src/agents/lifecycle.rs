@@ -42,6 +42,10 @@ impl Actor {
         let mut start = app.sessions.begin_start(&self.row.id);
 
         tokio::spawn(async move {
+            if start.is_waiting() {
+                let _ = inner.send(Inner::Waiting { generation });
+            }
+
             // A task that ended, or a close that began, cancels the start.
             let result = start_agent(spawner, plan, &mut start, || inner.is_closed()).await;
             let sent = inner.send(Inner::Connected { generation, result });
@@ -55,6 +59,16 @@ impl Actor {
 
             drop(start);
         });
+    }
+
+    /// Says why a start takes long: it waits for the earlier start of the session.
+    pub(super) async fn on_waiting(&mut self, app: &SharedState, generation: u64) {
+        if generation == self.generation && matches!(self.link, Link::Connecting) {
+            let note = "waiting for the previous start of this session to finish".to_owned();
+
+            self.set_state(app, SessionState::Starting, Some(note))
+                .await;
+        }
     }
 
     pub(super) async fn on_connected(
