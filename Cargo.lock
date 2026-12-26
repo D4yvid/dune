@@ -476,6 +476,7 @@ version = "0.1.0"
 dependencies = [
  "dune-acp",
  "dune-core",
+ "rustix",
  "serde_json",
  "tempfile",
  "thiserror",

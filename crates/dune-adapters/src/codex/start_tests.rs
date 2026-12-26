@@ -2,11 +2,14 @@
 
 use std::fs::{File, OpenOptions};
 use std::io::{BufRead, BufReader, Write};
+use std::os::fd::OwnedFd;
 use std::path::PathBuf;
 use std::process::{Command, Stdio};
 use std::sync::Arc;
 use std::sync::mpsc::{Receiver, channel};
 use std::time::{Duration, Instant};
+
+use rustix::process::{Pid, PidfdFlags, Signal, pidfd_open, pidfd_send_signal};
 
 use super::*;
 
@@ -89,20 +92,25 @@ fn start_time(pid: &str) -> Option<String> {
         .map(str::to_owned)
 }
 
-/// The helper process `pid` that started at `started`, killed at the end of the test unless it
-/// is gone: a test that fails leaves no helper blocked on a fifo.
-struct Helper(Option<(String, String)>);
+/// The helper process, as a pidfd: killed at the end of the test unless it is gone, so a test
+/// that fails leaves no helper blocked on a fifo. A pidfd never names a reused pid.
+struct Helper(Option<OwnedFd>);
 
 impl Drop for Helper {
     fn drop(&mut self) {
-        let Some((pid, started)) = &self.0 else {
-            return;
-        };
-
-        if start_time(pid).as_ref() == Some(started) {
-            Command::new("kill").args(["-KILL", pid]).status().ok();
+        if let Some(pidfd) = &self.0 {
+            // A helper that already exited answers ESRCH: nothing to do.
+            pidfd_send_signal(pidfd, Signal::KILL).ok();
         }
     }
+}
+
+/// A pidfd for the pid in `file`, if the process runs.
+fn pidfd_of(file: &Path) -> Option<OwnedFd> {
+    let pid = std::fs::read_to_string(file).ok()?;
+    let pid = Pid::from_raw(pid.trim().parse().ok()?)?;
+
+    pidfd_open(pid, PidfdFlags::empty()).ok()
 }
 
 /// How long the release may take: past the reap's own wait, well before any other limit.
@@ -126,11 +134,9 @@ fn release(
             std::thread::sleep(Duration::from_millis(10));
         }
 
-        let helper = std::fs::read_to_string(helper_pid).ok().and_then(|pid| {
-            let pid = pid.trim().to_owned();
-
-            start_time(&pid).map(|started| (pid, started))
-        });
+        // Before `hold` is written: the helper waits on it, so it still runs and its pid is its
+        // own when the pidfd is opened.
+        let helper = Helper(pidfd_of(&helper_pid));
 
         let mut fifo = OpenOptions::new()
             .read(true)
@@ -139,7 +145,7 @@ fn release(
             .unwrap();
 
         fifo.write_all(b"\n").unwrap();
-        sender.send((fifo, Helper(helper))).ok();
+        sender.send((fifo, helper)).ok();
     });
 
     released
