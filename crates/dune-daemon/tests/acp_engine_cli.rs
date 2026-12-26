@@ -61,12 +61,12 @@ struct Adapter {
 }
 
 impl Adapter {
-    /// Kills the group, then reaps the adapter: its exit status.
-    fn reap(&mut self) -> ExitStatus {
+    /// Kills the group, then reaps the adapter: its exit status, `None` when it cannot be read.
+    fn reap(&mut self) -> Option<ExitStatus> {
         dune_acp::process::kill_group(self.child.id()).ok();
         self.reaped = true;
 
-        self.child.wait().unwrap()
+        self.child.wait().ok()
     }
 
     /// Whether the adapter exits within `limit`. It is watched, not reaped.
@@ -86,6 +86,7 @@ impl Adapter {
 
 impl Drop for Adapter {
     fn drop(&mut self) {
+        // Nothing here may panic: a drop while a failed test unwinds would abort the binary.
         if !self.reaped {
             self.reap();
         }
@@ -142,7 +143,7 @@ fn exits_with(engine: &str) {
         "dune acp {engine} still runs {EXIT_LIMIT:?} after its engine exited"
     );
     drop(stdin);
-    assert_eq!(adapter.reap().code(), Some(5));
+    assert_eq!(adapter.reap().and_then(|status| status.code()), Some(5));
     let errors = errors.join().unwrap();
 
     assert!(errors.contains(&format!("{engine}: bad credentials")));
