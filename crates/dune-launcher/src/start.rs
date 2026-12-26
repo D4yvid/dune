@@ -91,6 +91,7 @@ async fn warn_if_unaudited_git(git: &Path) {
         tokio::process::Command::new(git)
             .arg("--version")
             .env_clear()
+            .current_dir("/")
             .kill_on_drop(true)
             .output(),
     )
