@@ -172,15 +172,23 @@ launcher_git() {
 
   launcher=$(pid_of "dune launcher --")
   [ -n "$launcher" ] || { echo "smoke failed: no dune launcher process" >&2; exit 1; }
+  # Only shell builtins and coreutils' `tr`: the image has no sed or awk.
   # shellcheck disable=SC2016 # expanded by the container's sh
-  in_dune dune sh -c 'IFS=:
-    for dir in $(tr "\0" "\n" < "/proc/$1/environ" | sed -n "s/^PATH=//p"); do
-      if [ -n "$dir" ] && [ -f "$dir/git" ] && [ -x "$dir/git" ]; then
-        echo "$dir/git"
-        exit 0
-      fi
-    done
-    exit 1' sh "$launcher"
+  in_dune dune sh -c 'set -f
+    tr "\0" "\n" < "/proc/$1/environ" | {
+      path=
+      while IFS= read -r entry; do
+        case "$entry" in PATH=*) path=${entry#PATH=} ;; esac
+      done
+      IFS=:
+      for dir in $path; do
+        if [ -n "$dir" ] && [ -f "$dir/git" ] && [ -x "$dir/git" ]; then
+          echo "$dir/git"
+          exit 0
+        fi
+      done
+      exit 1
+    }' sh "$launcher"
 }
 
 check_launcher_git() {
