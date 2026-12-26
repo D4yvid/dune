@@ -138,7 +138,9 @@ $effect(() => {
     display: flex;
     flex-direction: column;
     min-height: 0;
-    padding-top: var(--pwa-safe-top, 0px);
+    /* A border, not padding: rows scroll below the status bar, never under it. */
+    border-top: var(--pwa-safe-top, 0px) solid var(--bg-dim);
+    isolation: isolate;
     /* Never sideways: a long row ellipsizes instead of scrolling the sidebar. */
     overflow-x: hidden;
     overflow-y: auto;

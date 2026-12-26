@@ -38,7 +38,7 @@ const meta = $derived(
 
 <PaneHeader icon={fileIcon(path).icon} iconColor={fileIcon(path).color} title={name} meta={text === undefined ? folder : meta}>
   {#snippet trailing()}
-    <span class="mode" title="Read only for now"><Icon name="eye" /> Read only</span>
+    <span class="mode" title="Read only for now"><Icon name="eye" /><span class="mode-label">Read only</span></span>
   {/snippet}
 </PaneHeader>
 
@@ -54,6 +54,14 @@ const meta = $derived(
     align-items: center;
     gap: var(--icon-gap);
     color: var(--grey);
+    white-space: nowrap;
+  }
+
+  /* On a phone the eye alone says it; its title still names it. */
+  @media (max-width: 640px) {
+    .mode-label {
+      display: none;
+    }
   }
 
   .missing {

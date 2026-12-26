@@ -80,4 +80,17 @@ const pressed = $derived(state === 'mixed' ? 'mixed' : state === 'on');
     text-overflow: ellipsis;
     white-space: nowrap;
   }
+
+  /* Compact on a phone: the name alone, in a smaller tile. */
+  @media (max-width: 640px) {
+    .tile {
+      gap: var(--space-3);
+      padding: var(--space-3);
+      font-size: var(--text-small);
+    }
+
+    .desc {
+      display: none;
+    }
+  }
 </style>

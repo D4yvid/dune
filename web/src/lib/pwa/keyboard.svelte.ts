@@ -54,7 +54,7 @@ function clearHeight(): void {
 }
 
 /**
- * Tracks virtual keyboard height via the VirtualKeyboard API (with overlaysContent)
+ * Tracks virtual keyboard height via the VirtualKeyboard API (leaving its layout to the browser)
  * or falls back to window.visualViewport resize on iOS Safari without thrashing
  * layout or fighting caret scroll on every keystroke.
  */
@@ -73,7 +73,6 @@ export function mountKeyboardTracker(): () => void {
 
   if (nav.virtualKeyboard) {
     const vk = nav.virtualKeyboard;
-    vk.overlaysContent = true;
     const onChange = () => writeHeight(vk.boundingRect.height);
     writeHeight(vk.boundingRect.height, true);
     vk.addEventListener('geometrychange', onChange);

@@ -35,6 +35,11 @@ onMount(() => {
     background: var(--bg-rail);
   }
 
+  /* xterm's own stylesheet paints its viewport black; under the last row that showed as a bar. */
+  .terminal :global(.xterm-viewport) {
+    background-color: var(--bg-rail) !important;
+  }
+
   .terminal :global(.xterm-host),
   .terminal :global(.xterm) {
     height: 100%;

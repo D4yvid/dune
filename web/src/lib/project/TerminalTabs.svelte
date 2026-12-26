@@ -1,6 +1,7 @@
 <script lang="ts">
 import { Tabs } from 'bits-ui';
 import Icon from '../components/Icon.svelte';
+import { paneBack } from '../components/pane-back.ts';
 import { onMount } from 'svelte';
 import {
   closeTerminal,
@@ -13,6 +14,7 @@ import TerminalTool from './TerminalTool.svelte';
 /** Terminal tabs in the pane's top bar; each tab keeps its own shell while hidden. */
 let { projectId }: { projectId: string } = $props();
 
+const back = paneBack();
 const terms = $derived(terminalsOf(projectId));
 const active = $derived(terms.active);
 
@@ -25,6 +27,9 @@ const close = (id: string) => closeTerminal(projectId, id);
 
 <Tabs.Root value={active} onValueChange={(v) => selectTerminal(projectId, v)} class="terminal-tabs">
   <div class="bar">
+    {#if back?.show}
+      <button type="button" class="back" aria-label="Back" onclick={back.back}><Icon name="chevron-left" /></button>
+    {/if}
     <Tabs.List class="tab-list" aria-label="Terminals">
       {#each terms.tabs as tab (tab.id)}
         <span class="tab" data-active={active === tab.id}>
@@ -69,6 +74,19 @@ const close = (id: string) => closeTerminal(projectId, id);
     align-items: stretch;
     height: var(--head-h);
     border-bottom: 1px solid var(--bg3);
+  }
+
+  /* A phone's back, as in every pane header: a 44px target at the left edge. */
+  .back {
+    display: grid;
+    flex: none;
+    place-items: center;
+    width: 44px;
+    padding: 0;
+    border: 0;
+    border-right: 1px solid var(--bg3);
+    background: none;
+    color: var(--fg-bright);
   }
 
   :global(.tab-list) {
@@ -155,6 +173,12 @@ const close = (id: string) => closeTerminal(projectId, id);
     padding: 0 var(--space-7);
     color: var(--grey-dim);
     white-space: nowrap;
+  }
+
+  @media (max-width: 640px) {
+    .where {
+      display: none;
+    }
   }
 
   .tab-panel {

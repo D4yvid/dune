@@ -80,7 +80,7 @@ function toggle(id: string, on: boolean) {
 </div>
 
 <style>
-  /* Six presets in a 3×2 grid; one column on narrow screens. */
+  /* Six presets in a 3×2 grid; 2×3 on narrow screens. */
   .presets {
     display: grid;
     grid-template-columns: repeat(3, minmax(0, 1fr));
@@ -88,9 +88,12 @@ function toggle(id: string, on: boolean) {
     margin-bottom: var(--space-7);
   }
 
+  /* Two columns of compact tiles on a phone, so the packages below keep room. */
   @media (max-width: 640px) {
     .presets {
-      grid-template-columns: 1fr;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: var(--space-3);
+      margin-bottom: var(--space-5);
     }
   }
 
