@@ -2,7 +2,16 @@
 import type { IconName } from '../icons/paths.ts';
 
 /** A page of settings in the tree. */
-export type SettingsPage = { href: string; title: string; icon?: IconName; description?: string };
+export type SettingsPage = {
+  href: string;
+  title: string;
+  icon?: IconName;
+  /** A palette token for the icon (a machine online or not). */
+  tone?: string;
+  /** An agent's picture, in the icon's place; null draws its identicon. */
+  picture?: string | null;
+  description?: string;
+};
 /** A category: its pages sit under it on the tree; `add` ends it with a way to make one more. */
 export type SettingsCategory = {
   title: string;
@@ -15,6 +24,7 @@ export type SettingsCategory = {
 </script>
 
 <script lang="ts">
+import Avatar from './Avatar.svelte';
 import Icon from './Icon.svelte';
 import SidebarItem from './SidebarItem.svelte';
 
@@ -47,10 +57,14 @@ const rowsOf = (category: SettingsCategory) => (category.add ? [...category.page
       <SidebarItem icon={category.icon} href={category.href} active={activePath === category.href}>{category.title}</SidebarItem>
     </div>
     {#each rowsOf(category) as page, i (page.href)}
+      {#snippet picture()}<Avatar name={page.title} src={page.picture ?? null} size={18} fit />{/snippet}
       <SidebarItem
         sub
         last={i === rowsOf(category).length - 1}
         dim={page === category.add}
+        icon={page.icon}
+        iconColor={page.tone}
+        lead={page.picture === undefined ? undefined : picture}
         href={page.href}
         active={activePath === page.href}>{page === category.add ? `+ ${page.title}` : page.title}</SidebarItem
       >

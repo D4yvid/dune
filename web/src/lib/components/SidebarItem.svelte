@@ -17,6 +17,7 @@ let {
   onclick,
   title,
   badge,
+  lead,
   children,
 }: {
   size?: TextSize;
@@ -34,6 +35,8 @@ let {
   onclick?: () => void;
   title?: string;
   badge?: Snippet;
+  /** Drawn in the icon's place: an agent's picture. */
+  lead?: Snippet;
   children: Snippet;
 } = $props();
 
@@ -42,7 +45,8 @@ const current = $derived(active ? 'page' : undefined);
 
 {#snippet body()}
   {#if sub}<span class="tree-branch" data-last={last} aria-hidden="true"></span>{/if}
-  {#if icon}<span class="icon-box" style:color={iconColor}><Icon name={icon} /></span>{/if}
+  {#if lead}<span class="icon-box">{@render lead()}</span>
+  {:else if icon}<span class="icon-box" style:color={iconColor}><Icon name={icon} /></span>{/if}
   <span class="label">{@render children()}</span>
   {#if badge}<span class="badge">{@render badge()}</span>{/if}
 {/snippet}

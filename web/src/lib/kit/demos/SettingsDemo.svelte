@@ -1,4 +1,5 @@
 <script lang="ts">
+import FilePicker, { type PickerEntry } from '../../components/FilePicker.svelte';
 import SettingRow from '../../components/SettingRow.svelte';
 import SettingsBody from '../../components/SettingsBody.svelte';
 import SettingsIndex from '../../components/SettingsIndex.svelte';
@@ -9,6 +10,17 @@ import KitSection from '../KitSection.svelte';
 
 let on = $state(true);
 let count = $state(6);
+let picked = $state('');
+const FILES: Record<string, string[]> = {
+  '/home/owner': ['projs/', '.ssh/'],
+  '/home/owner/.ssh': ['id_ed25519', 'id_ed25519.pub'],
+};
+const list = (path: string): PickerEntry[] =>
+  (FILES[path] ?? []).map((n) => ({
+    name: n.replace('/', ''),
+    path: `${path}/${n.replace('/', '')}`,
+    dir: n.endsWith('/'),
+  }));
 </script>
 
 <KitSection title="Toggle">
@@ -64,4 +76,9 @@ let count = $state(6);
       <SettingRow label="Merges need me" description="A merge waits in your inbox." compact><Toggle label="Merges need me" bind:checked={on} /></SettingRow>
     </SettingsBody>
   </div>
+</KitSection>
+
+<KitSection title="FilePicker">
+  <FilePicker label="Private key" {list} start="/home/owner" pick="file" onpick={(p) => (picked = p)} />
+  <p>{picked}</p>
 </KitSection>

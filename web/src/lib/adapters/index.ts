@@ -2,6 +2,9 @@ import { type AgentSessionsAdapter, localAgentSessions } from './agent-sessions.
 import { type AuthAdapter, deviceName, liveAuth, localAuth } from './auth.ts';
 import { browserStorage, localStore } from './local-store.ts';
 import { type ConversationsAdapter, localConversations } from './conversations.ts';
+import { type GitAdapter, localGit } from './git.ts';
+import { type HostFilesAdapter, localHostFiles } from './host-files.ts';
+import { localNixPackages, type NixPackagesAdapter } from './nix-packages.ts';
 import { localProjectSettings, type ProjectSettingsAdapter } from './project-settings.ts';
 import { localSetup, type SetupAdapter } from './setup.ts';
 import { localSourceFiles, type SourceFilesAdapter } from './source-files.ts';
@@ -42,3 +45,12 @@ export const workItems: WorkItemsAdapter = localWorkItems(store);
 
 /** The agents' live sessions; in the browser until the daemon streams them. */
 export const agentSessions: AgentSessionsAdapter = localAgentSessions(store);
+
+/** The devbox's files, for the file picker: local until the daemon serves them. */
+export const hostFiles: HostFilesAdapter = localHostFiles();
+
+/** The project's git branches: local until the daemon runs git. */
+export const git: GitAdapter = localGit(store);
+
+/** A slice of nixpkgs: local until the daemon searches the real one. */
+export const nixPackages: NixPackagesAdapter = localNixPackages();

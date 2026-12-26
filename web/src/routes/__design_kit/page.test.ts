@@ -32,6 +32,7 @@ test('kit page has a heading and the foundation sections', () => {
     'SettingsTree',
     'SettingsIndex',
     'SettingsBody',
+    'FilePicker',
     'RadioGroup',
     'Select',
     'EntitySelect',

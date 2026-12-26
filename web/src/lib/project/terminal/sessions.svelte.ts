@@ -64,7 +64,7 @@ async function create(projectId: string, style: CSSStyleDeclaration): Promise<Se
   const shell = new DemoShell({
     project: projectId,
     files: workspace.files(projectId),
-    packages: projectSettings.get(projectId).nixPackages.split(/\s+/).filter(Boolean),
+    packages: projectSettings.get(projectId).packages,
   });
 
   const element = document.createElement('div');

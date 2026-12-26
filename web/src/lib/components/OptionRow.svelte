@@ -1,5 +1,6 @@
 <script lang="ts">
 import Checkbox from './Checkbox.svelte';
+import Icon from './Icon.svelte';
 
 let {
   name,
@@ -10,7 +11,8 @@ let {
 }: {
   name: string;
   description: string;
-  logo: string;
+  /** The official logo; without one, a package glyph. */
+  logo?: string;
   checked?: boolean;
   onchange?: (checked: boolean) => void;
 } = $props();
@@ -20,7 +22,7 @@ const id = $props.id();
 
 <label class={['row', { checked }]}>
   <Checkbox label={name} bind:checked describedby="{id}-desc" {onchange} />
-  <img class="logo" src={logo} alt="" width="24" height="24" />
+  {#if logo}<img class="logo" src={logo} alt="" width="24" height="24" />{:else}<span class="logo glyph"><Icon name="archive" /></span>{/if}
   <span class="text">
     <span class="name">{name}</span>
     <span class="desc" id="{id}-desc">{description}</span>
@@ -49,6 +51,14 @@ const id = $props.id();
 
   .logo {
     flex: none;
+  }
+
+  .glyph {
+    display: grid;
+    place-items: center;
+    width: 24px;
+    height: 24px;
+    color: var(--grey);
   }
 
   .text {

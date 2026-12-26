@@ -45,7 +45,7 @@ const [section = '', rest = ''] = $derived(path.split('/'));
       {:else if section === 'machines'}
         <MachinePages id={rest} {s} {put} />
       {:else}
-        <ProjectPages page={rest ? `${section}/${rest}` : section} {s} {put} />
+        <ProjectPages {projectId} page={rest ? `${section}/${rest}` : section} {s} {put} />
       {/if}
   </SettingsBody>
 {:else}

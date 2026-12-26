@@ -44,6 +44,7 @@ export { default as SeenLine } from './SeenLine.svelte';
 export { default as TeamGroup } from './TeamGroup.svelte';
 export { default as PaneHeader } from './PaneHeader.svelte';
 export { default as SettingRow } from './SettingRow.svelte';
+export { default as FilePicker } from './FilePicker.svelte';
 export { default as SettingsBody } from './SettingsBody.svelte';
 export { default as SettingsIndex } from './SettingsIndex.svelte';
 export { default as SettingsTree } from './SettingsTree.svelte';

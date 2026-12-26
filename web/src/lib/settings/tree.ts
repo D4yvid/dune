@@ -68,7 +68,8 @@ export function appSettingsTree(): SettingsCategory[] {
       pages: workspace.machines().map((m) => ({
         href: `/settings/machines/${m.id}`,
         title: m.name,
-        icon: 'server' as const,
+        icon: m.kind === 'ssh' ? ('terminal' as const) : ('server' as const),
+        tone: m.online ? 'var(--green)' : 'var(--grey-dim)',
       })),
       add: { href: '/settings/machines/new', title: 'Add machine', icon: 'server' },
     },
