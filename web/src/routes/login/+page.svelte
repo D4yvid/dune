@@ -24,7 +24,11 @@ async function login(password: string) {
   .page {
     display: grid;
     place-items: center;
-    min-height: 100dvh;
+    /* The whole screen, under the status bar and the home indicator too. */
+    position: fixed;
+    inset: 0;
+    overflow-y: auto;
+    padding-bottom: calc(var(--space-7) + var(--pwa-safe-bottom, 0px));
     padding: var(--space-7);
     padding-top: calc(var(--space-7) + var(--pwa-safe-top, 0px));
     background: var(--bg-rail);

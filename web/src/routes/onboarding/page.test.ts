@@ -187,7 +187,7 @@ test('the page never grows past the screen: only the step body scrolls', async (
   const page = readFileSync('src/routes/onboarding/+page.svelte', 'utf8');
   const choice = readFileSync('src/lib/onboarding/steps/ChoiceStep.svelte', 'utf8');
 
-  expect(page).toMatch(/\.page \{[^}]*height: 100dvh/);
+  expect(page).toMatch(/\.page \{[^}]*position: fixed;\s*inset: 0/);
   expect(page).toMatch(/\.stage \{[^}]*overflow: hidden/);
   expect(choice).toMatch(/\.list \{[^}]*overflow-y: auto/);
 });

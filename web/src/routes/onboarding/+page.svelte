@@ -167,7 +167,8 @@ const pick = (list: typeof tools, ids: string[]) => list.filter((item) => ids.in
   .page {
     display: grid;
     grid-template-rows: auto minmax(0, 1fr) auto;
-    height: 100dvh;
+    position: fixed;
+    inset: 0;
     overflow: hidden;
     background: var(--bg-dim);
   }

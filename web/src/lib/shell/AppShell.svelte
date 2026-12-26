@@ -121,8 +121,9 @@ $effect(() => {
   .shell {
     --split-base-w: calc(var(--rail-w) + var(--side-w));
 
-    position: relative;
-    height: 100dvh;
+    /* Fixed to the whole screen: in an installed iOS app 100dvh stops short of the safe areas. */
+    position: fixed;
+    inset: 0;
     overflow: hidden;
   }
 

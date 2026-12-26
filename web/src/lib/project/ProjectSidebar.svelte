@@ -149,7 +149,13 @@ const toggle = (path: string) => {
 
 <style>
   /* The project's own segment: logo, name and its settings, apart from the lists below. */
+  /* Stays at the top as the sidebar scrolls; its shadow covers the status bar's strip above it. */
   .segment {
+    position: sticky;
+    z-index: 1;
+    top: var(--pwa-safe-top, 0px);
+    box-shadow: 0 calc(-1 * var(--pwa-safe-top, 0px)) 0 var(--bg-dim);
+    background: var(--bg-dim);
     display: flex;
     align-items: center;
     gap: var(--icon-gap);
