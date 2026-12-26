@@ -149,9 +149,13 @@ const toggle = (path: string) => {
 
 <style>
   /* The project's own segment: logo, name and its settings, apart from the lists below. */
-  /* Stays at the top as the sidebar scrolls. No z-index: pages pushed over the sidebar must cover it. */
+  /*
+   * Stays at the top as the sidebar scrolls, above its rows (some are positioned). The sidebar
+   * isolates its stacking, so this never rises over pages pushed on top of it.
+   */
   .segment {
     position: sticky;
+    z-index: 1;
     top: 0;
     background: var(--bg-dim);
     display: flex;
