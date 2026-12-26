@@ -5,6 +5,7 @@ import type { ProjectSettings } from '../../adapters/project-settings.ts';
 import OptionRow from '../../components/OptionRow.svelte';
 import SearchInput from '../../components/SearchInput.svelte';
 import Select from '../../components/Select.svelte';
+import { jobOf, runJob } from '../../settings/installs.svelte.ts';
 
 /**
  * Tools & languages: a search over nixpkgs with filters beside it, and the onboarding's list to
@@ -39,11 +40,13 @@ const found = $derived(
     .search({ text: query, kind, set: set || undefined })
     .filter((p) => show === 'all' || installed(p.attrs) === (show === 'installed')),
 );
-const toggle = (attrs: string[], on: boolean) =>
+const toggle = (id: string, attrs: string[], on: boolean) => {
+  runJob(id, !on);
   put(
     'packages',
     on ? [...new Set([...s.packages, ...attrs])] : s.packages.filter((a) => !attrs.includes(a)),
   );
+};
 </script>
 
 <div class="bar">
@@ -74,8 +77,10 @@ const toggle = (attrs: string[], on: boolean) =>
       name={p.name}
       description={[p.description, p.version, p.attrs.length > 1 ? p.attrs.join(' ') : p.set ? p.id : ''].filter(Boolean).join(' · ')}
       logo={p.logo}
+      icon={p.icon}
       checked={installed(p.attrs)}
-      onchange={(on) => toggle(p.attrs, on)}
+      progress={jobOf(p.id)}
+      onchange={(on) => toggle(p.id, p.attrs, on)}
     />
   {:else}
     <p class="empty">No {NOUN[kind]} match{query.trim() ? ` "${query.trim()}"` : ''}.</p>
@@ -84,26 +89,43 @@ const toggle = (attrs: string[], on: boolean) =>
 </div>
 
 <style>
+  /* The search takes the room; each filter beside it is the same fixed width, flush. */
   .bar {
-    display: flex;
-    flex-wrap: wrap;
+    flex: none;
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    grid-auto-columns: 180px;
+    grid-auto-flow: column;
     gap: var(--space-3);
     margin-bottom: var(--space-4);
   }
 
-  .search {
-    flex: 1;
-    min-width: 220px;
+  .filter :global(.select),
+  .filter :global(.dune-select-trigger) {
+    display: flex;
+    width: 100%;
   }
 
-  .filter {
-    flex: none;
-    min-width: 160px;
+  @media (max-width: 640px) {
+    .bar {
+      grid-template-columns: 1fr 1fr;
+      grid-auto-flow: row;
+    }
+
+    .search {
+      grid-column: 1 / -1;
+    }
   }
 
+  /* Search and filters stay put; only the list scrolls. */
   .list {
     display: grid;
+    flex: 1;
+    align-content: start;
     gap: var(--space-2);
+    min-height: 0;
+    padding-bottom: calc(2 * var(--space-7));
+    overflow-y: auto;
   }
 
   .empty {

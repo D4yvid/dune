@@ -69,6 +69,24 @@ const SOURCES: Record<string, string> = {
   elixir: `${DEVICON}/elixir/elixir-original.svg`,
 };
 
+/** Everyday tools from nixpkgs that have a logo, by attribute: static/brands/packages/<attr>.svg. */
+const PACKAGES: Record<string, string> = {
+  git: `${DEVICON}/git/git-original.svg`,
+  tmux: `${DEVICON}/tmux/tmux-original.svg`,
+  sqlite: `${DEVICON}/sqlite/sqlite-original.svg`,
+  'android-tools': `${DEVICON}/android/android-original.svg`,
+  postgresql_17: `${DEVICON}/postgresql/postgresql-original.svg`,
+  redis: `${DEVICON}/redis/redis-original.svg`,
+};
+
+mkdirSync('static/brands/packages', { recursive: true });
+
+for (const [attr, source] of Object.entries(PACKAGES))
+  writeFileSync(
+    `static/brands/packages/${attr}.svg`,
+    pixelLogo(onDark(readFileSync(source, 'utf8'))),
+  );
+
 for (const entry of [...agents, ...tools, ...languages]) {
   const source = SOURCES[entry.id];
 

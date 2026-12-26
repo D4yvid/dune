@@ -39,7 +39,7 @@ const SUBS: Record<string, string> = { memory: 'Memory', instructions: 'Instruct
   <PaneHeader icon={found.sub ? (found.sub === 'memory' ? 'notebook' : 'notes') : (found.page?.icon ?? found.category.icon)}
     title={found.sub ? SUBS[found.sub] ?? found.sub : (found.page?.title ?? found.category.title)}
     meta={found.sub ? `${found.page?.title} · ${project.name}` : found.page ? `${found.category.title} · ${project.name}` : `${project.name} settings`} />
-  <SettingsBody>
+  <SettingsBody fill={section === 'tools' && !!rest}>
       {#if !found.page}
         <SettingsIndex category={found.category} />
       {:else if section === 'agents'}

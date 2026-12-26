@@ -25,3 +25,18 @@ test('clicking anywhere on the row toggles it', async () => {
 
   expect(onchange).toHaveBeenCalledWith(true);
 });
+
+test('an install under way fills the row behind it; a removal fills it red', async () => {
+  const { container, rerender } = render(OptionRow, {
+    name: 'Rust',
+    description: 'cargo',
+    progress: { value: 0.5, removing: false },
+  });
+
+  const fill = () => container.querySelector<HTMLElement>('.fill');
+
+  expect(fill()?.style.transform).toBe('scaleX(0.5)');
+
+  await rerender({ name: 'Rust', description: 'cargo', progress: { value: 0.25, removing: true } });
+  expect(fill()).toHaveClass('removing');
+});

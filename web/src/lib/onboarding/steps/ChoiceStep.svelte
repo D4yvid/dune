@@ -4,6 +4,7 @@ import SearchInput from '../../components/SearchInput.svelte';
 import PresetTile from '../../components/PresetTile.svelte';
 import type { CatalogItem, Preset } from '../catalog.ts';
 import { presetState, togglePreset } from '../presets.ts';
+import { jobOf, runJob } from '../../settings/installs.svelte.ts';
 
 let {
   items,
@@ -31,10 +32,17 @@ const shown = $derived.by(() => {
 });
 
 function preset(id: string) {
-  onchange([...togglePreset(chosen, presets, id)]);
+  const next = togglePreset(chosen, presets, id);
+
+  for (const item of next) if (!chosen.has(item)) runJob(item, false);
+
+  for (const item of chosen) if (!next.has(item)) runJob(item, true);
+
+  onchange([...next]);
 }
 
 function toggle(id: string, on: boolean) {
+  runJob(id, !on);
   const next = new Set(chosen);
 
   if (on) next.add(id);
@@ -62,6 +70,7 @@ function toggle(id: string, on: boolean) {
       description={item.description}
       logo={item.logo}
       checked={chosen.has(item.id)}
+      progress={jobOf(item.id)}
       onchange={(on) => toggle(item.id, on)}
     />
   {:else}

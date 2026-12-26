@@ -1,5 +1,6 @@
 import { languages, tools } from '../onboarding/catalog.ts';
-import { libraryPackages, otherPackages } from './nix-packages-seed.ts';
+import type { IconName } from '../icons/paths.ts';
+import { devTools, libraryPackages, otherPackages, TOOL_LOGOS } from './nix-packages-seed.ts';
 
 /** What a package is, for the Tools & languages pages. */
 export type PackageKind = 'language' | 'tool' | 'library' | 'package';
@@ -18,6 +19,8 @@ export type NixPackage = {
   /** A library's package set: `python3Packages`, `nodePackages`. */
   set?: string;
   logo?: string;
+  /** A pixel icon for one without a logo. */
+  icon?: IconName;
 };
 
 export type PackageQuery = { text: string; kind?: PackageKind; set?: string };
@@ -55,27 +58,6 @@ const ATTRS: Record<string, string[]> = {
   terraform: ['terraform'],
 };
 
-/** Everyday development tools from nixpkgs, offered on the Tools page beside the onboarding ones. */
-const DEV_TOOLS = new Set([
-  'git',
-  'ripgrep',
-  'fd',
-  'jq',
-  'yq-go',
-  'fzf',
-  'bat',
-  'tmux',
-  'curl',
-  'just',
-  'direnv',
-  'shellcheck',
-  'hyperfine',
-  'watchexec',
-  'android-tools',
-  'protobuf',
-  'sqlite',
-]);
-
 export const SETS = [
   { id: 'python3Packages', label: 'Python' },
   { id: 'nodePackages', label: 'Node.js' },
@@ -86,6 +68,9 @@ export const SETS = [
   { id: 'luaPackages', label: 'Lua' },
   { id: 'ocamlPackages', label: 'OCaml' },
 ];
+
+const logoOf = (attr: string) =>
+  TOOL_LOGOS.has(attr) ? `/brands/packages/${attr}.svg` : undefined;
 
 const bundles: NixPackage[] = [...languages, ...tools].map((item) => ({
   id: item.id,
@@ -116,10 +101,20 @@ const ALL: NixPackage[] = [
     version,
     set: attr.slice(0, attr.indexOf('.')),
   })),
+  ...devTools.map(([attr, name, version, description, icon]) => ({
+    id: attr,
+    name,
+    description,
+    kind: 'tool' as const,
+    attrs: [attr],
+    version,
+    icon,
+    logo: logoOf(attr),
+  })),
   ...otherPackages.map(([attr, version, description]) => ({
     ...single(attr, description),
-    kind: DEV_TOOLS.has(attr) ? ('tool' as const) : ('package' as const),
     version,
+    logo: logoOf(attr),
   })),
 ];
 
