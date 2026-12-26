@@ -5,6 +5,8 @@ import { type ConversationsAdapter, localConversations } from './conversations.t
 import { type AppearanceAdapter, localAppearance } from './appearance.ts';
 import { type AgentAdminAdapter, withAgentChanges } from './agent-changes.ts';
 import { type AgentNotesAdapter, localAgentNotes } from './agent-notes.ts';
+import { localMachineJoin, type MachineJoinAdapter } from './machine-join.ts';
+import { localMachineSettings, type MachineSettingsAdapter } from './machine-settings.ts';
 import { type GitAdapter, localGit } from './git.ts';
 import { type HostFilesAdapter, localHostFiles } from './host-files.ts';
 import { localNixPackages, type NixPackagesAdapter } from './nix-packages.ts';
@@ -68,3 +70,9 @@ export const agentNotes: AgentNotesAdapter = localAgentNotes(store);
 
 /** The app's look on this device: theme and font. */
 export const appearance: AppearanceAdapter = localAppearance(store);
+
+/** Per-machine settings and use history: local until the daemon has them. */
+export const machineSettings: MachineSettingsAdapter = localMachineSettings(store);
+
+/** Joining a node or adding an SSH target: simulated until the daemon has `machine.join.*`. */
+export const machineJoin: MachineJoinAdapter = localMachineJoin();

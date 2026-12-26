@@ -1,57 +1,109 @@
 <script lang="ts">
-import { workspace } from '../../adapters/index.ts';
+import { goto } from '$app/navigation';
+import { machineSettings, workspace } from '../../adapters/index.ts';
 import type { ProjectSettings } from '../../adapters/project-settings.ts';
 import Button from '../../components/Button.svelte';
 import Icon from '../../components/Icon.svelte';
-import SettingRow from '../../components/SettingRow.svelte';
-import Toggle from '../../components/Toggle.svelte';
+import MachineSettings from '../../settings/machines/MachineSettings.svelte';
 
-/** One machine and whether this project's agents may use it, or how to add one (`id` = `new`). */
+/**
+ * A project's machines: one of them (dune's own settings for it, plus leaving the project), or
+ * `add`: dune's machines the project does not use yet. New machines join dune globally.
+ */
 let {
+  projectId,
   id,
   s,
   put,
 }: {
+  projectId: string;
   id: string;
   s: ProjectSettings;
   put: <K extends keyof ProjectSettings>(key: K, value: ProjectSettings[K]) => void;
 } = $props();
 
-const machine = $derived(workspace.machines().find((m) => m.id === id));
-const allow = (allowed: boolean) =>
+const base = $derived(`/p/${projectId}/settings/machines`);
+const others = $derived(workspace.machines().filter((m) => s.blockedMachines.includes(m.id)));
+const agents = $derived(workspace.agents(projectId).map((a) => a.name));
+const nameOf = (machineId: string, fallback: string) =>
+  machineSettings.get(machineId).name ?? fallback;
+
+const join = (machineId: string) => {
   put(
     'blockedMachines',
-    allowed ? s.blockedMachines.filter((m) => m !== id) : [...s.blockedMachines, id],
+    s.blockedMachines.filter((m) => m !== machineId),
   );
-const JOIN = 'curl -fsSL https://dune.local/join | sh -s -- --token <token>';
+
+  void goto(`${base}/${machineId}`);
+};
+
+const leave = () => {
+  put('blockedMachines', [...s.blockedMachines, id]);
+  void goto(base);
+};
 </script>
 
-{#if id === 'new'}
-  <SettingRow label="Run this on the new machine" description="It joins as a node and shows up here once it connects." stacked>
-    <pre class="command-block">{JOIN}</pre>
-  </SettingRow>
-  <SettingRow label="Or over SSH" description="dune reaches the machine itself; nothing to install there." compact>
-    <Button><Icon name="server" />Add an SSH machine</Button>
-  </SettingRow>
-{:else if machine}
-  <SettingRow label="Agents may use it" description="Off, this project's agents never run here." compact>
-    <Toggle label="Agents may use it" checked={!s.blockedMachines.includes(id)} onchange={allow} />
-  </SettingRow>
-  <SettingRow label="Status" compact><span class={machine.online ? 'on' : 'off'}>{machine.online ? 'online' : 'offline'}</span></SettingRow>
-  <SettingRow label="Kind" compact><span>{machine.kind === 'ssh' ? 'SSH' : 'node'}</span></SettingRow>
-  {#if machine.version}<SettingRow label="Version" compact><span>{machine.version}</span></SettingRow>{/if}
-  <SettingRow label="Used by" compact><span>{machine.used_by.join(', ') || 'nobody right now'}</span></SettingRow>
+{#if id === 'add'}
+  <ul class="machines">
+    {#each others as m (m.id)}
+      <li class="machine">
+        <Icon name={m.kind === 'ssh' ? 'terminal' : 'server'} />
+        <span class="text"><span class="name">{nameOf(m.id, m.name)}</span><span class="dim">{m.kind === 'ssh' ? 'SSH only' : 'node'} · {m.online ? 'online' : 'offline'}</span></span>
+        <Button onclick={() => join(m.id)}><Icon name="plus" />Add to project</Button>
+      </li>
+    {:else}
+      <li class="none">This project already uses every machine in dune.</li>
+    {/each}
+  </ul>
+  <p class="dim more">A new machine joins dune first: <a href="/settings/machines/new">Settings › Machines › Add machine</a>.</p>
 {:else}
-  <p class="off">No such machine.</p>
+  <MachineSettings {id} {agents}>
+    {#snippet actions()}
+      {#if id !== 'devbox'}<Button variant="danger" onclick={leave}><Icon name="close" />Remove from project</Button>{/if}
+    {/snippet}
+  </MachineSettings>
 {/if}
 
 <style>
-
-  .on {
-    color: var(--green);
+  .machines {
+    display: grid;
+    margin: 0;
+    padding: 0;
+    list-style: none;
   }
 
-  .off {
+  .machine {
+    display: flex;
+    align-items: center;
+    gap: var(--space-5);
+    min-height: 56px;
+    border-bottom: 1px solid var(--bg2);
+  }
+
+  .text {
+    display: grid;
+    flex: 1;
+    min-width: 0;
+  }
+
+  .name {
+    color: var(--fg-bright);
+  }
+
+  .dim {
     color: var(--grey);
+  }
+
+  .none {
+    padding: var(--space-5) 0;
+    color: var(--grey-dim);
+  }
+
+  .more {
+    margin-top: var(--space-6);
+  }
+
+  .more a {
+    color: var(--purple);
   }
 </style>

@@ -52,7 +52,7 @@ const SUBS: Record<string, string> = { memory: 'Memory', instructions: 'Instruct
           <AgentPages {projectId} name={decodeURIComponent(rest)} {s} {put} />
         {/if}
       {:else if section === 'machines'}
-        <MachinePages id={rest} {s} {put} />
+        <MachinePages {projectId} id={rest} {s} {put} />
       {:else}
         <ProjectPages {projectId} page={rest ? `${section}/${rest}` : section} {s} {put} />
       {/if}

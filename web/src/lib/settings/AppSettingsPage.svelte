@@ -15,6 +15,8 @@ import NotFound from '../shell/NotFound.svelte';
 import SettingsIndex from '../components/SettingsIndex.svelte';
 import { settingsAt } from './find.ts';
 import { appSettingsTree } from './tree.ts';
+import AddMachine from './machines/AddMachine.svelte';
+import MachineSettings from './machines/MachineSettings.svelte';
 
 let font = $state<FontChoice>(appearance.get().font);
 const pickFont = (next: FontChoice) => {
@@ -93,13 +95,9 @@ async function signOut() {
       {:else if section === 'tools' && rest === 'languages'}
         <SettingRow label="Languages" description="Toolchains the agents can build with; coming soon." />
       {:else if section === 'machines' && rest === 'new'}
-        <SettingRow label="Run this on the new machine" description="It joins as a node and shows up here once it connects." stacked>
-          <pre class="command-block">curl -fsSL https://dune.local/join | sh -s -- --token &lt;token&gt;</pre>
-        </SettingRow>
+        <AddMachine />
       {:else if section === 'machines' && machine}
-        <SettingRow label="Status" compact><span class={machine.online ? 'on' : 'dim'}>{machine.online ? 'online' : 'offline'}</span></SettingRow>
-        <SettingRow label="Kind" compact><span>{machine.kind === 'ssh' ? 'SSH' : 'node'}</span></SettingRow>
-        <SettingRow label="Remove" description="Agents stop using it in every project." compact><Button variant="danger">Remove machine</Button></SettingRow>
+        <MachineSettings id={machine.id} />
       {/if}
   </SettingsBody>
 {:else}
@@ -111,10 +109,6 @@ async function signOut() {
 
   .dim {
     color: var(--grey);
-  }
-
-  .on {
-    color: var(--green);
   }
 
 </style>

@@ -1,4 +1,4 @@
-import { setup, workspace } from '../adapters/index.ts';
+import { machineSettings, setup, workspace } from '../adapters/index.ts';
 import type { SettingsCategory } from '../components/SettingsTree.svelte';
 import { pickerAgents } from '../home/agents.ts';
 
@@ -67,7 +67,7 @@ export function appSettingsTree(): SettingsCategory[] {
       href: '/settings/machines',
       pages: workspace.machines().map((m) => ({
         href: `/settings/machines/${m.id}`,
-        title: m.name,
+        title: machineSettings.get(m.id).name ?? m.name,
         icon: m.kind === 'ssh' ? ('terminal' as const) : ('server' as const),
         tone: m.online ? 'var(--green)' : 'var(--grey-dim)',
       })),

@@ -1,4 +1,4 @@
-import { workspace } from '../../adapters/index.ts';
+import { machineSettings, projectSettings, workspace } from '../../adapters/index.ts';
 import type { SettingsCategory } from '../../components/SettingsTree.svelte';
 
 /** A project's settings as a tree; each category opens on a page that lists its own pages. */
@@ -77,18 +77,22 @@ export function projectSettingsTree(projectId: string, orchestrator: string): Se
       title: 'Machines',
       icon: 'server',
       href: `${base}/machines`,
-      pages: workspace.machines().map((m) => ({
-        href: `${base}/machines/${m.id}`,
-        title: m.name,
-        icon: m.kind === 'ssh' ? ('terminal' as const) : ('server' as const),
-        tone: m.online ? 'var(--green)' : 'var(--grey-dim)',
-        description: `${m.kind === 'ssh' ? 'SSH' : 'node'} · ${m.online ? 'online' : 'offline'}`,
-      })),
+      // A project uses a subset of dune's machines; new ones join dune from the global settings.
+      pages: workspace
+        .machines()
+        .filter((m) => !projectSettings.get(projectId).blockedMachines.includes(m.id))
+        .map((m) => ({
+          href: `${base}/machines/${m.id}`,
+          title: machineSettings.get(m.id).name ?? m.name,
+          icon: m.kind === 'ssh' ? ('terminal' as const) : ('server' as const),
+          tone: m.online ? 'var(--green)' : 'var(--grey-dim)',
+          description: `${m.kind === 'ssh' ? 'SSH' : 'node'} · ${m.online ? 'online' : 'offline'}`,
+        })),
       add: {
-        href: `${base}/machines/new`,
-        title: 'Add machine',
+        href: `${base}/machines/add`,
+        title: 'Add existing machine',
         icon: 'server',
-        description: 'Join a node or reach one over SSH.',
+        description: "One of dune's machines this project does not use yet.",
       },
     },
     {
