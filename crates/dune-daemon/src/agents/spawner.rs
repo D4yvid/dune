@@ -182,6 +182,16 @@ pub trait Spawner: Send + Sync + Debug {
         })
     }
 
+    /// Removes the project's env link, for a project whose package set is gone. No link is not
+    /// an error.
+    fn remove_env<'a>(&'a self, _project: &'a str) -> SpawnFuture<'a, ()> {
+        Box::pin(async {
+            Err(SpawnError::NotAvailable(
+                "this spawner cannot build package sets".to_owned(),
+            ))
+        })
+    }
+
     /// Whether this spawner installs, updates and removes engines (only the launcher does).
     fn manages_engines(&self) -> bool {
         false

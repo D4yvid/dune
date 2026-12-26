@@ -91,6 +91,10 @@ impl Spawner for DirectSpawner {
         Box::pin(self.build(project, session))
     }
 
+    fn remove_env<'a>(&'a self, project: &'a str) -> SpawnFuture<'a, ()> {
+        Box::pin(self.forget_project_env(project))
+    }
+
     fn spawn_limit(&self) -> Duration {
         SPAWN_LIMIT
     }

@@ -8,12 +8,11 @@ use std::path::Path;
 
 use dune_launcher::Context;
 use dune_launcher::delete::delete_session;
-use dune_launcher::envs::{link_env, remove_project_links, session_env};
+use dune_launcher::envs::{link_env, session_env};
 use dune_launcher::holder::holder_spec;
 use dune_launcher::protocol::{EngineKind, Reply, SpawnHolder};
 use dune_launcher::sandbox::{agent_path, sandbox_argv};
 use support::envs::{OTHER, S1, STORE, demo, worktree};
-use support::nix::with_nix;
 
 fn holder(session: &str, worktree: bool) -> SpawnHolder {
     SpawnHolder {
@@ -118,35 +117,4 @@ async fn delete_removes_the_sessions_env_link() {
     assert_eq!(reply, Reply::Deleted { kept_branch: false });
     assert!(std::fs::symlink_metadata(ctx.envs_dir.join(format!("demo@{S1}"))).is_err());
     assert!(std::fs::symlink_metadata(ctx.envs_dir.join("demo")).is_ok());
-}
-
-#[test]
-fn deleting_a_project_removes_its_env_links_only() {
-    let dir = tempfile::tempdir().unwrap();
-    let ctx = with_nix(&dir, "exit 0");
-
-    for name in [
-        "demo",
-        "demo@s_0000000000000001",
-        "demo@s_0000000000000002",
-        "demo2",
-        "demo-x@s_0000000000000001",
-        "other",
-    ] {
-        linked(&ctx, name, STORE);
-    }
-
-    remove_project_links(&ctx.envs_dir, "demo").unwrap();
-
-    let mut left: Vec<_> = std::fs::read_dir(&ctx.envs_dir)
-        .unwrap()
-        .map(|entry| entry.unwrap().file_name().into_string().unwrap())
-        .collect();
-
-    left.sort();
-
-    assert_eq!(left, ["demo-x@s_0000000000000001", "demo2", "other"]);
-
-    // A missing folder is nothing to remove.
-    remove_project_links(&dir.path().join("missing"), "demo").unwrap();
 }

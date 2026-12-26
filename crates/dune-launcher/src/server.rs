@@ -172,6 +172,7 @@ pub async fn dispatch(request: Request, ctx: Arc<Context>) -> Reply {
             worktree_base,
         } => delete_session(&ctx, &session, project.as_deref(), worktree_base.as_deref()).await,
         Request::Engine { engine, action } => unstreamed_engine(&ctx, &engine, action).await,
+        Request::RemoveEnv { project } => envs::remove_env(&ctx, &project).await,
         Request::BuildEnv { project, session } => {
             envs::build_env(&ctx, &project, session.as_deref()).await
         }
@@ -246,5 +247,6 @@ fn op_name(request: &Request) -> &'static str {
         Request::DeleteSession { .. } => "delete_session",
         Request::Engine { .. } => "engine",
         Request::BuildEnv { .. } => "build_env",
+        Request::RemoveEnv { .. } => "remove_env",
     }
 }

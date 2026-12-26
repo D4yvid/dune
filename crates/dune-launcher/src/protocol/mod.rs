@@ -77,6 +77,10 @@ pub enum Request {
         #[serde(default)]
         session: Option<String>,
     },
+    /// Remove the project's env link (its package set is gone). Answers `done`.
+    RemoveEnv {
+        project: String,
+    },
 }
 
 /// What an `engine` request does.

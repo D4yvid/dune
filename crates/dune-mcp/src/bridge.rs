@@ -5,6 +5,7 @@ use std::os::unix::net::UnixStream;
 use std::path::Path;
 use std::time::Duration;
 
+use dune_launcher::envs::BUILD_LIMIT;
 use serde_json::{Value, json};
 
 use crate::McpError;
@@ -13,8 +14,9 @@ use crate::lines::{Line, read_line};
 /// The longest line either side may send.
 const LINE_MAX: usize = 1024 * 1024;
 const HANDSHAKE_TIMEOUT: Duration = Duration::from_secs(10);
-/// The longest a tool call waits for the daemon (a project build can be slow).
-const CALL_TIMEOUT: Duration = Duration::from_secs(30 * 60);
+/// The longest a tool call waits for the daemon: a package set build (`env_build`) takes up to
+/// the launcher's `BUILD_LIMIT`, and the bridge must never give up before the daemon answers.
+const CALL_TIMEOUT: Duration = Duration::from_secs(BUILD_LIMIT.as_secs() + 5 * 60);
 
 pub struct Bridge {
     reader: BufReader<UnixStream>,
@@ -110,5 +112,16 @@ impl Bridge {
         };
 
         serde_json::from_slice(&bytes).map_err(|err| format!("bridge: unreadable answer: {err}"))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_call_outlasts_a_package_set_build() {
+        assert!(CALL_TIMEOUT > BUILD_LIMIT);
+        assert_eq!(CALL_TIMEOUT, Duration::from_secs(35 * 60));
     }
 }

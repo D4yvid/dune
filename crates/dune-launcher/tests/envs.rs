@@ -70,7 +70,7 @@ async fn the_build_allows_unfree_packages_and_turns_on_flakes() {
 
     assert_eq!(
         std::fs::read_to_string(dir.path().join("env.log")).unwrap(),
-        "1|experimental-features = nix-command flakes\n"
+        "1|extra-experimental-features = nix-command flakes\n"
     );
 }
 

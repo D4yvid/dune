@@ -171,6 +171,8 @@ impl DirectSpawner {
 
         let mut env = lent_env();
 
+        self.put_env_on_path(&mut env, &request);
+
         if let Some(var) = request.engine_kind.account_var()
             && let Some(account) = &request.account
         {

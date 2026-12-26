@@ -9,7 +9,6 @@
 use std::ffi::OsString;
 use std::io;
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::Duration;
 
 use crate::Context;
@@ -33,7 +32,7 @@ pub const PACKAGES_FILE: &str = ".dune/packages.nix";
 
 /// What the sandbox's nix needs and `/etc/nix` would otherwise give it: `nix build` and
 /// `builtins.getFlake`.
-pub const NIX_CONFIG: &str = "experimental-features = nix-command flakes";
+pub const NIX_CONFIG: &str = "extra-experimental-features = nix-command flakes";
 
 const STORE_PREFIX: &str = "/nix/store/";
 
@@ -78,90 +77,46 @@ pub fn check_store_path(path: &str) -> Result<(), PolicyError> {
     Ok(())
 }
 
-/// The name of the link of `project`, or of its worktree session `session`.
-pub fn link_name(project: &str, session: Option<&str>) -> String {
-    match session {
-        Some(session) => format!("{project}@{session}"),
-        None => project.to_owned(),
-    }
-}
+mod links;
 
-/// Points `<dir>/<link_name>` at `target`: a temporary link, then a `rename`, so a reader sees
-/// the old target or the new one. `dir` must be a folder only root can write.
-pub fn link_env(dir: &Path, link_name: &str, target: &Path) -> io::Result<()> {
-    static TEMPS: AtomicU64 = AtomicU64::new(0);
+pub use links::{link_env, link_name, remove_env, remove_link, session_env};
 
-    if link_name.is_empty() || link_name.starts_with('.') || link_name.contains('/') {
-        return Err(io::Error::new(
-            io::ErrorKind::InvalidInput,
-            format!("bad env link name {link_name:?}"),
-        ));
-    }
+/// The only characters a work path may have: it goes into a Nix path literal unquoted. Paths
+/// the launcher makes (`/work/<name>`) always pass; the direct spawner's host paths may not.
+pub fn check_work_path(path: &Path) -> Result<(), PolicyError> {
+    let text = path.to_string_lossy();
+    let valid = text.bytes().all(|byte| {
+        byte.is_ascii_alphanumeric() || matches!(byte, b'.' | b'_' | b'+' | b'/' | b'-')
+    }) && !text.contains('\u{fffd}');
 
-    let temp = dir.join(format!(
-        ".{link_name}.{}.{}.tmp",
-        std::process::id(),
-        TEMPS.fetch_add(1, Ordering::Relaxed)
-    ));
-
-    std::os::unix::fs::symlink(target, &temp)?;
-
-    std::fs::rename(&temp, dir.join(link_name)).inspect_err(|_| {
-        let _ = std::fs::remove_file(&temp);
-    })
-}
-
-/// The store path the link `name` in `dir` names, when it is one.
-fn linked(dir: &Path, name: &str) -> Option<PathBuf> {
-    let target = std::fs::read_link(dir.join(name)).ok()?;
-
-    if check_store_path(target.to_str()?).is_err() {
-        tracing::warn!(
-            link = name,
-            "an env link does not name a store path: ignored"
-        );
-
-        return None;
-    }
-
-    Some(target)
-}
-
-/// The environment of a session of `project`: its own (`session` is a worktree session) when it
-/// has one, else the project's. A link that is not a store path is no environment.
-pub fn session_env(dir: &Path, project: &str, session: Option<&str>) -> Option<PathBuf> {
-    session
-        .and_then(|session| linked(dir, &link_name(project, Some(session))))
-        .or_else(|| linked(dir, &link_name(project, None)))
-}
-
-/// Removes the link of `project`'s session `session` (or the project's); a missing one is fine.
-pub fn remove_link(dir: &Path, project: &str, session: Option<&str>) -> io::Result<()> {
-    match std::fs::remove_file(dir.join(link_name(project, session))) {
-        Err(error) if error.kind() != io::ErrorKind::NotFound => Err(error),
-        _ => Ok(()),
-    }
-}
-
-/// Removes every link of `project`: `<project>` and each `<project>@*`.
-pub fn remove_project_links(dir: &Path, project: &str) -> io::Result<()> {
-    let sessions = format!("{project}@");
-    let entries = match std::fs::read_dir(dir) {
-        Ok(entries) => entries,
-        Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(()),
-        Err(error) => return Err(error),
-    };
-
-    for entry in entries {
-        let name = entry?.file_name();
-        let name = name.to_string_lossy();
-
-        if name == project || name.starts_with(&sessions) {
-            remove_link(dir, &name, None)?;
-        }
+    if !valid {
+        return Err(PolicyError(format!(
+            "cannot build in {text:?}: a path to a package set may only have the characters \
+             A-Za-z0-9._+/-"
+        )));
     }
 
     Ok(())
+}
+
+/// The store path `nix build --print-out-paths` printed in `stdout`: exactly one line is a store
+/// path, and it is the last. Several outputs are refused, since one link names one environment.
+pub fn built_path(stdout: &str) -> Result<&str, String> {
+    let last = stdout.lines().last().unwrap_or_default().trim_end();
+    let paths = stdout
+        .lines()
+        .filter(|line| check_store_path(line.trim_end()).is_ok())
+        .count();
+
+    match paths {
+        1 if check_store_path(last).is_ok() => Ok(last),
+        2.. => Err(
+            "nix build printed several store paths: the package set must have one output; \
+             use pkgs.buildEnv"
+                .to_owned(),
+        ),
+        _ => Err(format!("nix build printed no store path, but {last:?}")),
+    }
 }
 
 /// The folder `nix build` works in, on the host: the project's, or the worktree of `session`.
@@ -188,6 +143,7 @@ fn build_spec(
     ctx: &Context,
     project: &str,
     session: Option<&str>,
+    inherited: impl Fn(&str) -> Option<OsString>,
 ) -> Result<SandboxSpec, PolicyError> {
     let source = packages_dir(&ctx.projects_root, project, session)?;
     let mut spec = match session {
@@ -210,7 +166,7 @@ fn build_spec(
     spec.setenv
         .push(("NIXPKGS_ALLOW_UNFREE".into(), "1".into()));
     spec.setenv.push(("NIX_CONFIG".into(), NIX_CONFIG.into()));
-    spec.setenv.extend(ca_setenv(|var| std::env::var_os(var)));
+    spec.setenv.extend(ca_setenv(inherited));
 
     Ok(spec)
 }
@@ -226,17 +182,14 @@ pub async fn build_env(ctx: &Context, project: &str, session: Option<&str>) -> R
 }
 
 async fn build(ctx: &Context, project: &str, session: Option<&str>) -> Result<PathBuf, Reply> {
-    let spec = build_spec(ctx, project, session).map_err(|error| Reply::bad_request(error.0))?;
+    let spec = build_spec(ctx, project, session, |var| std::env::var_os(var))
+        .map_err(|error| Reply::bad_request(error.0))?;
     let argv = build_argv(&ctx.nix, &ctx.nixpkgs, &spec.work_dir());
     let output = run_sandboxed(ctx, &spec, &argv, BUILD_LIMIT)
         .await
         .and_then(Output::check)
         .map_err(|failure| failure.reply("nix build"))?;
-    let path = output.stdout.lines().last().unwrap_or_default().trim_end();
-
-    check_store_path(path)
-        .map_err(|_| Reply::failed(format!("nix build printed no store path, but {path:?}")))?;
-
+    let path = built_path(&output.stdout).map_err(Reply::failed)?;
     let target = PathBuf::from(path);
     let (dir, name, linked) = (
         ctx.envs_dir.clone(),
@@ -251,4 +204,22 @@ async fn build(ctx: &Context, project: &str, session: Option<&str>) -> Result<Pa
         .map_err(|error| Reply::failed(format!("cannot link the environment: {error}")))?;
 
     Ok(target)
+}
+
+/// What the tests of the sandbox command line need.
+#[cfg(feature = "test-support")]
+pub mod test_support {
+    use std::ffi::OsString;
+
+    use super::{Context, PolicyError, SandboxSpec};
+
+    /// [`super::build_spec`], with the launcher's variables given by `inherited`.
+    pub fn build_spec(
+        ctx: &Context,
+        project: &str,
+        session: Option<&str>,
+        inherited: impl Fn(&str) -> Option<OsString>,
+    ) -> Result<SandboxSpec, PolicyError> {
+        super::build_spec(ctx, project, session, inherited)
+    }
 }

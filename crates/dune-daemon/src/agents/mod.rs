@@ -22,11 +22,14 @@ mod engine_info;
 mod engine_progress;
 pub(crate) mod engines;
 pub(crate) mod envs;
+#[cfg(test)]
+mod envs_tests;
 mod events;
 mod holder_pids;
 mod ids;
 pub mod instructions;
 mod launcher;
+mod launcher_envs;
 mod lifecycle;
 pub(crate) mod manager;
 pub mod mcp_server;

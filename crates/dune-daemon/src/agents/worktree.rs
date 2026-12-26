@@ -113,7 +113,7 @@ pub(super) async fn unplace(state: &SharedState, id: &str, placement: &Placement
 
 /// The branch checked out in the project folder, from its `.git/HEAD` (read without following a
 /// symlink). A detached HEAD has none.
-async fn current_branch(project: PathBuf) -> Result<String, Failure> {
+pub(super) async fn current_branch(project: PathBuf) -> Result<String, Failure> {
     let read =
         tokio::task::spawn_blocking(move || read_small(&project, &[".git"], "HEAD", HEAD_BYTES))
             .await
@@ -167,7 +167,7 @@ pub(crate) async fn merge_session(
         .await
         .map_err(|error| spawn_failure(state, error))?;
 
-    after_merge(state, &project, &outcome).await;
+    after_merge(state, &project, &base, &outcome).await;
 
     Ok(MergeResult {
         commit: outcome.commit,
@@ -177,24 +177,17 @@ pub(crate) async fn merge_session(
     })
 }
 
-/// What follows every merge that did not fail: a merge that changed `.dune/packages.nix`
-/// rebuilds the project's package set in the background, and logs how it went.
-pub(crate) async fn after_merge(state: &SharedState, project: &str, outcome: &MergeOutcome) {
-    if !outcome.packages_changed {
-        return;
+/// What follows every merge that did not fail: one that changed `.dune/packages.nix` refreshes
+/// the project's package set (see `envs::refresh_after_merge`).
+pub(crate) async fn after_merge(
+    state: &SharedState,
+    project: &str,
+    base: &str,
+    outcome: &MergeOutcome,
+) {
+    if outcome.packages_changed {
+        super::envs::refresh_after_merge(state, project, base).await;
     }
-
-    let Some(spawner) = state.spawner.clone() else {
-        return;
-    };
-    let project = project.to_owned();
-
-    tokio::spawn(async move {
-        match spawner.build_env(&project, None).await {
-            Ok(path) => tracing::info!(project, path = %path.display(), "rebuilt the package set"),
-            Err(error) => tracing::warn!(project, %error, "cannot rebuild the package set"),
-        }
-    });
 }
 
 #[cfg(test)]

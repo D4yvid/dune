@@ -30,9 +30,6 @@ const CREATE_LIMIT: Duration =
 const MERGE_LIMIT: Duration =
     Duration::from_secs(CHECKOUT_LIMIT.as_secs() + GIT_LIMIT.as_secs() * 20 + 60);
 
-/// A package set build: one nix command of 30 minutes, and a margin.
-const ENV_LIMIT: Duration = Duration::from_secs(31 * 60);
-
 /// An engine operation: one or two nix commands of 30 minutes each, and a rollback.
 const ENGINE_LIMIT: Duration = Duration::from_secs(95 * 60);
 
@@ -52,7 +49,7 @@ impl LauncherSpawner {
         }
     }
 
-    async fn ask(&self, request: Request, limit: Duration) -> Result<Reply, SpawnError> {
+    pub(super) async fn ask(&self, request: Request, limit: Duration) -> Result<Reply, SpawnError> {
         let sent = tokio::time::timeout(limit, send(&self.socket, &request)).await;
 
         match sent {
@@ -98,7 +95,7 @@ fn map_error(error: ErrorCode, message: String) -> SpawnError {
     }
 }
 
-fn unexpected(reply: &Reply) -> SpawnError {
+pub(super) fn unexpected(reply: &Reply) -> SpawnError {
     SpawnError::Internal(format!("unexpected launcher reply: {}", reply.to_line()))
 }
 
@@ -222,17 +219,11 @@ impl Spawner for LauncherSpawner {
         project: &'a str,
         session: Option<&'a str>,
     ) -> SpawnFuture<'a, PathBuf> {
-        let request = Request::BuildEnv {
-            project: project.to_owned(),
-            session: session.map(str::to_owned),
-        };
+        Box::pin(self.env_built(project, session))
+    }
 
-        Box::pin(async move {
-            match self.ask(request, ENV_LIMIT).await? {
-                Reply::Env { path } => Ok(path),
-                other => Err(unexpected(&other)),
-            }
-        })
+    fn remove_env<'a>(&'a self, project: &'a str) -> SpawnFuture<'a, ()> {
+        Box::pin(self.env_removed(project))
     }
 
     fn manages_engines(&self) -> bool {
