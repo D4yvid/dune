@@ -80,6 +80,7 @@ async fn path_traversal_stays_inside_the_web_dir() {
         "/%2e%2e/dune.db",
         "/..%2Fdune.db",
         "/%2e%2e/nonexistent",
+        "/..%2Fnonexistent",
         "/%2e%2e/%2e%2e/etc",
         "/a/../../etc",
     ] {

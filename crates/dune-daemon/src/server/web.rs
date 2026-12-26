@@ -3,6 +3,7 @@
 use std::ffi::OsString;
 use std::path::{Component, Path, PathBuf};
 use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 
 use anyhow::Context;
 use axum::Router;
@@ -90,15 +91,29 @@ async fn read_index(root: &Path, index: &Path) -> Option<Vec<u8>> {
         .is_ok_and(|real| real.starts_with(root));
 
     if !inside {
-        tracing::warn!("index.html is missing or leaves the web directory; no app shell served");
+        if first_time(&INDEX_WARNED) {
+            tracing::warn!(
+                "index.html is missing or leaves the web directory; no app shell served"
+            );
+        } else {
+            tracing::debug!("index.html is missing or leaves the web directory");
+        }
 
         return None;
     }
 
     tokio::fs::read(index)
         .await
-        .inspect_err(|err| tracing::warn!(error = %err, "cannot read index.html"))
+        .inspect_err(|err| tracing::debug!(error = %err, "cannot read index.html"))
         .ok()
+}
+
+/// Set once the missing-index warning has been logged, so a request flood cannot flood the log.
+static INDEX_WARNED: AtomicBool = AtomicBool::new(false);
+
+/// True on the first call for `flag`, false after.
+fn first_time(flag: &AtomicBool) -> bool {
+    !flag.swap(true, Ordering::Relaxed)
 }
 
 /// Adds the cache policy of the path to a success; a response that set its own keeps it.
@@ -177,4 +192,18 @@ async fn escapes(root: &Path, relative: &Path) -> bool {
     }
 
     false
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_warning_flag_fires_once() {
+        let flag = AtomicBool::new(false);
+
+        assert!(first_time(&flag));
+        assert!(!first_time(&flag));
+        assert!(!first_time(&flag));
+    }
 }
