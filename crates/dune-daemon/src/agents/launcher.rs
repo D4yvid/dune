@@ -11,8 +11,9 @@ use super::{HolderHandle, HolderRequest, SpawnError, SpawnFuture, Spawner};
 
 /// A holder start waits for the holder to listen (the launcher gives up after ten seconds).
 const SPAWN_LIMIT: Duration = Duration::from_secs(120);
-/// A delete runs up to six git steps in the launcher (no checkout), each for up to 120 s.
-const DELETE_LIMIT: Duration = Duration::from_secs(720);
+/// A delete in the launcher is up to six git steps (no checkout) of 120 s each, the 60 s
+/// `mkdir` of `prepare`, and the folder removal.
+const DELETE_LIMIT: Duration = Duration::from_secs(780);
 /// A clone may take ten minutes in the launcher.
 const CLONE_LIMIT: Duration = Duration::from_secs(660);
 

@@ -1,16 +1,13 @@
 //! A session's agent coming up and going away: the holder request, the connect, adopting the
 //! opened connection, and closing.
 
-use std::sync::Arc;
-use std::sync::atomic::Ordering;
-
 use dune_proto::ErrorCode;
 use dune_proto::model::session::SessionState;
 use dune_store::sessions;
 use tokio::sync::mpsc::error::SendError;
 use tokio::time::Instant;
 
-use super::connect::{Conn, ConnectError, close_session, connect, stop_holder};
+use super::connect::{Cancel, Conn, ConnectError, close_session, connect, stop_holder};
 use super::events::exit_report;
 use super::projects::{spawn_failure, unavailable};
 use super::session::{Actor, Answer, Closing, Flow, Inner, Link, Up, Waiting};
@@ -42,12 +39,13 @@ impl Actor {
         self.set_state(app, SessionState::Starting, None).await;
 
         let (generation, inner) = (self.generation, self.inner.clone());
-        let cancel = Arc::clone(&self.cancel);
+        let cancel = self.cancel.clone();
 
         tokio::spawn(async move {
             // A task that ended, or a close that began, cancels the connect.
-            let result = connect(spawner, plan, || {
-                inner.is_closed() || cancel.load(Ordering::SeqCst)
+            let result = connect(spawner, plan, || match cancel.get() {
+                Cancel::No if inner.is_closed() => Cancel::Close,
+                other => other,
             })
             .await;
             let sent = inner.send(Inner::Connected { generation, result });
@@ -176,6 +174,8 @@ impl Actor {
         if let Some(closing) = &mut self.closing {
             // A delete waits for the close that runs; a second close is refused.
             if join {
+                // A delete joined: a start still settling cleans up after it, too.
+                self.cancel.set(Cancel::Delete);
                 closing.joined.push(reply);
             } else {
                 let _ = reply.send(Err(busy(CLOSING)));
@@ -202,9 +202,18 @@ impl Actor {
             // the close first would leave that holder, and the folders it makes, behind a
             // delete. The close deadline bounds the wait.
             Link::Connecting => {
-                self.cancel.store(true, Ordering::SeqCst);
+                self.cancel
+                    .set(if join { Cancel::Delete } else { Cancel::Close });
 
                 Flow::Stay
+            }
+            // An attach to a holder that already runs: nothing is being made, so the close
+            // ends now and its `close_session` stops that holder. The attach's result is
+            // of an older generation.
+            Link::Reattaching => {
+                self.generation += 1;
+
+                self.finish_close(app).await
             }
             Link::Down => self.finish_close(app).await,
         }

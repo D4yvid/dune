@@ -3,6 +3,7 @@
 
 use std::path::PathBuf;
 use std::sync::Arc;
+use std::sync::atomic::{AtomicU8, Ordering};
 use std::time::Duration;
 
 use dune_acp::client::{AcpClient, AcpError, AcpEvent};
@@ -20,6 +21,40 @@ const CONFLICT_WAIT: Duration = Duration::from_millis(100);
 const EXIT_WAIT: Duration = Duration::from_secs(2);
 /// How long the spawner gets to stop a holder.
 const KILL_LIMIT: Duration = Duration::from_secs(5);
+
+/// Why a start is cancelled, as the closing session task tells its connect.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum Cancel {
+    No,
+    /// The session is being closed: the holder and its session dir go, the scratch dir stays.
+    Close,
+    /// The session is being deleted: everything the start made goes.
+    Delete,
+}
+
+/// The cancel state shared between a session task and its connect.
+#[derive(Clone, Debug, Default)]
+pub(super) struct CancelFlag(Arc<AtomicU8>);
+
+impl CancelFlag {
+    pub fn set(&self, cancel: Cancel) {
+        let code = match cancel {
+            Cancel::No => 0,
+            Cancel::Close => 1,
+            Cancel::Delete => 2,
+        };
+
+        self.0.store(code, Ordering::SeqCst);
+    }
+
+    pub fn get(&self) -> Cancel {
+        match self.0.load(Ordering::SeqCst) {
+            0 => Cancel::No,
+            1 => Cancel::Close,
+            _ => Cancel::Delete,
+        }
+    }
+}
 
 /// What a connect needs, captured so it runs off the session task.
 pub(super) struct Plan {
@@ -47,21 +82,32 @@ pub(super) enum ConnectError {
 }
 
 /// Brings the agent up. `cancelled` is asked once the holder runs: a start nobody waits for any
-/// more stops the holder instead of opening a session.
+/// more cleans up after itself (a close stops the holder and removes its session dir; a delete
+/// removes everything) instead of opening a session, even when it settles after the close gave
+/// up waiting.
 pub(super) async fn connect(
     spawner: Arc<dyn Spawner>,
     plan: Plan,
-    cancelled: impl Fn() -> bool,
+    cancelled: impl Fn() -> Cancel,
 ) -> Result<Conn, ConnectError> {
     let session = plan.request.session.clone();
+    let project = plan.request.project.clone();
     let handle = spawn(spawner.as_ref(), plan.request)
         .await
         .map_err(ConnectError::Spawn)?;
 
-    if cancelled() {
-        stop_holder(spawner.as_ref(), &session).await;
+    match cancelled() {
+        Cancel::No => {}
+        Cancel::Close => {
+            close_session(spawner.as_ref(), &session).await;
 
-        return Err(ConnectError::Agent("the start was cancelled".to_owned()));
+            return Err(ConnectError::Agent("the start was cancelled".to_owned()));
+        }
+        Cancel::Delete => {
+            delete_session(spawner.as_ref(), &session, project.as_deref()).await;
+
+            return Err(ConnectError::Agent("the start was cancelled".to_owned()));
+        }
     }
 
     let attached = AcpClient::attach(&handle.socket, 0).await;
@@ -105,6 +151,19 @@ pub(super) async fn stop_holder(spawner: &dyn Spawner, session: &str) {
 /// for at most [`KILL_LIMIT`].
 pub(super) async fn close_session(spawner: &dyn Spawner, session: &str) {
     bounded(session, "close", spawner.close_session(session)).await;
+}
+
+/// Deletes the closed `session` for good (a worktree's branch aside: its base is not known
+/// here, so a deleting start of a worktree session leaves that to the delete).
+pub(super) async fn delete_session(spawner: &dyn Spawner, session: &str, project: Option<&str>) {
+    let call: SpawnFuture<'_, ()> = Box::pin(async move {
+        spawner
+            .delete_session(session, project, None)
+            .await
+            .map(drop)
+    });
+
+    bounded(session, "delete", call).await;
 }
 
 /// Runs the spawner call `call`, to `what` the holder of `session`, for at most [`KILL_LIMIT`].

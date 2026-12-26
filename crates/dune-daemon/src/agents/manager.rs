@@ -113,11 +113,11 @@ impl SessionManager {
         })
     }
 
-    /// The refusal of anything that would bring a session being deleted back.
     pub(super) fn is_deleting(&self, id: &str) -> bool {
         self.marked().contains(id)
     }
 
+    /// The refusal of anything that would bring a session being deleted back.
     fn refuse_deleting(&self, id: &str) -> Result<(), Failure> {
         if self.marked().contains(id) {
             return Err(Failure::new(ErrorCode::Conflict, DELETING));

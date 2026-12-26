@@ -1,21 +1,18 @@
 //! A spawner double whose session delete can wait or fail.
 #![allow(dead_code, clippy::unwrap_used)]
 
-use std::collections::BTreeMap;
 use std::sync::Arc;
-use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
-use tempfile::TempDir;
-
+use dune_daemon::agents::SessionTimings;
 use dune_daemon::agents::{
     DirectSpawner, HolderHandle, HolderRequest, SpawnError, SpawnFuture, Spawner,
 };
-use dune_proto::{Command, Reply};
+use dune_proto::{Command, ErrorCode, Event, Reply};
 use tokio::sync::Notify;
 
-use super::sessions_doubles::Slow;
-use super::sessions_env::{Env, ask, connect, env_with, fake_profile, spawner};
+use super::sessions_env::{Env, ask, connect, fake_profile, listed, spawner};
 use super::{Setup, WsClient, start_in};
 
 /// The direct spawner, with a delete that waits for `release` (when `hold`) or fails.
@@ -26,6 +23,12 @@ pub struct Gated {
     pub fail: Arc<AtomicBool>,
     pub entered: Arc<Notify>,
     pub release: Arc<Notify>,
+    /// Holds every `spawn_holder` until `spawn_release`; `spawn_entered` fires when one is held.
+    pub hold_spawn: bool,
+    pub spawn_entered: Arc<Notify>,
+    pub spawn_release: Arc<Notify>,
+    /// Fires when a held `spawn_holder` has started its holder (and made its folders).
+    pub spawn_done: Arc<Notify>,
 }
 
 impl Spawner for Gated {
@@ -36,7 +39,18 @@ impl Spawner for Gated {
     }
 
     fn spawn_holder(&self, request: HolderRequest) -> SpawnFuture<'_, HolderHandle> {
-        self.inner.spawn_holder(request)
+        Box::pin(async move {
+            if self.hold_spawn {
+                self.spawn_entered.notify_one();
+                self.spawn_release.notified().await;
+            }
+
+            let started = self.inner.spawn_holder(request).await;
+
+            self.spawn_done.notify_one();
+
+            started
+        })
     }
 
     fn delete_session<'a>(
@@ -74,6 +88,15 @@ pub async fn delete(client: &mut WsClient, id: &str) {
 }
 
 pub async fn gated(hold: bool) -> (Env, Arc<Gated>) {
+    build(hold, false, SessionTimings::default()).await
+}
+
+/// A server whose holder start waits until `spawn_release`.
+pub async fn held_start_env(timings: SessionTimings) -> (Env, Arc<Gated>) {
+    build(false, true, timings).await
+}
+
+async fn build(hold: bool, hold_spawn: bool, timings: SessionTimings) -> (Env, Arc<Gated>) {
     let (root, state) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
     let gate = Arc::new(Gated {
         inner: spawner(root.path(), state.path()),
@@ -81,10 +104,15 @@ pub async fn gated(hold: bool) -> (Env, Arc<Gated>) {
         fail: Arc::default(),
         entered: Arc::default(),
         release: Arc::default(),
+        hold_spawn,
+        spawn_entered: Arc::default(),
+        spawn_release: Arc::default(),
+        spawn_done: Arc::default(),
     });
     let setup = Setup {
         spawner: Some(gate.clone()),
         profiles: vec![fake_profile()],
+        sessions: timings,
         ..Setup::default()
     };
     let server = start_in(tempfile::tempdir().unwrap(), setup).await;
@@ -92,21 +120,27 @@ pub async fn gated(hold: bool) -> (Env, Arc<Gated>) {
     (connect(server, root, state).await, gate)
 }
 
-/// A server whose holder start takes `delay`; the count of holders started and the folder the
-/// spawner works in.
-pub async fn slow_env(delay: Duration) -> (Env, Arc<AtomicUsize>, TempDir) {
-    let (root, holders) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
-    let slow = Slow {
-        inner: spawner(root.path(), holders.path()),
-        delay,
-        spawned: Arc::default(),
-        env: BTreeMap::new(),
-    };
-    let spawned = Arc::clone(&slow.spawned);
+/// Waits until the delete of `id` has marked it: a prompt is then refused as being deleted. The
+/// store reads after it queue behind the delete's own, so its close has reached the task.
+pub async fn marked(client: &mut WsClient, id: &str) {
+    for _ in 0..200 {
+        let prompt = Command::SessionPrompt {
+            session_id: id.to_owned(),
+            text: "probe".to_owned(),
+        };
 
-    (
-        env_with(vec![fake_profile()], Some(Arc::new(slow))).await,
-        spawned,
-        holders,
-    )
+        let probed = client.request_keeping("probe", prompt).await;
+
+        if matches!(probed, Event::Error(error) if error.code == ErrorCode::Conflict) {
+            for _ in 0..3 {
+                listed(client).await;
+            }
+
+            return;
+        }
+
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+
+    panic!("the delete never marked the session");
 }

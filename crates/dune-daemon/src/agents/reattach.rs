@@ -15,7 +15,7 @@ use tokio::sync::oneshot;
 use tokio::time::Instant;
 
 use super::ops::Reattach;
-use super::session::{Actor, Inner, Link, Turn, Up};
+use super::session::{Actor, Flow, Inner, Link, Turn, Up};
 use crate::server::SharedState;
 
 const GAP: &str = "some agent output was lost while dune was down";
@@ -81,7 +81,7 @@ impl Actor {
         }
 
         self.generation += 1;
-        self.link = Link::Connecting;
+        self.link = Link::Reattaching;
 
         let (generation, inner, app) = (self.generation, self.inner.clone(), self.app.clone());
         let (socket, from) = (self.row.holder_socket.clone(), self.persist.applied());
@@ -112,16 +112,27 @@ impl Actor {
         generation: u64,
         lost: bool,
         result: Result<Reattach, AcpError>,
-    ) {
+    ) -> Flow {
         // A newer attach is on its way: this connection is dropped, the agent stays.
         if generation != self.generation {
-            return;
+            return Flow::Stay;
+        }
+
+        // A close that began meanwhile owns the session: no state is published under it.
+        if self.closing.is_some() {
+            if let Ok(conn) = result {
+                conn.client.kill();
+            }
+
+            return self.finish_close(app).await;
         }
 
         match checked(result, self.persist.applied()) {
             Ok(conn) => self.adopt_holder(app, conn).await,
             Err(error) => self.not_reattached(app, lost, &error).await,
         }
+
+        Flow::Stay
     }
 
     /// A lost connection that cannot be re-attached puts the session in `error`; at daemon

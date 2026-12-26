@@ -35,11 +35,7 @@ impl Actor {
                 generation,
                 lost,
                 result,
-            })) => {
-                self.on_reattached(app, generation, lost, result).await;
-
-                Flow::Stay
-            }
+            })) => self.on_reattached(app, generation, lost, result).await,
             // The task holds a sender itself, so this channel never ends.
             Input::Inner(None) => Flow::Stay,
             timer => self.on_timer(app, timer).await,

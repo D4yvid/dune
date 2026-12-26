@@ -40,7 +40,8 @@ impl Actor {
             return;
         }
 
-        let occupied = self.turn.is_some() || matches!(self.link, Link::Connecting);
+        let occupied =
+            self.turn.is_some() || matches!(self.link, Link::Connecting | Link::Reattaching);
 
         match (&self.link, text) {
             // Queued prompts go first: the new one waits behind them.

@@ -2,7 +2,6 @@
 //! command on the session and every agent event goes through it, one at a time.
 
 use std::collections::HashMap;
-use std::sync::atomic::AtomicBool;
 use std::sync::{Arc, Weak};
 
 use dune_acp::client::AcpEvent;
@@ -16,6 +15,7 @@ use tokio::sync::mpsc;
 use tokio::time::Instant;
 
 use super::SessionTimings;
+use super::connect::CancelFlag;
 pub(crate) use super::ops::{Answer, Op, Seed};
 pub(super) use super::ops::{Closing, Flow, Inner, Link, Turn, Up, Waiting};
 use super::outbox::Outbox;
@@ -52,7 +52,7 @@ pub(crate) struct Actor {
     pub(super) waiting: Option<Waiting>,
     pub(super) closing: Option<Closing>,
     /// Set by a close that finds the start in progress: the connect gives up.
-    pub(super) cancel: Arc<AtomicBool>,
+    pub(super) cancel: CancelFlag,
     /// Item events not published yet.
     pub(super) outbox: Outbox,
     /// When the task last had something to do.
@@ -126,7 +126,7 @@ impl Actor {
             permissions: HashMap::new(),
             waiting: None,
             closing: None,
-            cancel: Arc::default(),
+            cancel: CancelFlag::default(),
             outbox: Outbox::new(timings.flush),
             active: Instant::now(),
             timings,

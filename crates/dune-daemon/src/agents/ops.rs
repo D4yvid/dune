@@ -108,7 +108,10 @@ pub(super) struct Turn {
 
 pub(super) enum Link {
     Down,
+    /// A fresh start: a holder is being made (a close waits for it to settle).
     Connecting,
+    /// An attach to a holder that already runs; it makes no holder and no folders.
+    Reattaching,
     Up(Up),
 }
 
