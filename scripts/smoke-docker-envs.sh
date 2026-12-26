@@ -35,7 +35,9 @@ check_envs() {
   wait_transcript "$started" "$echoed" "the session did not answer"
   agent=$(pid_of "/usr/local/bin/dune acp fake")
   [ -n "$agent" ] || { echo "smoke failed: no agent process" >&2; exit 1; }
-  session_path=$(in_dune dune sh -c "tr '\\0' '\\n' < /proc/$agent/environ | sed -n 's/^PATH=//p'")
+  # The agent's environ is readable only by its own user; filter it on this side,
+  # as the image has no sed.
+  session_path=$(in_dune -u dune-agent dune cat "/proc/$agent/environ" | tr '\0' '\n' | grep '^PATH=' | cut -d= -f2-)
   case "$session_path" in
     "$path/bin:"*) ;;
     *) echo "smoke failed: the agent's PATH is $session_path, not $path/bin first" >&2; exit 1 ;;
