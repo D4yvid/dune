@@ -22,6 +22,7 @@ dune-acp = { version = "0.1.0", path = "../dune-acp" }
 dune-adapters = { version = "0.1.0", path = "../dune-adapters" }
 dune-core = { version = "0.1.0", path = "../dune-core" }
 dune-launcher = { version = "0.1.0", path = "../dune-launcher" }
+dune-mcp = { version = "0.1.0", path = "../dune-mcp" }
 dune-proto = { version = "0.1.0", path = "../dune-proto" }
 dune-store = { version = "0.1.0", path = "../dune-store" }
 futures-util = "0.3.34"
