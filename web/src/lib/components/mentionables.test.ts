@@ -25,8 +25,13 @@ test('mentions are written as directives, which link back to what they cite', ()
   expect(linkMentions(`ask ${tokenOf(tony)} {!@agent(name: "Nobody")!}`, all)).toEqual([
     { text: 'ask ' },
     { mention: tony },
-    { text: ' {!@agent(name: "Nobody")!}' },
+    { text: ' ' },
+    { mention: { kind: 'agent', id: 'Nobody', label: 'Nobody', icon: 'link', missing: true } },
   ]);
+});
+
+test('a directive nothing here can show reads as its first value, never as its syntax', () => {
+  expect(linkMentions('see {!@gizmo(name: "x")!}', all)).toEqual([{ text: 'see x' }]);
 });
 
 test('tokens, agent names and bare work item ids become mentions; trailing punctuation stays text', () => {

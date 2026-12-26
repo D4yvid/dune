@@ -70,7 +70,7 @@ function cardFor(el: HTMLElement): (() => void) | undefined {
 
   const mention = mentionOf(el);
 
-  return mention
+  return mention && !mention.missing
     ? () => {
         preview = { mention, anchor: el };
         previewOpen = true;

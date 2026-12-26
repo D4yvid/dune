@@ -34,6 +34,8 @@ export type Mentionable = {
   picture?: string | null;
   /** Hints its directive carries after the id (a symbol's `file_name` and `kind`). */
   hints?: Record<string, DirectiveValue>;
+  /** Cited by a directive but not found (renamed, deleted): a dim chip with its name. */
+  missing?: boolean;
 };
 
 export const KIND_TITLE: Record<MentionKind, string> = {
@@ -83,6 +85,19 @@ export function resolveDirective(d: Directive, all: Mentionable[]): Mentionable 
   return (entry && all.find((m) => m.kind === entry[0] && m.id === String(id))) ?? null;
 }
 
+/** A known kind of directive whose target is gone: still a chip, dim, with the name it gave. */
+function missingOf(d: Directive): Mentionable | null {
+  const entry = Object.entries(DIRECTIVES).find(([, [name]]) => name === d.name);
+  const kind = KINDS.find((k) => k === entry?.[0]);
+  const id = entry ? d.args[entry[1][1]] : undefined;
+
+  if (!kind || id === undefined) return null;
+
+  return { kind, id: String(id), label: String(id), icon: 'link', missing: true };
+}
+
+const KINDS = Object.keys(KIND_TITLE).filter((k): k is MentionKind => k in DIRECTIVES);
+
 export type MentionSegment = { text: string } | { mention: Mentionable };
 
 /** `@kind:id` (no trailing punctuation), `@Name`, or a bare work item id (CLUB-28). */
@@ -108,9 +123,12 @@ export function linkMentions(text: string, all: Mentionable[]): MentionSegment[]
   const segments = parseDirectives(text).flatMap((segment): MentionSegment[] => {
     if ('text' in segment) return linkShort(segment.text, all);
 
-    const mention = resolveDirective(segment.directive, all);
+    const mention = resolveDirective(segment.directive, all) ?? missingOf(segment.directive);
 
-    return [mention ? { mention } : { text: segment.raw }];
+    // A directive nothing here knows how to show reads as its first value, never as its syntax.
+    return [
+      mention ? { mention } : { text: String(Object.values(segment.directive.args)[0] ?? '') },
+    ];
   });
 
   return segments.reduce<MentionSegment[]>((out, segment) => {
