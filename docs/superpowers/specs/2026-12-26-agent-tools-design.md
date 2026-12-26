@@ -1,6 +1,6 @@
 # Agent tools design
 
-Status: draft, for the owner's review.
+Status: approved by the owner (2026-12-26).
 
 ## 1. Intent
 
@@ -17,6 +17,7 @@ The owner will run Claude, and other engines, inside dune. dune can give its age
 - An agent can end its turn and be woken when something it waits for happens.
 - No new privilege. Every tool runs as the agent, inside its sandbox, through the same guard and permission prompts as today.
 - The same tools work for every engine, because they are served over dune's MCP server.
+- **Breadth as well as power.** A strong model can do most of this through `script` alone. Agents on other engines and models may not know how, and any model is better at some tasks than others. So dune offers named tools for common jobs. Each has a clear contract and a description that teaches when to use it. `script` composes them, and does not replace them.
 
 ### Non-goals
 
@@ -291,6 +292,67 @@ Results are capped at 8 KiB.
 - `context_budget` returns the tokens used, the limit and the distance to compaction.
 - Before dune compacts a session, it sends the agent a turn asking it to write a hand-off note to `/agent/scratchpad/handoff.md`. The note is put back in the agent's context after compaction, together with the memory index.
 
+### 2.10 `proc`: the agent's own processes
+
+- `proc list` shows the tree of processes the agent started (its tasks, scripts and their children). Each entry has the pid, the command, its age, CPU, memory and state: running, sleeping, zombie or stopped.
+- `proc stacks {pid}` returns the thread stacks of a stuck process. It uses `eu-stack` from the core profile, inside the sandbox.
+- `proc kill {pid, signal?}` signals a process of the agent's own, through a pidfd, so a reused pid is never hit. It refuses anything outside the agent's tree.
+- **Why it exists.** Agents that hunt hangs and orphans today use `pgrep`, `ps` and `kill` by hand, and risk aiming at the wrong process.
+
+### 2.11 `try`: a throwaway copy of the worktree
+
+- `try {command, timeout?}` runs a command in an overlay over the worktree: the worktree is the read-only lower layer, and a temporary folder is the upper one. Nothing it writes reaches the real tree.
+- The result holds:
+  - the command's exit and its output tail;
+  - the diff of what it changed in the overlay;
+  - a token for `try_apply {token}`, which applies that diff to the worktree, atomically and only if the tree has not changed in between.
+- **Uses.**
+  - A dependency bump: run `cargo update -p x && cargo test`.
+  - A destructive script.
+  - "What breaks if I delete this module?"
+- **Where it runs.** The overlay is built by bwrap inside the agent's sandbox, so the copy costs nothing until the command writes.
+
+### 2.12 `bisect`
+
+- `bisect {good, bad?, test}` runs `git bisect` in a throwaway worktree, using `test` as the judge: exit 0 is good, 125 is skip, any other code is bad.
+- It returns the first bad commit, with its message, its diff stat and the test output at that commit.
+- It runs as a task, so `task_notify` can wake the agent when it finishes.
+
+### 2.13 `second_opinion`
+
+- `second_opinion {diff?, question, budget?}` asks a reviewer with a fresh context about a diff (the default is the session's changes since its base) or a question.
+- The reviewer is a roster agent with the reviewer role, on the engine that role's profile names. It is read-only and has its own budget in tokens and time.
+- It returns findings ranked by severity, each with `file:line`.
+- It costs the project's quota, so the tool's description says when it is worth it: security-sensitive code, concurrency, and changes that are large or hard to undo.
+
+### 2.14 `logs`
+
+- `logs search {query, scope?, since?}` searches across:
+  - task outputs;
+  - session holder logs;
+  - script transcripts;
+  - past test runs (§2.4).
+
+  It returns hits with their source, their time and a few lines of context.
+- `logs runs {test}` gives a test's history: pass, fail, duration and commit. That answers "did this test hang before, and when?".
+- It covers only the agent's project. Retention follows the task output retention.
+
+### 2.15 `secret_use`
+
+- `secret_use {name, as_env, task}` injects one of the owner's stored secrets as an environment variable into a task. The agent never sees the value.
+- The task's output is filtered, so the value shows as `«secret:name»` if it is ever printed.
+- **Rules.**
+  - A project allows a secret by name, and every use is logged with the agent and the task.
+  - Using a secret the project does not allow asks the owner first, through the permission prompt.
+- **Uses.** Deploys and API calls that need a token, without the token entering the transcript.
+
+### 2.16 Future: `ui_check` and display-backed tools
+
+This is not part of these milestones.
+- **The plan.** dune will later run a display server (X11 or Wayland) for the agents. That will allow headless browsers, Android emulators and VMs, so agents can develop and check graphical and mobile apps.
+- **The tool.** `ui_check {url or app, actions}` will then drive the app (click, type, scroll) and return a screenshot, console errors and accessibility findings.
+- **Until then.** Agents use the frontend's own test tools, such as Playwright, through tasks.
+
 ## 3. Approaches considered for `script`
 
 1. **Python in the sandbox, with a pipe bridge** (chosen).
@@ -316,6 +378,10 @@ Python wins because it matches how agents already work, and because the sandbox,
 | `wait_for` | plan 4 | tasks for the task conditions, machines for `machine:` |
 | `task_notify`, `task_wait` | plan 4 | PTY tasks, `run_task`, waking idle agents |
 | `test_run`, `build` | plan 4 | `run_task` |
+| `proc`, `try`, `bisect`, `logs` | plan 4 | tasks, pidfd, the overlay in the sandbox |
+| `secret_use` | plan 4 | secrets store (already in core), task env |
+| `second_opinion` | milestone 2 | roster agents and roles |
+| `ui_check` and display-backed tools | future | a display server, emulators and VMs |
 | `ask_owner`, `notify_owner` | frontend integration | inbox and push |
 | symbol navigation | milestone 2 | the code index |
 | `docs_lookup` | milestone 2 | the docs cache |
