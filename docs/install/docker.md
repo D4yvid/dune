@@ -11,6 +11,7 @@ and the `dune-agent` user.
 ## Requirements
 
 - Docker with the compose plugin (`docker compose`).
+- Linux 5.6 or newer on the host (the agent file tools use `openat2`).
 - A folder on the host with your projects (default `~/work`). It is mounted at
   `/work`, the only host folder dune and its agents can see.
 

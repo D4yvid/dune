@@ -25,7 +25,8 @@ cut). Then a last line `[lines <a>-<b> of <total>]`. Past the end of the file it
 A path outside the work dir (absolute, `..` that leaves it, or a symlink out of it), a
 missing file, a folder (`<path> is a folder`), a FIFO or device (`<path> is not a regular
 file`), `start` of 0, or a binary file (a NUL in the first 8 KiB, answered
-`<path> is a binary file`) answers with a tool error. A file inside `.git` can be read.
+`<path> is a binary file`) answers with a tool error. It opens files with `openat2`, so it needs Linux 5.6 or newer
+(older kernels answer `read_range needs Linux 5.6 or newer (openat2)`). A file inside `.git` can be read.
 
 ## Examples
 

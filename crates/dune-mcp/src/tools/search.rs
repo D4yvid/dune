@@ -79,6 +79,9 @@ pub fn run(root: &Path, args: &Args) -> Result<String, String> {
         };
 
         // A file that cannot be read is skipped, as ripgrep does; one the line limit stops is counted.
+        // grep-searcher gives that error no kind of its own (`ErrorKind::Other`), so this depends on
+        // its wording "configured allocation limit (..) exceeded"; the test
+        // `files_skipped_for_a_line_over_the_heap_limit_are_counted_in_the_note` fails if it changes.
         if let Err(err) = searcher.search_path(&matcher, path, &mut sink) {
             too_long += usize::from(err.to_string().contains("allocation limit"));
         }

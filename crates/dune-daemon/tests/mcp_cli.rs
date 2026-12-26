@@ -25,12 +25,14 @@ fn run_mcp(dir: &Path, env: &[(&str, &Path)], requests: &[&str]) -> Output {
     for (name, value) in env {
         command.env(name, value);
     }
+
     let mut child = command.spawn().unwrap();
     let mut stdin = child.stdin.take().unwrap();
 
     for request in requests {
         writeln!(stdin, "{request}").unwrap();
     }
+
     drop(stdin);
 
     child.wait_with_output().unwrap()

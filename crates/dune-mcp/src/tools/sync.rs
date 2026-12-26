@@ -33,11 +33,21 @@ pub fn run_with(
     let merge = git(root, lent, &["merge", "--no-edit", base]);
 
     match merge {
-        Ok(_) if git(root, lent, &["rev-parse", "HEAD"])? == before => {
-            Ok("already up to date".to_owned())
+        Ok(_) => {
+            let after = git(root, lent, &["rev-parse", "HEAD"])?;
+
+            Ok(merge_outcome(&before, &after, base))
         }
-        Ok(_) => Ok(format!("merged {base} into the worktree")),
         Err(failure) => Err(conflicts(root, lent).unwrap_or(failure)),
+    }
+}
+
+/// What a successful merge did: nothing when `HEAD` did not move.
+fn merge_outcome(before: &str, after: &str, base: &str) -> String {
+    if before == after {
+        "already up to date".to_owned()
+    } else {
+        format!("merged {base} into the worktree")
     }
 }
 
@@ -71,4 +81,22 @@ fn git(root: &Path, lent: &[(OsString, OsString)], args: &[&str]) -> Result<Stri
         args.first().unwrap_or(&""),
         String::from_utf8_lossy(&output.stderr).trim()
     ))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::merge_outcome;
+
+    #[test]
+    fn an_unmoved_head_is_up_to_date() {
+        assert_eq!(merge_outcome("abc", "abc", "main"), "already up to date");
+    }
+
+    #[test]
+    fn a_moved_head_is_a_merge() {
+        assert_eq!(
+            merge_outcome("abc", "def", "main"),
+            "merged main into the worktree"
+        );
+    }
 }

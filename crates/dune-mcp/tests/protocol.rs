@@ -147,6 +147,7 @@ fn an_over_long_line_gets_a_parse_error_and_the_server_goes_on() {
     let answers = serve_bytes(&input);
 
     assert_eq!(answers[0]["error"]["code"], -32700);
+    assert_eq!(answers[0]["error"]["message"], "line too long");
     assert_eq!(answers[1]["id"], 7);
 }
 

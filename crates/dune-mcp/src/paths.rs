@@ -77,6 +77,7 @@ pub fn open_beneath(root: &Path, path: &str) -> Result<File, String> {
     match openat2(&dir, relative, flags, Mode::empty(), beneath) {
         Ok(fd) => Ok(File::from(fd)),
         Err(Errno::XDEV | Errno::LOOP) => Err(outside()),
+        Err(Errno::NOSYS) => Err("read_range needs Linux 5.6 or newer (openat2)".to_owned()),
         Err(err) => Err(format!("{path}: {}", std::io::Error::from(err))),
     }
 }
