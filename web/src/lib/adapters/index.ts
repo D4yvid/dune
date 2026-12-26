@@ -3,6 +3,7 @@ import { type AuthAdapter, deviceName, liveAuth, localAuth } from './auth.ts';
 import { browserStorage, localStore } from './local-store.ts';
 import { type ConversationsAdapter, localConversations } from './conversations.ts';
 import { type AppearanceAdapter, localAppearance } from './appearance.ts';
+import { type AgentAdminAdapter, withAgentChanges } from './agent-changes.ts';
 import { type AgentNotesAdapter, localAgentNotes } from './agent-notes.ts';
 import { type GitAdapter, localGit } from './git.ts';
 import { type HostFilesAdapter, localHostFiles } from './host-files.ts';
@@ -31,7 +32,12 @@ export const auth: AuthAdapter =
 export const setup: SetupAdapter = localSetup(store);
 
 /** Projects, teams, channels, inbox and machines: the v9 scenario, local until the daemon is wired. */
-export const workspace: WorkspaceAdapter = localWorkspace(store);
+const roster = withAgentChanges(localWorkspace(store), store);
+
+export const workspace: WorkspaceAdapter = roster.workspace;
+
+/** Renaming and removing agents: local until the daemon has `agent.rename` and `agent.remove`. */
+export const agentAdmin: AgentAdminAdapter = roster.admin;
 
 /** Conversations without a project (Home): local in both modes until the daemon has them. */
 export const conversations: ConversationsAdapter = localConversations(store);

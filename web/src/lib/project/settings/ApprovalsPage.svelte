@@ -8,6 +8,7 @@ import {
 import Icon from '../../components/Icon.svelte';
 import Select from '../../components/Select.svelte';
 import SettingRow from '../../components/SettingRow.svelte';
+import SettingsSection from '../../components/SettingsSection.svelte';
 import Toggle from '../../components/Toggle.svelte';
 
 /** Approvals › What needs me: deploys by environment, merges by branch, new permissions by kind. */
@@ -37,7 +38,7 @@ const permit = (id: string, on: boolean) =>
   put('permissions', on ? [...s.permissions, id] : s.permissions.filter((p) => p !== id));
 </script>
 
-<h2 class="group">Deploys need me</h2>
+<SettingsSection title="Deploys need me" />
 {#each ENVS as env (env.id)}
   <SettingRow label="For {env.label.toLowerCase()}" description={env.description} compact>
     <Toggle
@@ -48,7 +49,7 @@ const permit = (id: string, on: boolean) =>
   </SettingRow>
 {/each}
 
-<h2 class="group">Merges need me</h2>
+<SettingsSection title="Merges need me" />
 <SettingRow label="For these branches" description="A merge into one of them waits in your inbox." stacked>
   <ul class="branches">
     {#each s.mergeBranches as branch (branch)}
@@ -78,7 +79,7 @@ const permit = (id: string, on: boolean) =>
   {/if}
 </SettingRow>
 
-<h2 class="group">New permissions need me</h2>
+<SettingsSection title="New permissions need me" />
 {#each PERMISSIONS as p (p.id)}
   <SettingRow label={p.label} description={p.description} compact>
     <Toggle label="{p.label} needs me" checked={s.permissions.includes(p.id)} onchange={(v) => permit(p.id, v)} />
@@ -86,17 +87,6 @@ const permit = (id: string, on: boolean) =>
 {/each}
 
 <style>
-  .group {
-    margin: var(--space-7) 0 var(--space-2);
-    color: var(--grey);
-    font-size: var(--text-small);
-    font-weight: 400;
-  }
-
-  .group:first-child {
-    margin-top: 0;
-  }
-
   .branches {
     display: grid;
     gap: var(--space-2);

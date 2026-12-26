@@ -1,5 +1,8 @@
 <script lang="ts">
 import FilePicker, { type PickerEntry } from '../../components/FilePicker.svelte';
+import SettingsEntityList from '../../components/SettingsEntityList.svelte';
+import SettingsHeader from '../../components/SettingsHeader.svelte';
+import SettingsSection from '../../components/SettingsSection.svelte';
 import SettingRow from '../../components/SettingRow.svelte';
 import SettingsBody from '../../components/SettingsBody.svelte';
 import SettingsIndex from '../../components/SettingsIndex.svelte';
@@ -11,6 +14,7 @@ import KitSection from '../KitSection.svelte';
 let on = $state(true);
 let count = $state(6);
 let picked = $state('');
+let agentName = $state('Tony');
 const FILES: Record<string, string[]> = {
   '/home/owner': ['projs/', '.ssh/'],
   '/home/owner/.ssh': ['id_ed25519', 'id_ed25519.pub'],
@@ -81,4 +85,30 @@ const list = (path: string): PickerEntry[] =>
 <KitSection title="FilePicker">
   <FilePicker label="Private key" {list} start="/home/owner" pick="file" onpick={(p) => (picked = p)} />
   <p>{picked}</p>
+</KitSection>
+
+<KitSection title="SettingsSection">
+  <SettingsSection title="Deploys need me" />
+</KitSection>
+
+<KitSection title="SettingsHeader">
+  <SettingsHeader
+    name={agentName}
+    subtitle="reverse engineer"
+    onrename={(next) => {
+      agentName = next;
+
+      return null;
+    }}
+  />
+</KitSection>
+
+<KitSection title="SettingsEntityList">
+  <SettingsEntityList
+    noun="agents"
+    items={[
+      { id: 'pearl', title: 'Pearl', subtitle: 'orchestrator · claude · opus', href: '#pearl', badge: 'orchestrator' },
+      { id: 'tony', title: 'Tony', subtitle: 'reverse engineer · claude · opus', href: '#tony' },
+    ]}
+  />
 </KitSection>

@@ -6,6 +6,7 @@ import type { ProjectSettings } from '../../adapters/project-settings.ts';
 import PaneHeader from '../../components/PaneHeader.svelte';
 import NotFound from '../../shell/NotFound.svelte';
 import AgentPages from './AgentPages.svelte';
+import AgentsIndex from './AgentsIndex.svelte';
 import MachinePages from './MachinePages.svelte';
 import NotesPage from './NotesPage.svelte';
 import ProjectPages from './ProjectPages.svelte';
@@ -40,7 +41,9 @@ const SUBS: Record<string, string> = { memory: 'Memory', instructions: 'Instruct
     title={found.sub ? SUBS[found.sub] ?? found.sub : (found.page?.title ?? found.category.title)}
     meta={found.sub ? `${found.page?.title} · ${project.name}` : found.page ? `${found.category.title} · ${project.name}` : `${project.name} settings`} />
   <SettingsBody fill={section === 'tools' && !!rest}>
-      {#if !found.page}
+      {#if !found.page && section === 'agents'}
+        <AgentsIndex {projectId} orchestrator={s.orchestrator} />
+      {:else if !found.page}
         <SettingsIndex category={found.category} />
       {:else if section === 'agents'}
         {#if found.sub === 'memory' || found.sub === 'instructions'}

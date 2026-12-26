@@ -1,10 +1,13 @@
 <script lang="ts">
-import { agentNotes, setup, workspace } from '../../adapters/index.ts';
+import { goto } from '$app/navigation';
+import { agentAdmin, agentNotes, setup, workspace } from '../../adapters/index.ts';
 import type { AgentOverride, ProjectSettings } from '../../adapters/project-settings.ts';
 import Avatar from '../../components/Avatar.svelte';
 import Button from '../../components/Button.svelte';
 import Icon from '../../components/Icon.svelte';
 import Select from '../../components/Select.svelte';
+import SettingsHeader from '../../components/SettingsHeader.svelte';
+import SettingsSection from '../../components/SettingsSection.svelte';
 import SettingRow from '../../components/SettingRow.svelte';
 import Slider from '../../components/Slider.svelte';
 import Toggle from '../../components/Toggle.svelte';
@@ -47,6 +50,30 @@ const count = (kind: 'memory' | 'instruction') =>
 /** A new engine starts on its best model. */
 const pickEngine = (next: string) =>
   change({ engine: next, model: modelsOf(next)[0] ?? own.model });
+let confirming = $state(false);
+const settings = $derived(`/p/${projectId}/settings/agents`);
+
+/** A new name moves its settings, its orchestrator role and the page with it. */
+const rename = (next: string) => {
+  const error = agentAdmin.rename(projectId, name, next);
+
+  if (error || next === name) return error;
+
+  const { [name]: kept, ...rest } = s.agents;
+  put('agents', kept ? { ...rest, [next]: kept } : rest);
+
+  if (s.orchestrator === name) put('orchestrator', next);
+
+  void goto(`${settings}/${encodeURIComponent(next)}`, { replaceState: true });
+
+  return null;
+};
+
+const remove = () => {
+  agentAdmin.remove(projectId, name);
+  void goto(settings);
+};
+
 const change = (edit: AgentOverride) => put('agents', { ...s.agents, [name]: { ...own, ...edit } });
 </script>
 
@@ -55,17 +82,23 @@ const change = (edit: AgentOverride) => put('agents', { ...s.agents, [name]: { .
 {/snippet}
 
 {#if agent}
-  <div class="who">
-    <Avatar name={agent.name} src={agent.picture} size={48} status={agent.status} />
-    <div>
-      <p class="name">{agent.name}</p>
-      <p class="dim">{agent.role}</p>
-    </div>
-  </div>
+  <SettingsHeader name={agent.name} subtitle={agent.role} onrename={rename}>
+    {#snippet picture()}<Avatar name={agent.name} src={agent.picture} size={48} status={agent.status} />{/snippet}
+    {#snippet actions()}
+      {#if confirming}
+        <Button onclick={() => (confirming = false)}>Keep</Button>
+        <Button variant="danger" onclick={remove}><Icon name="trash" />Delete {agent.name}</Button>
+      {:else}
+        <Button variant="danger" disabled={name === s.orchestrator} title={name === s.orchestrator ? 'Pick another orchestrator first' : undefined} onclick={() => (confirming = true)}
+          ><Icon name="trash" />Delete</Button
+        >
+      {/if}
+    {/snippet}
+  </SettingsHeader>
   {#if name === s.orchestrator}
-    <h2 class="group">As orchestrator</h2>
+    <SettingsSection title="As orchestrator" />
     <OrchestratorRows {projectId} {s} {put} />
-    <h2 class="group">As an agent</h2>
+    <SettingsSection title="As an agent" />
   {/if}
   <SettingRow label="Engine" description="The coding agent it runs on.">
     <Select label="Engine" hideLabel options={engines} value={engine} lead={logo} onchange={pickEngine} />
@@ -99,18 +132,6 @@ const change = (edit: AgentOverride) => put('agents', { ...s.agents, [name]: { .
 {/if}
 
 <style>
-  .who {
-    display: flex;
-    align-items: center;
-    gap: var(--space-5);
-    padding-bottom: var(--space-5);
-    border-bottom: 1px solid var(--bg2);
-  }
-
-  .name {
-    color: var(--fg-bright);
-  }
-
   .dim {
     color: var(--grey);
   }
@@ -119,10 +140,4 @@ const change = (edit: AgentOverride) => put('agents', { ...s.agents, [name]: { .
     display: block;
   }
 
-  .group {
-    margin: var(--space-7) 0 var(--space-2);
-    color: var(--grey);
-    font-size: var(--text-small);
-    font-weight: 400;
-  }
 </style>
