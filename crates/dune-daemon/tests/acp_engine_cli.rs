@@ -2,10 +2,10 @@
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
 use std::fs;
-use std::io::{BufRead, BufReader, Write};
+use std::io::{BufRead, BufReader, Read, Write};
 use std::os::unix::fs::PermissionsExt;
 use std::path::Path;
-use std::process::{Child, Command, Stdio};
+use std::process::{Child, Command, ExitStatus, Stdio};
 use std::sync::mpsc::channel;
 use std::time::{Duration, Instant};
 
@@ -51,26 +51,65 @@ fn a_missing_codex_binary_exits_127_with_the_not_found_line() {
     missing("codex", "dune-adapter: not found: codex");
 }
 
+/// A `dune acp` process, killed and reaped when the test ends, however it ends: a failed or
+/// timed-out test leaves no adapter behind.
+struct Adapter(Child);
+
+impl Drop for Adapter {
+    fn drop(&mut self) {
+        self.0.kill().ok();
+        self.0.wait().ok();
+    }
+}
+
+/// How long an adapter may take to exit once its engine is gone.
+const EXIT_LIMIT: Duration = Duration::from_secs(30);
+
+/// `child`'s exit status, `None` when it still runs after `limit`.
+fn exit_within(child: &mut Child, limit: Duration) -> Option<ExitStatus> {
+    let deadline = Instant::now() + limit;
+
+    while Instant::now() < deadline {
+        if let Some(status) = child.try_wait().unwrap() {
+            return Some(status);
+        }
+
+        std::thread::sleep(Duration::from_millis(50));
+    }
+
+    None
+}
+
 /// `dune acp <engine>` with a fake engine binary that runs `script`.
-fn adapter_with(engine: &str, dir: &Path, script: &str) -> Child {
+fn adapter_with(engine: &str, dir: &Path, script: &str) -> Adapter {
     let binary = dir.join(engine);
 
     fs::write(&binary, format!("#!/bin/sh\n{script}\n")).unwrap();
     fs::set_permissions(&binary, fs::Permissions::from_mode(0o755)).unwrap();
 
-    dune(engine)
+    let child = dune(engine)
         .env("PATH", dir)
         .stdin(Stdio::piped())
         .spawn()
-        .unwrap()
+        .unwrap();
+
+    Adapter(child)
 }
 
 /// An engine that fails at start: the adapter ends with its status and its stderr.
 fn exits_with(engine: &str) {
     let dir = tempfile::tempdir().unwrap();
     let script = format!("echo '{engine}: bad credentials' >&2\nexit 5");
-    let mut child = adapter_with(engine, dir.path(), &script);
-    let mut stdin = child.stdin.take().unwrap();
+    let mut adapter = adapter_with(engine, dir.path(), &script);
+    let mut stdin = adapter.0.stdin.take().unwrap();
+    let mut stderr = adapter.0.stderr.take().unwrap();
+    let errors = std::thread::spawn(move || {
+        let mut errors = String::new();
+
+        stderr.read_to_string(&mut errors).ok();
+
+        errors
+    });
 
     for (id, method) in [(1, "initialize"), (2, "session/new")] {
         let line = json!({"jsonrpc": "2.0", "id": id, "method": method, "params": {"cwd": "/tmp"}});
@@ -79,14 +118,17 @@ fn exits_with(engine: &str) {
     }
 
     // stdin stays open: only the engine's exit can end the adapter.
-    let output = child.wait_with_output().unwrap();
+    let status = exit_within(&mut adapter.0, EXIT_LIMIT);
 
-    drop(stdin);
-
-    assert_eq!(output.status.code(), Some(5));
     assert!(
-        String::from_utf8_lossy(&output.stderr).contains(&format!("{engine}: bad credentials"))
+        status.is_some(),
+        "dune acp {engine} still runs {EXIT_LIMIT:?} after its engine exited"
     );
+    drop(stdin);
+    assert_eq!(status.and_then(|status| status.code()), Some(5));
+    let errors = errors.join().unwrap();
+
+    assert!(errors.contains(&format!("{engine}: bad credentials")));
 }
 
 #[test]
@@ -104,14 +146,14 @@ fn a_claude_that_closes_stdout_but_lingers_fails_the_prompt_and_is_stopped() {
     let dir = tempfile::tempdir().unwrap();
     // Builtins only (PATH holds just the fake): the child itself lingers with stdout closed,
     // reading stdin until it is killed.
-    let mut child = adapter_with(
+    let mut adapter = adapter_with(
         "claude",
         dir.path(),
         "exec >&-\nwhile read -r line; do :; done",
     );
 
-    let mut stdin = child.stdin.take().unwrap();
-    let stdout = child.stdout.take().unwrap();
+    let mut stdin = adapter.0.stdin.take().unwrap();
+    let stdout = adapter.0.stdout.take().unwrap();
     let (sender, lines) = channel();
 
     std::thread::spawn(move || {
@@ -154,16 +196,10 @@ fn a_claude_that_closes_stdout_but_lingers_fails_the_prompt_and_is_stopped() {
 
     assert_eq!(reply["error"]["message"], "claude exited");
 
-    let deadline = Instant::now() + Duration::from_secs(15);
-
-    while child.try_wait().unwrap().is_none() {
-        assert!(
-            Instant::now() < deadline,
-            "the adapter wedged on a lingering claude"
-        );
-        std::thread::sleep(Duration::from_millis(50));
-    }
-
+    assert!(
+        exit_within(&mut adapter.0, Duration::from_secs(15)).is_some(),
+        "the adapter wedged on a lingering claude"
+    );
     drop(stdin);
     assert!(started.elapsed() < Duration::from_secs(15));
 }
