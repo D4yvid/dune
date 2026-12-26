@@ -36,6 +36,10 @@ export const libraryPackages: Row[] = [
 ];
 
 export const otherPackages: Row[] = [
+  ['tmux', '3.5a', 'Terminal multiplexer'],
+  ['fzf', '0.57.0', 'Fuzzy finder'],
+  ['bat', '0.24.0', 'cat with syntax highlighting'],
+  ['watchexec', '2.2.1', 'Run commands when files change'],
   ['eza', '0.20.13', 'Modern ls'],
   ['htop', '3.3.0', 'Process viewer'],
   ['wget', '1.25.0', 'Download files over HTTP'],
@@ -49,28 +53,25 @@ export const otherPackages: Row[] = [
   ['nmap', '7.95', 'Network scanner'],
 ];
 
-/** Everyday development tools: [attribute, name, version, description, pixel icon]. Logos for those with one. */
+/** Tools agents reach for while they develop (not ones for a person at a terminal): [attribute, name, version, description, pixel icon]. Logos for those with one. */
 export const devTools: [string, string, string, string, IconName][] = [
   ['git', 'Git', '2.47.1', 'Version control: commits, branches, history and merges', 'git-branch'],
   ['ripgrep', 'ripgrep', '14.1.1', 'Searches a whole tree for a pattern, fast (rg)', 'search'],
   ['fd', 'fd', '10.2.0', 'Finds files by name, a simpler and faster find', 'search'],
   ['jq', 'jq', '1.7.1', 'Slices, filters and reshapes JSON on the command line', 'code'],
   ['yq-go', 'yq', '4.44.6', 'jq for YAML, JSON and XML', 'code'],
-  ['fzf', 'fzf', '0.57.0', 'Fuzzy finder for files, history and any list', 'filter'],
-  ['bat', 'bat', '0.24.0', 'cat with syntax highlighting and git changes', 'file-text'],
   [
-    'tmux',
-    'tmux',
-    '3.5a',
-    'Terminal multiplexer: sessions that survive a dropped connection',
-    'terminal',
+    'ast-grep',
+    'ast-grep',
+    '0.31.1',
+    'Searches and rewrites code by its syntax tree, not its text',
+    'search',
   ],
   ['curl', 'curl', '8.11.1', 'Talks to URLs: HTTP requests, downloads and uploads', 'download'],
   ['sqlite', 'SQLite', '3.47.2', 'The embedded SQL database and its shell', 'database'],
   ['just', 'just', '1.38.0', "Runs the project's commands from a justfile", 'terminal'],
   ['shellcheck', 'ShellCheck', '0.10.0', 'Finds bugs in shell scripts', 'check'],
   ['hyperfine', 'hyperfine', '1.19.0', 'Benchmarks commands with statistics', 'clock'],
-  ['watchexec', 'watchexec', '2.2.1', 'Runs a command again when files change', 'reload'],
   [
     'android-tools',
     'Android platform tools',
