@@ -1,4 +1,5 @@
 <script lang="ts">
+import { goto } from '$app/navigation';
 import { workspace } from '../../adapters/index.ts';
 import ChatMessage from '../../components/ChatMessage.svelte';
 import MessageParts from '../../components/MessageParts.svelte';
@@ -22,6 +23,7 @@ const data = $derived.by(() => {
     !!a && a.author === b.author && b.at - a.at < 60_000;
 
   return {
+    href: thread ? `/p/${projectId}/c/${thread.id}` : null,
     agents,
     feed: messages.map((message, i) => ({
       message,
@@ -33,12 +35,25 @@ const data = $derived.by(() => {
 });
 
 const mentionables = $derived(projectMentionables(projectId));
+/** A click anywhere on a message opens the channel on it. */
+const open = (id: string) => {
+  if (data.href) void goto(`${data.href}?message=${encodeURIComponent(id)}`);
+};
+
 const time = (at: number) =>
   new Date(at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
 </script>
 
 <div class="feed">
   {#each data.feed as { message, agent, continued } (message.id)}
+    <div
+      class="jump"
+      role="link"
+      tabindex="0"
+      aria-label="Open this message in the channel"
+      onclick={() => open(message.id)}
+      onkeydown={(event) => event.key === 'Enter' && open(message.id)}
+    >
     <ChatMessage
       small
       {continued}
@@ -51,6 +66,7 @@ const time = (at: number) =>
     >
       <MessageParts parts={message.parts} agents={data.agents} {mentionables} />
     </ChatMessage>
+    </div>
   {:else}
     <p class="none">No messages yet.</p>
   {/each}
@@ -66,8 +82,18 @@ const time = (at: number) =>
     overflow: hidden;
   }
 
-  .feed > :global(.message:first-child) {
+  .jump:first-child > :global(.message) {
     margin-top: 0;
+  }
+
+  .jump {
+    cursor: pointer;
+  }
+
+  /* The whole message is the link: its chips are text here, with no card or link of their own. */
+  .jump :global(.mention-ref),
+  .jump :global(.mention) {
+    pointer-events: none;
   }
 
   .none {

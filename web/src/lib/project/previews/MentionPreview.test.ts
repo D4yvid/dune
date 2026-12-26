@@ -1,8 +1,11 @@
 import { render, screen } from '@testing-library/svelte';
-import { expect, test } from 'vitest';
+import { expect, test, vi } from 'vitest';
 import { workspace } from '../../adapters/index.ts';
 import { projectMentionables } from '../mentionables.ts';
 import MentionPreview from './MentionPreview.svelte';
+
+const { goto } = vi.hoisted(() => ({ goto: vi.fn() }));
+vi.mock('$app/navigation', () => ({ goto }));
 
 const P = 'club-device';
 const all = projectMentionables(P);
@@ -44,4 +47,17 @@ test('a channel shows its last messages; a machine its states; a state its moves
 
   render(MentionPreview, { projectId: P, mention: state });
   expect(screen.getByText(/· in /)).toBeInTheDocument();
+});
+
+test("a click on a channel preview's message opens the channel on it", async () => {
+  const channel = find('channel');
+
+  if (!channel) throw new Error('seed channel missing');
+
+  render(MentionPreview, { projectId: P, mention: channel });
+  const [link] = screen.getAllByRole('link', { name: 'Open this message in the channel' });
+  link?.click();
+
+  const last = workspace.messages(channel.id).slice(-3)[0];
+  expect(goto).toHaveBeenCalledWith(`/p/${P}/c/${channel.id}?message=${last?.id}`);
 });

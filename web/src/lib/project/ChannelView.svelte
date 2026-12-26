@@ -18,7 +18,16 @@ import { liveWorkspace } from './live.svelte.ts';
 import { projectMentionables } from './mentionables.ts';
 import { teamTone } from './team-tone.ts';
 
-let { projectId, threadId }: { projectId: string; threadId: string } = $props();
+let {
+  projectId,
+  threadId,
+  focus = null,
+}: {
+  projectId: string;
+  threadId: string;
+  /** A message to open on (from a preview): centred in the feed and marked. */
+  focus?: string | null;
+} = $props();
 
 const mentionables = $derived(projectMentionables(projectId));
 
@@ -84,14 +93,26 @@ const meta = $derived.by(() => {
 const time = (at: number) =>
   new Date(at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
 
+const centre = (box: HTMLElement, el: HTMLElement) => {
+  const offset = el.getBoundingClientRect().top - box.getBoundingClientRect().top;
+
+  box.scrollTop += Math.round(offset - (box.clientHeight - el.offsetHeight) / 2);
+};
+
 // Scroll only the feed: scrollIntoView would also scroll the sliding panel's ancestors.
 const count = $derived(data.feed.length);
 
 // Only a new message scrolls: approvals re-read the workspace but must not move the reader.
 $effect(() => {
   void count;
+  void focus;
   void tick().then(() => {
-    if (feed) feed.scrollTop = feed.scrollHeight;
+    const target = focus
+      ? feed?.querySelector<HTMLElement>(`[data-message="${CSS.escape(focus)}"]`)
+      : null;
+
+    if (feed && target) centre(feed, target);
+    else if (feed) feed.scrollTop = feed.scrollHeight;
   });
 });
 </script>
@@ -110,6 +131,8 @@ $effect(() => {
     {#each data.feed as { message, agent, continued, last } (message.id)}
       <ChatMessage
         {continued}
+        id={message.id}
+        marked={message.id === focus}
         name={message.author === 'owner' ? 'You' : message.author}
         avatar={agent?.picture ?? null}
         status={agent?.status}

@@ -15,6 +15,8 @@ let {
   tone,
   continued = false,
   small = false,
+  id,
+  marked = false,
   hover,
   onname,
   children,
@@ -31,6 +33,10 @@ let {
   continued?: boolean;
   /** A smaller message for a preview card: a smaller picture, small text. */
   small?: boolean;
+  /** The message's id, as `data-message`, for a link that opens the chat on it. */
+  id?: string;
+  /** The message a link opened the chat on. */
+  marked?: boolean;
   /** Wraps the picture, e.g. in an agent hover card; receives the picture. */
   hover?: Snippet<[Snippet]>;
   /** A click on the author's name: the chat puts a mention of them in its composer. */
@@ -42,7 +48,8 @@ let text = $state<HTMLElement | null>(null);
 </script>
 
 <article
-  class={['message', { continued, small }]}
+  class={['message', { continued, small, marked }]}
+  data-message={id}
   aria-label="{name}, {time}"
   {@attach contextActions(() => [{ label: 'Copy message', icon: 'copy', run: () => text && copyRich(serialize(text).trim(), text.innerHTML) }])}
 >
@@ -126,6 +133,12 @@ let text = $state<HTMLElement | null>(null);
   .time {
     color: var(--grey-dim);
     font-size: var(--text-small);
+  }
+
+  .marked,
+  .marked:hover {
+    background: var(--bg-purple);
+    box-shadow: inset 2px 0 0 var(--purple);
   }
 
   .small {

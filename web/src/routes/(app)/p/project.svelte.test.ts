@@ -59,11 +59,33 @@ test('people is a pushed level with Team and Machines', async () => {
 test('a channel route is a pushed level showing the thread', async () => {
   const { load } = await import('./[project]/c/[thread]/+page.ts');
   const { default: Page } = await import('./[project]/c/[thread]/+page.svelte');
-  const data = load({ params: { project: 'club-device', thread: 'club-wa-login' } });
+  const data = load({
+    params: { project: 'club-device', thread: 'club-wa-login' },
+    url: new URL('http://x/p/club-device/c/club-wa-login'),
+  });
+
   render(Page, { data });
 
   expect(data.pushed).toBe(true);
   expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent('agents › WA login flow');
+});
+
+test('?message= opens the channel on that message, marked', async () => {
+  const { load } = await import('./[project]/c/[thread]/+page.ts');
+  const { default: Page } = await import('./[project]/c/[thread]/+page.svelte');
+  const { workspace } = await import('#lib/adapters/index.ts');
+  const [first] = workspace.messages('club-wa-login');
+
+  if (!first) throw new Error('seed thread has no messages');
+
+  const data = load({
+    params: { project: 'club-device', thread: 'club-wa-login' },
+    url: new URL(`http://x/p/club-device/c/club-wa-login?message=${first.id}`),
+  });
+
+  const { container } = render(Page, { data });
+
+  expect(container.querySelector('.marked')?.getAttribute('data-message')).toBe(first.id);
 });
 
 test("the inbox is a pushed level: the project's overview, with its inbox", async () => {
