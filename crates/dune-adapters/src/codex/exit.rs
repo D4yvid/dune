@@ -64,6 +64,8 @@ impl Codex {
     /// its exit: dropped first, this adapter would take the exit for its own stop and never
     /// report it, and `dune acp codex` would outlive its engine. Going away: a write failed,
     /// its stdout closed, or it exits within `SETUP_EXIT_GRACE` (an error answer, then exit).
+    /// A codex that exits more than `SETUP_EXIT_GRACE` after its error answer, while its stdout
+    /// is still open, is not waited for: that exit is still not reported.
     pub(super) fn await_exit(&self) {
         let going = self.rpc.gone() || self.exits_within(SETUP_EXIT_GRACE);
 

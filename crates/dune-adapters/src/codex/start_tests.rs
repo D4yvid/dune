@@ -1,10 +1,11 @@
 //! How `Codex::run` ends when the app-server dies during the setup.
 
 use std::io::{BufRead, BufReader};
+use std::path::PathBuf;
 use std::process::{Command, Stdio};
 use std::sync::Arc;
 use std::sync::mpsc::channel;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use super::*;
 
@@ -68,13 +69,51 @@ fn an_app_server_that_dies_during_the_setup_reports_its_exit() {
     );
 }
 
+/// A fifo at `path`.
+fn fifo(path: &Path) {
+    let made = Command::new("mkfifo").arg(path).status().unwrap();
+
+    assert!(made.success());
+}
+
 #[test]
 fn an_app_server_that_refuses_the_setup_and_exits_reports_its_exit() {
-    // The error answer wakes the setup before the app-server exits and its stdout closes.
+    let dir = tempfile::tempdir().unwrap();
+    let (exited, hold) = (dir.path().join("exited"), dir.path().join("hold"));
+
+    fifo(&exited);
+    fifo(&hold);
+
+    // The app-server exits first; a helper that shares its stdout sees that (EOF on `exited`),
+    // then answers `initialize` with an error and keeps the stdout open until `hold` is
+    // written. No clock decides the order: the setup wakes on the error, the app-server is
+    // already gone, and the reader sees EOF only once the test releases the helper.
     let error = r#"{"jsonrpc":"2.0","id":1,"error":{"code":-1,"message":"bad credentials"}}"#;
-    let child = app_server(&format!("read -r line\necho '{error}'\nsleep 0.1\nexit 5"));
+    let (exited, hold) = (exited.display(), hold.display());
+    let script = format!(
+        "read -r line\n( read -r x < '{exited}'; echo '{error}'; read -r x < '{hold}' ) &\n\
+         exec 3> '{exited}'\nexit 5"
+    );
+
+    let child = app_server(&script);
+    let proc_dir = PathBuf::from(format!("/proc/{}", child.id()));
+    let hold = dir.path().join("hold");
+
+    // Released once the app-server is reaped: by the setup's own look at it, or, unfixed, by
+    // the drop that takes its exit for the adapter's stop.
+    let release = std::thread::spawn(move || {
+        let deadline = Instant::now() + Duration::from_secs(15);
+
+        while proc_dir.exists() && Instant::now() < deadline {
+            std::thread::sleep(Duration::from_millis(10));
+        }
+
+        std::fs::write(hold, "\n").unwrap();
+    });
+
     let (failed, status) = setup_against(child);
 
+    release.join().unwrap();
     assert!(failed);
     assert_eq!(
         status,
