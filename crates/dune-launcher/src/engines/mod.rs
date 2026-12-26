@@ -12,7 +12,7 @@ pub mod manifest;
 pub mod profile;
 pub mod slot;
 
-pub use lines::{Progress, ProgressSink};
+pub use lines::{Progress, ProgressSink, cap_message};
 pub use slot::{EngineSlot, SlotGuard};
 
 /// An engine of the catalog.

@@ -8,7 +8,7 @@ use tokio::sync::mpsc;
 
 pub use super::command::engine_env;
 use super::command::run_step;
-use super::lines::{ProgressSink, cap_bytes, tail_bytes};
+use super::lines::{ProgressSink, cap_message, tail_bytes};
 use super::manifest::Installed;
 use super::profile::{generation, read_manifest};
 use super::{EngineSpec, Progress, check_engine, profile_in};
@@ -20,8 +20,6 @@ use crate::sandboxed::Failure;
 
 /// The longest one nix command runs.
 pub const ENGINE_LIMIT: Duration = Duration::from_secs(30 * 60);
-/// What a reply message may hold, so the reply line stays under the client's 4 KiB line cap.
-const MESSAGE_BYTES: usize = 2048;
 /// The parts of a message: the reason, and the rollback's reason.
 const REASON_BYTES: usize = 1200;
 const ROLLBACK_BYTES: usize = 500;
@@ -111,7 +109,7 @@ pub async fn engine_op_limited(
     limit: Duration,
 ) -> Reply {
     match guarded(ctx, engine, action, progress, limit).await {
-        Reply::Error { error, message } => Reply::error(error, cap_bytes(&message, MESSAGE_BYTES)),
+        Reply::Error { error, message } => Reply::error(error, cap_message(&message)),
         reply => reply,
     }
 }

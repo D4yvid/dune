@@ -102,8 +102,36 @@ pub(super) async fn pump(stderr: Option<ChildStderr>, sink: &mut ProgressSink) -
     tail.into()
 }
 
+/// What a reply message may hold once JSON-escaped, so the whole reply line stays under the
+/// client's 4 KiB line cap with room for its other fields.
+const ESCAPED_BYTES: usize = 3000;
+/// And before escaping.
+const RAW_BYTES: usize = 2048;
+
+/// `text` cut to fit a reply: at most [`RAW_BYTES`] bytes, and at most [`ESCAPED_BYTES`] once
+/// JSON-escaped (a quote or a backslash takes two bytes, a control character six), on a
+/// character boundary. It keeps the start.
+pub fn cap_message(text: &str) -> &str {
+    let text = cap_bytes(text, RAW_BYTES);
+    let mut escaped = 0_usize;
+
+    for (index, c) in text.char_indices() {
+        escaped += match c {
+            '"' | '\\' => 2,
+            c if c.is_control() => 6,
+            c => c.len_utf8(),
+        };
+
+        if escaped > ESCAPED_BYTES {
+            return text.get(..index).unwrap_or_default();
+        }
+    }
+
+    text
+}
+
 /// The first `max` bytes of `text`, cut on a character boundary.
-pub(super) fn cap_bytes(text: &str, max: usize) -> &str {
+fn cap_bytes(text: &str, max: usize) -> &str {
     let mut end = max.min(text.len());
 
     while !text.is_char_boundary(end) {

@@ -6,6 +6,7 @@ use std::path::Path;
 
 use dune_launcher::engines::profile::{generation, read_manifest};
 use dune_launcher::engines::{Progress, ProgressSink};
+use dune_launcher::protocol::Reply;
 use tokio::sync::mpsc;
 
 const CODEX: &str = r#"{"version":3,"elements":{"codex":{"storePaths":["/nix/store/abcdfghijklmnpqrsvwxyz0123456789-codex-1.0"]}}}"#;
@@ -140,4 +141,20 @@ async fn finish_gives_up_on_a_queue_that_stays_full() {
     sink.send("b".into(), 0);
     tokio::time::pause();
     sink.finish().await;
+}
+
+#[test]
+fn a_message_of_quotes_still_fits_a_reply_line_once_escaped() {
+    use dune_launcher::engines::cap_message;
+    use dune_launcher::protocol::ErrorCode;
+
+    for text in ["\"".repeat(2048), "\\".repeat(2048), "é".repeat(2048)] {
+        let reply = Reply::error(ErrorCode::Failed, cap_message(&text));
+        let line = reply.to_line();
+
+        assert!(line.len() < 4096, "{} bytes", line.len());
+        assert_eq!(Reply::decode(&line), Ok(reply));
+    }
+
+    assert_eq!(cap_message("short"), "short");
 }
