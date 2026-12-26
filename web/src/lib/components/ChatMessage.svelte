@@ -14,6 +14,7 @@ let {
   status,
   tone,
   continued = false,
+  small = false,
   hover,
   onname,
   children,
@@ -28,6 +29,8 @@ let {
   tone?: Hue;
   /** Follows the same author's message within a minute: no picture or name, tight to it. */
   continued?: boolean;
+  /** A smaller message for a preview card: a smaller picture, small text. */
+  small?: boolean;
   /** Wraps the picture, e.g. in an agent hover card; receives the picture. */
   hover?: Snippet<[Snippet]>;
   /** A click on the author's name: the chat puts a mention of them in its composer. */
@@ -39,12 +42,12 @@ let text = $state<HTMLElement | null>(null);
 </script>
 
 <article
-  class={['message', { continued }]}
+  class={['message', { continued, small }]}
   aria-label="{name}, {time}"
   {@attach contextActions(() => [{ label: 'Copy message', icon: 'copy', run: () => text && copyRich(serialize(text).trim(), text.innerHTML) }])}
 >
   {#snippet picture()}
-    <Avatar {name} src={avatar} size={32} {status} />
+    <Avatar {name} src={avatar} size={small ? 24 : 32} {status} />
   {/snippet}
   {#if continued}
     <time class="aside" {datetime}>{time}</time>
@@ -123,6 +126,23 @@ let text = $state<HTMLElement | null>(null);
   .time {
     color: var(--grey-dim);
     font-size: var(--text-small);
+  }
+
+  .small {
+    gap: var(--space-4);
+    font-size: var(--text-small);
+  }
+
+  .small:not(.continued) {
+    margin-top: var(--space-3);
+  }
+
+  .small .aside {
+    width: 24px;
+  }
+
+  .small .time {
+    font-size: var(--text-tiny);
   }
 
   .text {

@@ -33,36 +33,6 @@ export function codeOf(projectId: string, m: Mentionable): CodeWindow | null {
   return symbol ? codeWindow(projectId, symbol.file, symbol.line) : null;
 }
 
-export type ChannelLine = { author: string; text: string; at: number };
-
-/** A channel's last three messages, as plain one-line text. */
-export function channelTail(projectId: string, m: Mentionable): ChannelLine[] {
-  const thread = workspace.threads(projectId).find((t) => t.id === m.id || t.title === m.id);
-
-  if (!thread) return [];
-
-  return workspace
-    .messages(thread.id)
-    .slice(-3)
-    .map((message) => ({
-      author: message.author === 'owner' ? 'You' : message.author,
-      at: message.at,
-      text: plainDirectives(
-        message.parts
-          .map((p) =>
-            p.kind === 'text'
-              ? p.text
-              : p.kind === 'mention'
-                ? `@${p.agent}`
-                : p.kind === 'tool_call'
-                  ? `⟨${p.name}⟩`
-                  : '',
-          )
-          .join(''),
-      ),
-    }));
-}
-
 export const machineOf = (projectId: string, id: string): StateMachine | undefined =>
   workspace.stateMachines(projectId).find((m) => m.id === id);
 

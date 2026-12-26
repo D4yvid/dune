@@ -3,17 +3,10 @@ import Icon from '../../components/Icon.svelte';
 import type { Mentionable } from '../../components/mentionables.ts';
 import StateGlyph from '../work/StateGlyph.svelte';
 import { KIND_LABEL, STATE_LABEL } from '../work/work-tone.ts';
+import ChannelPreview from './ChannelPreview.svelte';
 import CodeLines from './CodeLines.svelte';
 import MachineSummary from './MachineSummary.svelte';
-import {
-  channelTail,
-  codeOf,
-  docOpening,
-  machineOf,
-  skillOf,
-  stateOf,
-  workItemOf,
-} from './preview-data.ts';
+import { codeOf, docOpening, machineOf, skillOf, stateOf, workItemOf } from './preview-data.ts';
 
 /**
  * A small preview of what a mention cites, for its hover card: a symbol's or file's code, a
@@ -24,18 +17,14 @@ let { projectId, mention }: { projectId: string; mention: Mentionable } = $props
 
 const kind = $derived(mention.kind);
 const code = $derived(kind === 'symbol' || kind === 'file' ? codeOf(projectId, mention) : null);
-const tail = $derived(kind === 'channel' ? channelTail(projectId, mention) : []);
 const machine = $derived(kind === 'machine' ? machineOf(projectId, mention.id) : undefined);
 const found = $derived(kind === 'state' ? stateOf(projectId, mention.id) : null);
 const item = $derived(kind === 'work' ? workItemOf(projectId, mention.id) : undefined);
 const skill = $derived(kind === 'skill' ? skillOf(projectId, mention.id) : undefined);
 const opening = $derived(kind === 'doc' ? docOpening(projectId, mention.id) : '');
-
-const time = (at: number) =>
-  new Date(at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
 </script>
 
-<div class="preview">
+<div class={['preview', { wide: kind === 'channel' }]}>
   <header class="head">
     <span class="icon" style:color={mention.tone}><Icon name={mention.icon} /></span>
     <span class="title">{mention.label}</span>
@@ -45,11 +34,7 @@ const time = (at: number) =>
   {#if mention.kind === 'symbol' || mention.kind === 'file'}
     {#if code}<CodeLines {code} />{:else}<p class="none">No source to show.</p>{/if}
   {:else if mention.kind === 'channel'}
-    {#each tail as line (line.at)}
-      <p class="line"><b>{line.author}</b> <span class="text">{line.text}</span> <time>{time(line.at)}</time></p>
-    {:else}
-      <p class="none">No messages yet.</p>
-    {/each}
+    <ChannelPreview {projectId} {mention} />
   {:else if mention.kind === 'machine'}
     {#if machine}<MachineSummary {machine} />{/if}
   {:else if mention.kind === 'state'}
@@ -86,6 +71,11 @@ const time = (at: number) =>
     border: 1px solid var(--bg3);
     background: var(--bg-dim);
     font-size: var(--text-small);
+  }
+
+  /* A chat reads better a little wider. */
+  .wide {
+    width: 420px;
   }
 
   .head {
@@ -135,21 +125,6 @@ const time = (at: number) =>
 
   .moves span {
     color: var(--fg);
-  }
-
-  .line {
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-  }
-
-  .line b {
-    color: var(--fg-bright);
-    font-weight: 400;
-  }
-
-  .line time {
-    color: var(--grey);
   }
 
   .none {
