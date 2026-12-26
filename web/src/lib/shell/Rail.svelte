@@ -42,7 +42,6 @@ let {
     width: var(--rail-w);
     height: 100%;
     padding: var(--space-4) 0;
-    padding-top: calc(var(--space-4) + var(--pwa-safe-top, 0px));
     border-right: 1px solid var(--bg3);
     background: var(--bg-rail);
   }

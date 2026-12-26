@@ -124,7 +124,10 @@ $effect(() => {
     /* Fixed to the whole screen: in an installed iOS app 100dvh stops short of the safe areas. */
     position: fixed;
     inset: 0;
+    /* Every level, pushed ones included, starts below the status bar; nothing draws under it. */
+    padding-top: var(--pwa-safe-top, 0px);
     overflow: hidden;
+    background: var(--bg-dim);
   }
 
   .base {
@@ -138,8 +141,6 @@ $effect(() => {
     display: flex;
     flex-direction: column;
     min-height: 0;
-    /* A border, not padding: rows scroll below the status bar, never under it. */
-    border-top: var(--pwa-safe-top, 0px) solid var(--bg-dim);
     isolation: isolate;
     /* Never sideways: a long row ellipsizes instead of scrolling the sidebar. */
     overflow-x: hidden;
@@ -159,7 +160,6 @@ $effect(() => {
     display: flex;
     flex-direction: column;
     height: 100%;
-    padding-top: var(--pwa-safe-top, 0px);
     background: var(--bg-dim);
   }
 
@@ -206,7 +206,6 @@ $effect(() => {
 
   .right {
     min-height: 0;
-    padding-top: var(--pwa-safe-top, 0px);
     overflow-x: hidden;
     overflow-y: auto;
     border-left: 1px solid var(--bg3);
