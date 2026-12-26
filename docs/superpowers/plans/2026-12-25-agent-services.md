@@ -1175,6 +1175,8 @@ The moe ADRs these follow:
 
 ### Task 17: Resource usage: subscriptions, I/O sampling and history
 
+> Deferred to stage B1 (docs/ROADMAP.md), owner decision 2026-12-26.
+
 **Files:**
 - Create:
   - `crates/dune-core/src/usage.rs`;
@@ -1256,6 +1258,8 @@ The moe ADRs these follow:
 - [ ] **Step 4: Commit.** Message: `feat(daemon,launcher): resource usage while subscribed, with minute history`.
 
 ### Task 18: Antigravity, native ACP behavior and engine-swap handoff
+
+> Deferred to stage B1 (docs/ROADMAP.md), owner decision 2026-12-26.
 
 **Files:**
 - Create:
