@@ -60,7 +60,7 @@ async fn the_env_build_runs_nix_build_in_the_project_sandbox() {
 async fn the_build_allows_unfree_packages_and_turns_on_flakes() {
     let dir = tempfile::tempdir().unwrap();
     let body = format!(
-        "echo \"$NIXPKGS_ALLOW_UNFREE|$NIX_CONFIG\" > '{}/env.log'\n{}",
+        "echo \"$NIXPKGS_ALLOW_UNFREE|$NIX_CONFIG|$NIX_REMOTE\" > '{}/env.log'\n{}",
         dir.path().display(),
         prints(STORE)
     );
@@ -70,7 +70,7 @@ async fn the_build_allows_unfree_packages_and_turns_on_flakes() {
 
     assert_eq!(
         std::fs::read_to_string(dir.path().join("env.log")).unwrap(),
-        "1|extra-experimental-features = nix-command flakes\n"
+        "1|extra-experimental-features = nix-command flakes|daemon\n"
     );
 }
 

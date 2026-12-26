@@ -37,7 +37,9 @@ fn the_build_runs_nix_inside_the_project_sandbox_as_the_agent() {
         root.display()
     )));
     expected.push("extra-experimental-features = nix-command flakes".into());
-    expected.extend(words("--setenv NIX_SSL_CERT_FILE /etc/ssl/ca.pem --"));
+    expected.extend(words(
+        "--setenv NIX_REMOTE daemon --setenv NIX_SSL_CERT_FILE /etc/ssl/ca.pem --",
+    ));
     expected.extend(argv.iter().cloned());
 
     assert_eq!(sandboxed_command(&ctx, &spec, &argv), expected);

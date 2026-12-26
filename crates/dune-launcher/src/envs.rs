@@ -166,6 +166,9 @@ fn build_spec(
     spec.setenv
         .push(("NIXPKGS_ALLOW_UNFREE".into(), "1".into()));
     spec.setenv.push(("NIX_CONFIG".into(), NIX_CONFIG.into()));
+    // /nix/store is read-only in the sandbox: nix must use the daemon (its socket is bound),
+    // never a local store, which would need to lock paths in the store.
+    spec.setenv.push(("NIX_REMOTE".into(), "daemon".into()));
     spec.setenv.extend(ca_setenv(inherited));
 
     Ok(spec)
