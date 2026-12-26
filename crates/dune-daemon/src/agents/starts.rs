@@ -20,6 +20,7 @@ use std::time::Duration;
 use tokio::sync::watch;
 
 use super::connect::{Cancel, CancelFlag};
+use super::spawner::{DEFAULT_DELETE_LIMIT, DEFAULT_SPAWN_LIMIT, start_limit_from};
 
 struct Slot {
     token: u64,
@@ -31,8 +32,9 @@ struct Slot {
 
 type Slots = Arc<Mutex<HashMap<String, Slot>>>;
 
-/// The cap on the wait of a start dropped before it ever waited itself.
-const DEFAULT_CAP: Duration = Duration::from_secs(1030);
+/// The cap on the wait of a start dropped before it ever waited itself: what the launcher
+/// allows a start (the longest of the spawners).
+const DEFAULT_CAP: Duration = start_limit_from(DEFAULT_SPAWN_LIMIT, DEFAULT_DELETE_LIMIT);
 
 /// The earlier start of the session did not settle in time.
 #[derive(Debug, thiserror::Error)]

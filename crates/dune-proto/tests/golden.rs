@@ -99,6 +99,11 @@ fn event_session_updated() {
 }
 
 #[test]
+fn event_session_updated_with_a_notice() {
+    assert_envelope_roundtrip("event-session-updated-notice.json");
+}
+
+#[test]
 fn result_project() {
     assert_envelope_roundtrip("result-project.json");
 }

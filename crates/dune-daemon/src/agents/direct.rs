@@ -8,6 +8,7 @@ use std::time::Duration;
 use dune_launcher::policy::{
     check_clone_url, check_env, check_name, check_session_id, project_dir,
 };
+use dune_launcher::worktrees::GIT_LIMIT;
 
 use super::direct_fs::{blocking, private_dir};
 use super::direct_run::{READY_LIMIT, RunFailure, SOCKET, lent_env, run, start_holder};
@@ -18,8 +19,10 @@ const COMMAND_LIMIT: Duration = Duration::from_secs(60);
 /// A spawn: the worktree preparation (a git command) and the holder's readiness.
 pub(super) const SPAWN_LIMIT: Duration =
     Duration::from_secs(COMMAND_LIMIT.as_secs() + READY_LIMIT.as_secs());
-/// A delete: up to six git steps and the folder removal.
-pub(super) const DELETE_LIMIT: Duration = Duration::from_secs(COMMAND_LIMIT.as_secs() * 6);
+/// A delete: up to six git steps (each under the launcher's git limit), the folder removal and
+/// a margin.
+pub(super) const DELETE_LIMIT: Duration =
+    Duration::from_secs(GIT_LIMIT.as_secs() * 6 + COMMAND_LIMIT.as_secs() + 60);
 const CLONE_LIMIT: Duration = Duration::from_secs(600);
 
 /// Spawns `dune hold` directly. Project folders live under `projects_root`; sessions, scratch
@@ -248,5 +251,16 @@ impl DirectSpawner {
         check_name("account", name).map_err(|error| SpawnError::BadRequest(error.0))?;
 
         private_dir(&self.state_dir.join("accounts").join(name)).await
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_delete_limit_covers_its_worst_case() {
+        // Six git steps at the launcher's git limit, and the folder removal.
+        assert!(DELETE_LIMIT >= GIT_LIMIT * 6 + COMMAND_LIMIT);
     }
 }

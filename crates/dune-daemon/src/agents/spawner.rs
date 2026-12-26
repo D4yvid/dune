@@ -5,11 +5,32 @@ use std::fmt::Debug;
 use std::future::Future;
 use std::path::{Path, PathBuf};
 use std::pin::Pin;
+use std::time::Duration;
 
 use dune_acp::client::HELLO_TIMEOUT;
 use dune_proto::ErrorCode;
 
 use super::connect::{KILL_LIMIT, OPEN_LIMIT};
+
+/// The default of [`Spawner::spawn_limit`].
+pub(super) const DEFAULT_SPAWN_LIMIT: Duration = Duration::from_secs(120);
+/// The default of [`Spawner::delete_limit`].
+pub(super) const DEFAULT_DELETE_LIMIT: Duration = Duration::from_secs(780);
+const START_MARGIN: u64 = 60;
+
+/// What a start of a session can take, given its spawn and delete limits: the spawn, an attach,
+/// the open, a kill or a delete, and a margin.
+pub(super) const fn start_limit_from(spawn: Duration, delete: Duration) -> Duration {
+    let cleanup = if KILL_LIMIT.as_secs() > delete.as_secs() {
+        KILL_LIMIT.as_secs()
+    } else {
+        delete.as_secs()
+    };
+
+    Duration::from_secs(
+        spawn.as_secs() + HELLO_TIMEOUT.as_secs() + OPEN_LIMIT.as_secs() + cleanup + START_MARGIN,
+    )
+}
 
 /// Start a holder for a session; the same request the launcher takes.
 pub type HolderRequest = dune_launcher::protocol::SpawnHolder;
@@ -98,24 +119,20 @@ pub trait Spawner: Send + Sync + Debug {
 
     /// The longest a [`Spawner::spawn_holder`] may take.
     fn spawn_limit(&self) -> std::time::Duration {
-        std::time::Duration::from_secs(120)
+        DEFAULT_SPAWN_LIMIT
     }
 
     /// The longest a start of a session can take, cleanup of a cancelled one included: the
     /// spawn, an attach (10 s), the open, then a kill or a delete, and a margin. A later start
     /// of the same session waits this long for it.
     fn start_limit(&self) -> std::time::Duration {
-        self.spawn_limit()
-            + HELLO_TIMEOUT
-            + OPEN_LIMIT
-            + KILL_LIMIT.max(self.delete_limit())
-            + std::time::Duration::from_secs(60)
+        start_limit_from(self.spawn_limit(), self.delete_limit())
     }
 
     /// The longest a [`Spawner::delete_session`] may take: up to six git steps and the folder
     /// removal.
     fn delete_limit(&self) -> std::time::Duration {
-        std::time::Duration::from_secs(780)
+        DEFAULT_DELETE_LIMIT
     }
 
     /// The folder projects live in, when this process knows it: client messages show it as

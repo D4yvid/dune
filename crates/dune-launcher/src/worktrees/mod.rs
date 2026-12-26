@@ -24,7 +24,8 @@ mod parse;
 pub mod requests;
 mod runner;
 
-use guard::{GIT_LIMIT, Git, LFS_WARNING, Place};
+pub use guard::GIT_LIMIT;
+use guard::{Git, LFS_WARNING, Place};
 
 pub(crate) use guard::words;
 
