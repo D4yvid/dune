@@ -32,7 +32,7 @@ web_upgrade() {
 }
 
 check_web() {
-  local page head asset cookie status code
+  local page head asset cookie status code has_worker
 
   echo "==> the daemon serves the PWA with cache headers"
   page=$(in_dune dune curl -fsS "$web_base/")
@@ -47,7 +47,10 @@ check_web() {
   web_expect "$asset" "$(web_head "$asset")" \
     'cache-control: public, max-age=31536000, immutable'
 
-  if in_dune dune test -f /usr/share/dune/web/service-worker.js; then
+  has_worker=$(in_dune dune sh -c 'test -f /usr/share/dune/web/service-worker.js && echo yes || echo no') \
+    || { echo "smoke failed: cannot look for the service worker" >&2; exit 1; }
+  case "$has_worker" in yes | no) ;; *) echo "smoke failed: service worker probe said '$has_worker'" >&2; exit 1 ;; esac
+  if [ "$has_worker" = yes ]; then
     head=$(web_head /service-worker.js)
     web_expect /service-worker.js "$head" 'http/1.1 200 ok'
     web_expect /service-worker.js "$head" 'cache-control: no-cache'
