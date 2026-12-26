@@ -8,8 +8,10 @@ use std::time::Duration;
 use tokio::io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader};
 use tokio::net::{UnixListener, UnixStream};
 
+use crate::delete::{SESSIONS, delete_session};
 use crate::fsremove::remove_tree;
 use crate::protocol::{ErrorCode, Reply, Request, decode_request};
+use crate::worktrees::requests;
 use crate::{Context, holder, projects};
 
 /// How long a peer gets to send its request, and the longest request read.
@@ -111,6 +113,22 @@ pub async fn dispatch(request: Request, ctx: Arc<Context>) -> Reply {
         Request::CloneProject { name, url } => projects::clone(&ctx, &name, &url).await,
         Request::ImportProject { path } => import(ctx, &path).await,
         Request::KillHolder { session, remove } => kill(ctx, session, remove).await,
+        Request::CreateWorktree {
+            project,
+            session,
+            base,
+        } => requests::create_worktree(&ctx, &project, &session, &base).await,
+        Request::MergeWorktree {
+            project,
+            session,
+            base,
+            into,
+        } => requests::merge_worktree(&ctx, &project, &session, &base, into.as_deref()).await,
+        Request::DeleteSession {
+            session,
+            project,
+            worktree_base,
+        } => delete_session(&ctx, &session, project.as_deref(), worktree_base.as_deref()).await,
     }
 }
 
@@ -142,11 +160,7 @@ fn remove_dirs(ctx: &Context, session: &str) -> io::Result<()> {
         ));
     };
 
-    remove_tree(
-        &ctx.agent_home,
-        &[".local", "state", "dune", "sessions"],
-        session,
-    )
+    remove_tree(&ctx.agent_home, &SESSIONS, session)
 }
 
 async fn import(ctx: Arc<Context>, path: &Path) -> Reply {
@@ -164,5 +178,8 @@ fn op_name(request: &Request) -> &'static str {
         Request::CloneProject { .. } => "clone_project",
         Request::ImportProject { .. } => "import_project",
         Request::KillHolder { .. } => "kill_holder",
+        Request::CreateWorktree { .. } => "create_worktree",
+        Request::MergeWorktree { .. } => "merge_worktree",
+        Request::DeleteSession { .. } => "delete_session",
     }
 }

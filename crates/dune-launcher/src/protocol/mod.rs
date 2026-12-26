@@ -8,7 +8,11 @@ use std::collections::BTreeMap;
 use std::path::PathBuf;
 
 use serde::{Deserialize, Serialize};
-use serde_json::{Value, json};
+use serde_json::Value;
+
+mod reply;
+
+pub use reply::{ErrorCode, MergeOutcome, Reply};
 
 /// The protocol version this launcher speaks.
 pub const LAUNCHER_PROTOCOL: u64 = 1;
@@ -36,6 +40,30 @@ pub enum Request {
         #[serde(default)]
         remove: bool,
     },
+    /// Make the worktree of `session` in `project` on the branch `dune/<session>`, from `base`.
+    CreateWorktree {
+        project: String,
+        session: String,
+        base: String,
+    },
+    /// Merge `dune/<session>` into `base`. `into` names a worktree session whose branch is
+    /// `base` (only `/init` sets it).
+    MergeWorktree {
+        project: String,
+        session: String,
+        base: String,
+        #[serde(default)]
+        into: Option<String>,
+    },
+    /// Stop the holder of `session` and remove its folders; for a worktree session
+    /// (`worktree_base` set, to its base) its worktree too, and its branch when merged.
+    DeleteSession {
+        session: String,
+        #[serde(default)]
+        project: Option<String>,
+        #[serde(default)]
+        worktree_base: Option<String>,
+    },
 }
 
 /// Start a holder for `session` that runs `engine_argv` in the sandbox.
@@ -54,6 +82,9 @@ pub struct SpawnHolder {
     /// Only `DUNE_HOLD_IDLE_TTL` and `DUNE_HOLD_JOURNAL_CAP`.
     #[serde(default)]
     pub env: BTreeMap<String, String>,
+    /// Work in the session's worktree of `project` instead of its folder.
+    #[serde(default)]
+    pub worktree: bool,
 }
 
 /// The kind of engine, which names its account variable.
@@ -87,111 +118,6 @@ impl Request {
         }
 
         value.to_string()
-    }
-}
-
-/// Why a request failed.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum ErrorCode {
-    BadRequest,
-    Conflict,
-    Failed,
-    Forbidden,
-}
-
-/// One reply.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub enum Reply {
-    Holder {
-        socket: PathBuf,
-        pid: u32,
-    },
-    Project {
-        path: PathBuf,
-    },
-    /// The answer to `kill_holder`: whether a holder ran for the session.
-    Killed {
-        found: bool,
-    },
-    Error {
-        error: ErrorCode,
-        message: String,
-    },
-}
-
-/// Every field a reply may carry; which ones are set tells the variant.
-#[derive(Deserialize)]
-struct RawReply {
-    ok: bool,
-    socket: Option<PathBuf>,
-    pid: Option<u32>,
-    path: Option<PathBuf>,
-    killed: Option<bool>,
-    error: Option<ErrorCode>,
-    #[serde(default)]
-    message: String,
-}
-
-impl Reply {
-    pub fn error(error: ErrorCode, message: impl Into<String>) -> Self {
-        Self::Error {
-            error,
-            message: message.into(),
-        }
-    }
-
-    pub fn bad_request(message: impl Into<String>) -> Self {
-        Self::error(ErrorCode::BadRequest, message)
-    }
-
-    pub fn failed(message: impl Into<String>) -> Self {
-        Self::error(ErrorCode::Failed, message)
-    }
-
-    /// The reply as one line (without the newline).
-    pub fn to_line(&self) -> String {
-        match self {
-            Self::Holder { socket, pid } => json!({"ok": true, "socket": socket, "pid": pid}),
-            Self::Project { path } => json!({"ok": true, "path": path}),
-            Self::Killed { found } => json!({"ok": true, "killed": found}),
-            Self::Error { error, message } => {
-                json!({"ok": false, "error": error, "message": message})
-            }
-        }
-        .to_string()
-    }
-
-    /// Reads a reply line; unknown fields are ignored.
-    pub fn decode(line: &str) -> Result<Self, String> {
-        let raw: RawReply =
-            serde_json::from_str(line).map_err(|error| format!("bad launcher reply: {error}"))?;
-
-        match raw {
-            RawReply {
-                ok: false,
-                error: Some(error),
-                message,
-                ..
-            } => Ok(Self::Error { error, message }),
-            RawReply {
-                ok: true,
-                socket: Some(socket),
-                pid: Some(pid),
-                ..
-            } => Ok(Self::Holder { socket, pid }),
-            RawReply {
-                ok: true,
-                path: Some(path),
-                ..
-            } => Ok(Self::Project { path }),
-            RawReply {
-                ok: true,
-                killed: Some(found),
-                ..
-            } => Ok(Self::Killed { found }),
-            _ => Err(format!("bad launcher reply: {line}")),
-        }
     }
 }
 

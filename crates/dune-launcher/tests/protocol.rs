@@ -30,6 +30,7 @@ fn every_op_decodes() {
             project: Some("demo".to_owned()),
             account: Some("main".to_owned()),
             env: BTreeMap::from([("DUNE_HOLD_IDLE_TTL".to_owned(), "5".to_owned())]),
+            worktree: false,
         })
     );
     assert_eq!(

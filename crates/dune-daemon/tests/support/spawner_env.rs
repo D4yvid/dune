@@ -44,5 +44,6 @@ pub fn request(session: &str) -> HolderRequest {
         project: None,
         account: None,
         env: BTreeMap::from([("DUNE_HOLD_IDLE_TTL".to_owned(), "1".to_owned())]),
+        worktree: false,
     }
 }

@@ -4,15 +4,12 @@
 
 mod support;
 
-use std::ffi::OsString;
 use std::os::unix::fs::PermissionsExt;
-use std::path::PathBuf;
 use std::time::Duration;
 
 use dune_launcher::projects;
-use dune_launcher::projects::{agent_command, agent_env};
 use dune_launcher::protocol::{ErrorCode, Reply};
-use dune_launcher::sandboxed::{repo_spec, run_sandboxed};
+use support::repo::git;
 use support::{REMOTES, context, remote, script};
 
 /// Sets the process umask and restores the previous one when dropped.
@@ -40,7 +37,7 @@ fn code(reply: &Reply) -> Option<ErrorCode> {
 }
 
 #[tokio::test]
-async fn a_created_project_is_an_empty_git_repo() {
+async fn a_created_project_has_a_first_commit_on_main() {
     let dir = tempfile::tempdir().unwrap();
     let ctx = context(&dir);
     let reply = projects::create(&ctx, "demo").await;
@@ -52,7 +49,11 @@ async fn a_created_project_is_an_empty_git_repo() {
             path: target.clone()
         }
     );
-    assert!(target.join(".git").is_dir());
+    assert_eq!(git(&target, &["symbolic-ref", "HEAD"]), "refs/heads/main");
+    assert_eq!(
+        git(&target, &["log", "--format=%s <%ae>", "main"]),
+        "chore: start the project <dune@localhost>"
+    );
 }
 
 #[tokio::test]
@@ -138,42 +139,6 @@ async fn a_failed_clone_is_failed_with_git_output() {
 }
 
 #[tokio::test]
-async fn project_commands_use_absolute_tools_and_the_system_path() {
-    let dir = tempfile::tempdir().unwrap();
-    let mut ctx = context(&dir);
-    let argv = agent_command(&ctx, &[ctx.git.clone().into(), "init".into()]);
-
-    assert_eq!(PathBuf::from(&argv[6]), ctx.sh);
-    assert!(ctx.sh.is_absolute() && ctx.git.is_absolute());
-    assert_eq!(PathBuf::from(&argv[10]), ctx.git);
-
-    let env = agent_env(&ctx);
-    let path = env.iter().find(|(key, _)| key == "PATH").unwrap();
-
-    assert_eq!(path.1, "/nix/var/nix/profiles/default/bin");
-    assert!(
-        env.iter()
-            .all(|(_, value)| !value.to_string_lossy().contains("per-user"))
-    );
-
-    // The create runs the resolved git, not one found on a PATH.
-    let log = dir.path().join("git.log");
-    let body = format!(
-        "#!/bin/sh\necho \"$*\" >> '{}'\nexec '{}' \"$@\"\n",
-        log.display(),
-        ctx.git.display()
-    );
-
-    ctx.git = script(&dir.path().join("git"), &body);
-
-    assert!(matches!(
-        projects::create(&ctx, "demo").await,
-        Reply::Project { .. }
-    ));
-    assert!(std::fs::read_to_string(&log).unwrap().starts_with("init"));
-}
-
-#[tokio::test]
 async fn a_clone_lands_in_the_project_folder() {
     let dir = tempfile::tempdir().unwrap();
     let ctx = context(&dir);
@@ -238,20 +203,4 @@ async fn a_timed_out_clone_removes_the_folder_it_made() {
     assert_eq!(error, ErrorCode::Failed);
     assert!(message.contains("timed out"), "{message}");
     assert!(!dir.path().join("work/demo").exists());
-}
-
-#[tokio::test]
-async fn a_non_zero_exit_is_an_output_not_a_failure() {
-    let dir = tempfile::tempdir().unwrap();
-    let ctx = context(&dir);
-    let spec = repo_spec(&ctx, ctx.projects_root.clone(), "demo", None);
-
-    let argv = ["sh", "-c", "echo x >&2; exit 3"].map(OsString::from);
-    let output = run_sandboxed(&ctx, &spec, &argv, Duration::from_secs(30))
-        .await
-        .unwrap();
-
-    assert_eq!(output.status, 3);
-    assert_eq!(output.stderr_tail, "x\n");
-    assert_eq!(output.stdout, "");
 }

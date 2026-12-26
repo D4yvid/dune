@@ -98,5 +98,6 @@ pub fn spawn_request() -> Request {
         project: None,
         account: None,
         env: Default::default(),
+        worktree: false,
     })
 }

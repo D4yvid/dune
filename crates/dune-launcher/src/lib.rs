@@ -8,6 +8,7 @@
 use std::path::PathBuf;
 
 pub mod client;
+pub mod delete;
 pub mod policy;
 pub mod projects;
 pub mod protocol;
@@ -18,9 +19,11 @@ pub mod spawn;
 pub mod supervise;
 pub mod tail;
 pub mod users;
+pub mod worktrees;
 
 mod fsdirs;
 mod fsremove;
+mod gitargs;
 mod holder;
 mod holders;
 mod reaper;

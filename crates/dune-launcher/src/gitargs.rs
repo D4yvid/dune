@@ -1,0 +1,68 @@
+//! The options before every git subcommand dune runs on a project repo. The agent controls the
+//! repo and its config, so none of what it configures may run a program: no hook (neither
+//! `core.hooksPath` nor a configured `hook.<name>`, which git 2.54+ runs whatever `core.hooksPath`
+//! says), no fsmonitor, no signing program, no external diff, no submodule recursion and no
+//! automatic gc. Commits need no identity from a config the agent wrote, and no attributes file
+//! outside the repo applies. The repo's own attribute files and the filter and merge drivers
+//! they name are the worktree code's business (`worktrees::guard`).
+
+/// Put before every git subcommand dune runs; each `hook.<event>.enabled=false` turns off the
+/// configured hooks of an event git can fire on a local repo.
+pub const GIT_BASE_ARGS: [&str; 56] = [
+    "-c",
+    "core.hooksPath=/dev/null",
+    "-c",
+    "core.fsmonitor=false",
+    "-c",
+    "user.name=dune",
+    "-c",
+    "user.email=dune@localhost",
+    "-c",
+    "commit.gpgSign=false",
+    "-c",
+    "tag.gpgSign=false",
+    "-c",
+    "core.attributesFile=/dev/null",
+    "-c",
+    "diff.external=",
+    "-c",
+    "submodule.recurse=false",
+    "-c",
+    "merge.verifySignatures=false",
+    "-c",
+    "gc.auto=0",
+    "-c",
+    "maintenance.auto=false",
+    "-c",
+    "hook.applypatch-msg.enabled=false",
+    "-c",
+    "hook.pre-applypatch.enabled=false",
+    "-c",
+    "hook.post-applypatch.enabled=false",
+    "-c",
+    "hook.pre-commit.enabled=false",
+    "-c",
+    "hook.pre-merge-commit.enabled=false",
+    "-c",
+    "hook.prepare-commit-msg.enabled=false",
+    "-c",
+    "hook.commit-msg.enabled=false",
+    "-c",
+    "hook.post-commit.enabled=false",
+    "-c",
+    "hook.pre-rebase.enabled=false",
+    "-c",
+    "hook.post-checkout.enabled=false",
+    "-c",
+    "hook.post-merge.enabled=false",
+    "-c",
+    "hook.pre-push.enabled=false",
+    "-c",
+    "hook.reference-transaction.enabled=false",
+    "-c",
+    "hook.pre-auto-gc.enabled=false",
+    "-c",
+    "hook.post-rewrite.enabled=false",
+    "-c",
+    "hook.post-index-change.enabled=false",
+];

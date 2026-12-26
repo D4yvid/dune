@@ -15,18 +15,7 @@ use crate::protocol::Reply;
 use crate::sandbox::{SandboxSpec, WorkDir, sandbox_argv};
 use crate::tail::{read_capped, read_head};
 
-/// Put before every git subcommand dune runs: no hook and no fsmonitor of the repo runs, and
-/// commits need no identity from a config the agent wrote.
-pub const GIT_BASE_ARGS: [&str; 8] = [
-    "-c",
-    "core.hooksPath=/dev/null",
-    "-c",
-    "core.fsmonitor=false",
-    "-c",
-    "user.name=dune",
-    "-c",
-    "user.email=dune@localhost",
-];
+pub use crate::gitargs::GIT_BASE_ARGS;
 
 /// How much of a command's stdout is kept (its start), and of its stderr (its end).
 const STDOUT_BYTES: usize = 1 << 20;

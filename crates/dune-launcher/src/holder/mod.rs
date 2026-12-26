@@ -1,24 +1,23 @@
 //! `spawn_holder`: check the request, prepare the session's folders, start the sandboxed holder
 //! and answer once its socket accepts.
 
-use std::ffi::OsString;
 use std::io;
 use std::os::fd::OwnedFd;
 use std::os::unix::net::UnixStream;
 use std::os::unix::process::CommandExt;
-use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 
 use crate::Context;
 use crate::fsdirs::{Owner, ensure_dir, is_socket, open_log, read_tail};
 use crate::holders::Busy;
-use crate::policy::{
-    PolicyError, check_env, check_name, check_session_id, engine_program, project_dir,
-};
 use crate::protocol::{ErrorCode, Reply, SpawnHolder};
 use crate::reaper::{Holder, READY_TIMEOUT, Ready, start, wait_ready};
-use crate::sandbox::{Account, SandboxSpec, WorkDir};
+use crate::sandbox::WorkDir;
 use crate::spawn::{HolderSpec, holder_argv, holder_env};
+
+mod spec;
+
+use spec::holder_spec;
 
 const SOCKET: &str = "hold.sock";
 const LOG: &str = "hold.log";
@@ -50,73 +49,6 @@ pub fn spawn_holder(ctx: &Context, request: &SpawnHolder) -> Reply {
         Ok(session_dir) => launch(ctx, &spec, request, &session_dir),
         Err(reply) => reply,
     }
-}
-
-/// Everything about the request that can be refused, checked before anything is created.
-fn holder_spec(ctx: &Context, request: &SpawnHolder) -> Result<HolderSpec, PolicyError> {
-    check_session_id(&request.session)?;
-    check_env(&request.env)?;
-
-    let (argv0, args) = request
-        .engine_argv
-        .split_first()
-        .ok_or_else(|| PolicyError("engine_argv is empty".to_owned()))?;
-
-    let program = engine_program(argv0, &ctx.dune_bin)?;
-
-    if !program.is_file() {
-        return Err(PolicyError(format!(
-            "the engine program {} is not installed",
-            program.display()
-        )));
-    }
-
-    let account = match &request.account {
-        Some(name) => {
-            check_name("account", name)?;
-
-            Some(Account {
-                dir: ctx.agent_home.join(".config/dune/accounts").join(name),
-                var: request.engine_kind.account_var(),
-            })
-        }
-        None => None,
-    };
-
-    let work = match &request.project {
-        Some(name) => WorkDir::Project {
-            source: project_dir(&ctx.projects_root, name)?,
-            name: name.clone(),
-        },
-        None => WorkDir::Scratch {
-            source: ctx.agent_home.join("scratch").join(&request.session),
-        },
-    };
-
-    let mut engine_argv = vec![OsString::from(program)];
-
-    engine_argv.extend(args.iter().map(OsString::from));
-
-    Ok(HolderSpec {
-        setpriv: ctx.setpriv.clone(),
-        bwrap: ctx.bwrap.clone(),
-        sandbox: SandboxSpec {
-            agent_user: ctx.agent.name.clone(),
-            agent_home: ctx.agent_home.clone(),
-            dune_bin: ctx.dune_bin.clone(),
-            work,
-            account,
-            setenv: Vec::new(),
-        },
-        session: request.session.clone(),
-        session_dir: session_dir(&ctx.agent_home, &request.session),
-        client_uid: ctx.serve.uid,
-        engine_argv,
-    })
-}
-
-fn session_dir(agent_home: &Path, session: &str) -> PathBuf {
-    agent_home.join(".local/state/dune/sessions").join(session)
 }
 
 /// Creates the scratch, account and session dirs and refuses a session whose holder still runs.

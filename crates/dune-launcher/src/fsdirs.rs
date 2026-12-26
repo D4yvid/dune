@@ -85,6 +85,45 @@ pub fn read_tail(dir: &OwnedFd, name: &str, lines: usize) -> String {
     }
 }
 
+/// The text of the plain file `base/parents…/name`, at most `cap` bytes, reached without a
+/// symlink; `None` when it or a folder on the way is missing. A longer file is an error.
+pub fn read_small(
+    base: &Path,
+    parents: &[&str],
+    name: &str,
+    cap: usize,
+) -> io::Result<Option<String>> {
+    let missing = |error: &io::Error| error.kind() == io::ErrorKind::NotFound;
+    let mut dir = rustix::fs::open(base, DIR_FLAGS, Mode::empty())?;
+
+    for part in parents {
+        dir = match rustix::fs::openat(&dir, *part, DIR_FLAGS, Mode::empty()) {
+            Ok(next) => next,
+            Err(rustix::io::Errno::NOENT) => return Ok(None),
+            Err(errno) => return Err(errno.into()),
+        };
+    }
+
+    let file = match open_regular(&dir, name, OFlags::RDONLY, Mode::empty()) {
+        Ok(file) => file,
+        Err(error) if missing(&error) => return Ok(None),
+        Err(error) => return Err(error),
+    };
+
+    let mut text = String::new();
+    let limit = u64::try_from(cap).unwrap_or(u64::MAX).saturating_add(1);
+
+    io::Read::read_to_string(&mut io::Read::take(file, limit), &mut text)?;
+
+    if text.len() > cap {
+        return Err(io::Error::other(format!(
+            "{name} is longer than {cap} bytes"
+        )));
+    }
+
+    Ok(Some(text))
+}
+
 /// Whether `name` in `dir` is a socket (not a symlink to one).
 pub fn is_socket(dir: &OwnedFd, name: &str) -> bool {
     rustix::fs::statat(dir, name, AtFlags::SYMLINK_NOFOLLOW)

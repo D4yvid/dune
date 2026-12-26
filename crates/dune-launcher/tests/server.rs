@@ -83,6 +83,7 @@ fn spawn(session: &str, project: Option<&str>, argv0: &str) -> Request {
         project: project.map(str::to_owned),
         account: None,
         env: Default::default(),
+        worktree: false,
     })
 }
 

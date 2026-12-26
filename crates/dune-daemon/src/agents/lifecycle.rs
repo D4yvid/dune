@@ -41,6 +41,7 @@ impl Actor {
                 project: folder,
                 account: Some(self.profile.account.clone()),
                 env: BTreeMap::new(),
+                worktree: false,
             },
             meta: json!({
                 "model": self.profile.model,

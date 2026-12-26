@@ -10,6 +10,7 @@ use crate::policy::{check_clone_url, check_import_path, check_name};
 use crate::protocol::{ErrorCode, Reply};
 use crate::sandbox::{SandboxSpec, sandbox_work_dir};
 use crate::sandboxed::{Failure, GIT_BASE_ARGS, Output, repo_spec, run_command, run_sandboxed};
+use crate::worktrees::{GitRun, LauncherGit, words};
 
 const CREATE_TIMEOUT: Duration = Duration::from_secs(60);
 const CLONE_TIMEOUT: Duration = Duration::from_secs(600);
@@ -51,7 +52,11 @@ pub fn agent_env(ctx: &Context) -> Vec<(OsString, OsString)> {
     ]
 }
 
-/// `mkdir` then `git init`, as the agent user.
+/// The message of a new project's first commit, which worktrees branch from.
+const FIRST_COMMIT: &str = "chore: start the project";
+
+/// `mkdir` as the agent user, then `git init -b main` and a first empty commit inside the
+/// project's sandbox. Any failure after the `mkdir` removes the folder: the name was free.
 pub async fn create(ctx: &Context, name: &str) -> Reply {
     let target = match new_target(ctx, name) {
         Ok(target) => target,
@@ -64,18 +69,21 @@ pub async fn create(ctx: &Context, name: &str) -> Reply {
         return exists_or_failed(&target, failure.message);
     }
 
-    let init = [
-        ctx.git.clone().into(),
-        "init".into(),
-        "--quiet".into(),
-        "--".into(),
-        target.clone().into(),
+    let run = LauncherGit::fresh(ctx, name, target.clone());
+    let steps = [
+        words(&["init", "--quiet", "-b", "main"]),
+        words(&["commit", "--quiet", "--allow-empty", "-m", FIRST_COMMIT]),
     ];
 
-    match run_as_agent(ctx, &init, CREATE_TIMEOUT).await {
-        Ok(()) => Reply::Project { path: target },
-        Err(failure) => Reply::failed(format!("git init failed: {}", failure.message)),
+    for step in steps {
+        if let Err(failure) = run.git(step, CREATE_TIMEOUT).await.and_then(Output::check) {
+            remove(ctx, &target).await;
+
+            return failure.reply("git init");
+        }
     }
+
+    Reply::Project { path: target }
 }
 
 /// The protocols a clone may use, whatever the URL rewrites to: no `file`, `ext` or `git`.
@@ -180,7 +188,7 @@ async fn remove(ctx: &Context, target: &Path) {
     ];
 
     if let Err(failure) = run_as_agent(ctx, &remove, CREATE_TIMEOUT).await {
-        tracing::warn!(target = %target.display(), error = %failure.message, "cannot remove a failed clone");
+        tracing::warn!(target = %target.display(), error = %failure.message, "cannot remove a failed project folder");
     }
 }
 

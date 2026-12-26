@@ -97,6 +97,66 @@ pub fn project_dir(root: &Path, name: &str) -> Result<PathBuf, PolicyError> {
         .map_err(|_| PolicyError(format!("unknown project {name:?}")))
 }
 
+/// The folder of the projects root that holds every project's worktrees, one folder each.
+pub const WORKTREES_DIR: &str = ".dune-worktrees";
+
+/// The branch of the worktree of `session`.
+pub fn worktree_branch(session: &str) -> String {
+    format!("dune/{session}")
+}
+
+/// `^[A-Za-z0-9][A-Za-z0-9._/-]{0,199}$`, without `..`, `//`, `@{`, a component that starts
+/// with `.` or ends with `.lock`, or a trailing `/` or `.`.
+pub fn check_branch(name: &str) -> Result<(), PolicyError> {
+    let lead = |b: &u8| b.is_ascii_alphanumeric();
+    let rest = |b: &u8| lead(b) || matches!(b, b'.' | b'_' | b'/' | b'-');
+    let bytes = name.as_bytes();
+    let shape = bytes.first().is_some_and(lead) && bytes.len() <= 200 && bytes.iter().all(rest);
+    let banned = ["..", "//", "@{", "/.", ".lock/"]
+        .iter()
+        .any(|part| name.contains(part));
+    let ending = name.ends_with('/') || name.ends_with('.') || name.ends_with(".lock");
+
+    if !shape || banned || ending {
+        return refuse(format!("bad branch name {name:?}"));
+    }
+
+    Ok(())
+}
+
+/// The canonical worktrees folder of project `project`: `<canonical root>/.dune-worktrees/
+/// <project>`, an existing folder reached without a symlink.
+pub fn project_worktrees(root: &Path, project: &str) -> Result<PathBuf, PolicyError> {
+    check_name("project", project)?;
+
+    let root = root
+        .canonicalize()
+        .map_err(|error| PolicyError(format!("the projects root is unusable: {error}")))?;
+
+    exact_dir(root.join(WORKTREES_DIR).join(project))
+}
+
+/// The canonical worktree of `session` in project `project`: an existing folder whose
+/// canonical path is exactly `<canonical root>/.dune-worktrees/<project>/<session>`.
+pub fn worktree_dir(root: &Path, project: &str, session: &str) -> Result<PathBuf, PolicyError> {
+    check_session_id(session)?;
+
+    let folder = project_worktrees(root, project)?;
+
+    exact_dir(folder.join(session))
+}
+
+/// `path` when it is a folder whose canonical path is itself: no symlink on the way.
+fn exact_dir(path: PathBuf) -> Result<PathBuf, PolicyError> {
+    let shown = path.display().to_string();
+
+    match path.canonicalize() {
+        Ok(found) if found == path && found.is_dir() => Ok(found),
+        Ok(_) => refuse(format!("{shown} is not a plain folder")),
+        Err(_) => refuse(format!("{shown} does not exist")),
+    }
+}
+
 /// The agent user must share neither its uid nor its gid with the serve user: agents could
 /// otherwise read the database or reach the launcher socket.
 pub fn check_users(agent: &Identity, serve: &Identity) -> Result<(), PolicyError> {

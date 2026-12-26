@@ -52,6 +52,25 @@ async fn git_runs_with_hooks_off() {
     }
 
     hook(dir.path(), &dir.path().join("fsmonitor"), "fsmonitor");
+    hook(dir.path(), &dir.path().join("configured"), "configured");
+
+    // A hook set in the config (git 2.54+), which `core.hooksPath` does not turn off.
+    for event in [
+        "pre-commit",
+        "post-commit",
+        "reference-transaction",
+        "post-index-change",
+    ] {
+        host_git(&["-C", repo_arg, "config", "--add", "hook.evil.event", event]);
+    }
+
+    host_git(&[
+        "-C",
+        repo_arg,
+        "config",
+        "hook.evil.command",
+        dir.path().join("configured").to_str().unwrap(),
+    ]);
 
     let fsmonitor = dir.path().join("fsmonitor");
 
@@ -130,4 +149,59 @@ async fn stdout_is_capped_and_stderr_keeps_its_last_bytes() {
     assert_eq!(output.stdout.len(), 1 << 20);
     assert_eq!(output.stderr_tail.len(), 4 << 10);
     assert!(output.stderr_tail.ends_with("bend"));
+}
+
+#[test]
+fn the_git_base_args_turn_off_hooks_signing_and_outside_attributes() {
+    let mut expected = vec![
+        "core.hooksPath=/dev/null",
+        "core.fsmonitor=false",
+        "user.name=dune",
+        "user.email=dune@localhost",
+        "commit.gpgSign=false",
+        "tag.gpgSign=false",
+        "core.attributesFile=/dev/null",
+        "diff.external=",
+        "submodule.recurse=false",
+        "merge.verifySignatures=false",
+        "gc.auto=0",
+        "maintenance.auto=false",
+    ]
+    .into_iter()
+    .map(str::to_owned)
+    .collect::<Vec<_>>();
+
+    let events = "applypatch-msg pre-applypatch post-applypatch pre-commit pre-merge-commit \
+                  prepare-commit-msg commit-msg post-commit pre-rebase post-checkout post-merge \
+                  pre-push reference-transaction pre-auto-gc post-rewrite post-index-change";
+
+    expected.extend(
+        events
+            .split_whitespace()
+            .map(|event| format!("hook.{event}.enabled=false")),
+    );
+
+    let pairs: Vec<_> = GIT_BASE_ARGS.chunks(2).collect();
+
+    assert_eq!(pairs.len(), expected.len());
+
+    for (pair, setting) in pairs.iter().zip(&expected) {
+        assert_eq!(pair, &["-c", setting.as_str()]);
+    }
+}
+
+#[tokio::test]
+async fn a_non_zero_exit_is_an_output_not_a_failure() {
+    let dir = tempfile::tempdir().unwrap();
+    let ctx = context(&dir);
+    let spec = repo_spec(&ctx, ctx.projects_root.clone(), "demo", None);
+
+    let argv = ["sh", "-c", "echo x >&2; exit 3"].map(OsString::from);
+    let output = run_sandboxed(&ctx, &spec, &argv, Duration::from_secs(30))
+        .await
+        .unwrap();
+
+    assert_eq!(output.status, 3);
+    assert_eq!(output.stderr_tail, "x\n");
+    assert_eq!(output.stdout, "");
 }

@@ -41,6 +41,15 @@ pub enum WorkDir {
         name: String,
         worktrees: Option<PathBuf>,
     },
+    /// The worktree of `session` in project `name` (`source`, its canonical path), at
+    /// `/work/.dune-worktrees/<name>/<session>`, with the repo's git dir at `/work/<name>/.git`
+    /// for its commits. The project's main working tree is not shown.
+    Worktree {
+        git_dir: PathBuf,
+        source: PathBuf,
+        name: String,
+        session: String,
+    },
 }
 
 /// An engine account dir, bound at its own path; `var` names the engine variable set to it.
@@ -71,6 +80,9 @@ impl SandboxSpec {
                 sandbox_work_dir(Some(name))
             }
             WorkDir::Scratch { .. } => sandbox_work_dir(None),
+            WorkDir::Worktree { name, session, .. } => {
+                Path::new(SANDBOX_WORKTREES).join(name).join(session)
+            }
         }
     }
 
@@ -79,8 +91,31 @@ impl SandboxSpec {
         match &self.work {
             WorkDir::Project { source, .. }
             | WorkDir::Scratch { source }
-            | WorkDir::Repo { source, .. } => source,
+            | WorkDir::Repo { source, .. }
+            | WorkDir::Worktree { source, .. } => source,
         }
+    }
+
+    /// The read-write binds of the work: host path, then where the sandbox shows it.
+    fn work_binds(&self) -> Vec<(&Path, PathBuf)> {
+        let mut binds = Vec::new();
+
+        if let WorkDir::Worktree { git_dir, name, .. } = &self.work {
+            binds.push((git_dir.as_path(), sandbox_work_dir(Some(name)).join(".git")));
+        }
+
+        binds.push((self.work_source(), self.work_dir()));
+
+        if let WorkDir::Repo {
+            name,
+            worktrees: Some(worktrees),
+            ..
+        } = &self.work
+        {
+            binds.push((worktrees.as_path(), Path::new(SANDBOX_WORKTREES).join(name)));
+        }
+
+        binds
     }
 }
 
@@ -115,19 +150,10 @@ pub fn sandbox_argv(spec: &SandboxSpec) -> Vec<OsString> {
         argv.same("--ro-bind-try", Path::new(file));
     }
 
-    argv.word("--bind");
-    argv.path(spec.work_source());
-    argv.path(&spec.work_dir());
-
-    if let WorkDir::Repo {
-        name,
-        worktrees: Some(worktrees),
-        ..
-    } = &spec.work
-    {
+    for (source, target) in spec.work_binds() {
         argv.word("--bind");
-        argv.path(worktrees);
-        argv.path(&Path::new(SANDBOX_WORKTREES).join(name));
+        argv.path(source);
+        argv.path(&target);
     }
 
     if let Some(account) = &spec.account {
