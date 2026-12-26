@@ -11,7 +11,7 @@ use super::connections::Connections;
 use super::session::Keepalive;
 use super::slots::Slots;
 use super::startup::{release_reservations, settle_owner, warn_about_modes};
-use crate::agents::{SessionManager, Spawner};
+use crate::agents::{EnvLocks, SessionManager, Spawner};
 use crate::auth;
 use crate::config::{ServerConfig, ServiceConfig, create_data_dir, database_path};
 use crate::fixtures::Fixtures;
@@ -46,6 +46,8 @@ pub(crate) struct AppState {
     pub quota: QuotaBook,
     /// One engine operation runs at a time.
     pub engine_slot: EngineSlot,
+    /// One build or remove of a project's env link at a time.
+    pub env_locks: EnvLocks,
 }
 
 pub(crate) type SharedState = Arc<AppState>;
@@ -118,5 +120,6 @@ pub(super) async fn open_state(config: &ServerConfig) -> anyhow::Result<SharedSt
         mcp_socket: config.services.socket_path(&config.data_dir),
         quota: QuotaBook::default(),
         engine_slot: EngineSlot::default(),
+        env_locks: EnvLocks::default(),
     }))
 }

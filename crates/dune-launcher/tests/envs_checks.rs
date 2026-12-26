@@ -68,6 +68,18 @@ fn a_work_path_must_stay_inside_the_nix_path_literal_characters() {
     }
 }
 
+#[test]
+fn the_remove_env_request_line_is_pinned() {
+    let request = Request::RemoveEnv {
+        project: "demo".to_owned(),
+    };
+
+    assert_eq!(
+        request.to_line(),
+        r#"{"op":"remove_env","project":"demo","v":1}"#
+    );
+}
+
 #[tokio::test]
 async fn the_remove_env_request_removes_the_project_link() {
     let dir = tempfile::tempdir().unwrap();

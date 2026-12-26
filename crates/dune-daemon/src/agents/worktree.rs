@@ -186,7 +186,7 @@ pub(crate) async fn after_merge(
     outcome: &MergeOutcome,
 ) {
     if outcome.packages_changed {
-        super::envs::refresh_after_merge(state, project, base).await;
+        super::env_refresh::refresh_after_merge(state, project, base).await;
     }
 }
 

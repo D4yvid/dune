@@ -21,6 +21,8 @@ mod dispatch;
 mod engine_info;
 mod engine_progress;
 pub(crate) mod engines;
+mod env_locks;
+mod env_refresh;
 pub(crate) mod envs;
 #[cfg(test)]
 mod envs_tests;
@@ -62,6 +64,7 @@ mod wake;
 mod worktree;
 
 pub use direct::DirectSpawner;
+pub(crate) use env_locks::EnvLocks;
 pub use launcher::LauncherSpawner;
 pub use manager::{SessionManager, SessionTimings};
 pub(crate) use revive::reattach_all;

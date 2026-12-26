@@ -38,6 +38,7 @@ pub(crate) async fn handle_build(
         .map_err(|error| CommandFailure::internal(&error))?
         .ok_or_else(|| bad("unknown project"))?;
     let folder = folder_name(&project.path).ok_or_else(|| bad("unknown project"))?;
+    let _turn = state.env_locks.lock(&folder).await;
     let path = spawner
         .build_env(&folder, None)
         .await
@@ -60,6 +61,11 @@ pub(crate) async fn build_for_session(
         .map_err(|failure| failure.message().to_owned())?
         .ok_or(NO_PROJECT)?;
     let worktree = (session.mode == "worktree").then_some(session.id.as_str());
+    // A session's own build is its own link; only the project's link takes the project's turn.
+    let _turn = match worktree {
+        None => Some(state.env_locks.lock(&folder).await),
+        Some(_) => None,
+    };
     let built = spawner.build_env(&folder, worktree).await;
     let path = built
         .map_err(|error| spawn_failure(state, error).message().to_owned())?
@@ -184,67 +190,4 @@ fn failed(what: &str, failure: &Failure) -> SpawnError {
     let message = format!("{what} failed: {}", failure.message);
 
     SpawnError::Internal(cap_message(&message).to_owned())
-}
-
-/// What a merge that changed `.dune/packages.nix` asks of the project's package set.
-#[derive(Debug, PartialEq, Eq)]
-pub(super) enum Refresh {
-    Build,
-    /// The merge deleted the package set: its link goes.
-    Remove,
-    Skip(String),
-}
-
-/// Decides from the branch checked out in the project folder (`head`), the merged `base` and
-/// whether the folder has a package set. The folder only shows what its own branch holds.
-pub(super) fn refresh(head: Option<&str>, base: &str, packages: bool) -> Refresh {
-    match head {
-        None => Refresh::Skip("the project folder has no current branch".to_owned()),
-        Some(head) if head != base => Refresh::Skip(format!(
-            "{base} is not the branch checked out in the project folder ({head})"
-        )),
-        Some(_) if packages => Refresh::Build,
-        Some(_) => Refresh::Remove,
-    }
-}
-
-/// After a merge that changed `.dune/packages.nix`: rebuilds the project's package set in the
-/// background, or drops its link when the merge deleted the file, and logs how it went. A base
-/// that is not checked out leaves the project folder as it was: nothing to rebuild.
-pub(super) async fn refresh_after_merge(state: &SharedState, project: &str, base: &str) {
-    let Some(spawner) = state.spawner.clone() else {
-        return;
-    };
-    let Some(folder) = spawner.projects_root().map(|root| root.join(project)) else {
-        return;
-    };
-    let head = super::worktree::current_branch(folder.clone()).await.ok();
-    let file = folder.join(dune_launcher::envs::PACKAGES_FILE);
-    let packages = tokio::task::spawn_blocking(move || {
-        std::fs::symlink_metadata(file).is_ok_and(|meta| meta.is_file())
-    })
-    .await
-    .unwrap_or(false);
-    let action = refresh(head.as_deref(), base, packages);
-    let project = project.to_owned();
-
-    tokio::spawn(async move {
-        let result = match &action {
-            Refresh::Build => spawner.build_env(&project, None).await.map(|path| {
-                tracing::info!(project, path = %path.display(), "rebuilt the package set");
-            }),
-            Refresh::Remove => spawner.remove_env(&project).await.map(|()| {
-                tracing::info!(project, "the package set is gone: removed its env link");
-            }),
-            Refresh::Skip(reason) => {
-                tracing::info!(project, reason, "skipped the package set rebuild");
-
-                Ok(())
-            }
-        };
-
-        if let Err(error) = result {
-            tracing::warn!(project, %error, "cannot refresh the package set");
-        }
-    });
 }
