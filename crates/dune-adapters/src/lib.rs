@@ -15,6 +15,7 @@ mod fake;
 mod fake_script;
 mod launch;
 mod lines;
+mod mcp_config;
 mod mcp_label;
 mod serve;
 mod which;
@@ -26,6 +27,7 @@ pub use acp_out::{AcpOut, permission_options};
 pub use backend::{Backend, Choice, Done};
 pub use blocks::block_text;
 pub use launch::EngineExit;
+pub use mcp_config::McpServer;
 pub use serve::{ServeOptions, serve, serve_with};
 
 #[derive(Debug, thiserror::Error)]

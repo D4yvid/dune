@@ -10,6 +10,16 @@
 dir=$(dirname "$0")
 printf '%s\n' "$@" >"$dir/argv.tmp"
 mv "$dir/argv.tmp" "$dir/argv"
+printf '%s\n' "$MCP_TOOL_TIMEOUT" >"$dir/mcp_tool_timeout"
+# The MCP config file is only alive while the adapter is, so keep a copy of what it held.
+prev=
+for arg in "$@"; do
+  if [ "$prev" = "--mcp-config" ]; then
+    cp "$arg" "$dir/mcp-config.json"
+    stat -c %a "$arg" >"$dir/mcp-config.mode"
+  fi
+  prev=$arg
+done
 : >"$dir/stdin"
 turn=0
 

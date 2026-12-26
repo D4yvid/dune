@@ -246,3 +246,32 @@ fn a_codex_that_fails_its_setup_is_reaped() {
         std::thread::sleep(std::time::Duration::from_millis(20));
     }
 }
+
+#[test]
+fn codex_thread_start_carries_the_mcp_servers() {
+    let servers = json!([
+        {"name": "dune", "command": "/usr/bin/dune", "args": ["mcp"],
+         "env": [{"name": "DUNE_MCP_TOKEN", "value": "s3cret"}]},
+        {"type": "http", "name": "remote", "url": "https://example.invalid", "headers": []},
+    ]);
+    let bench = Bench::open_with(&[], &json!({}), &servers);
+    let start = bench.sent_method("thread/start");
+
+    assert_eq!(
+        start["params"]["config"],
+        json!({
+            "features": {"hooks": false},
+            "mcp_servers": {"dune": {
+                "command": "/usr/bin/dune",
+                "args": ["mcp"],
+                "env": {"DUNE_MCP_TOKEN": "s3cret"},
+                "startup_timeout_sec": 60,
+                "tool_timeout_sec": 3600,
+            }},
+        })
+    );
+    assert!(
+        !bench.argv().iter().any(|arg| arg.contains("s3cret")),
+        "no token in argv"
+    );
+}

@@ -20,12 +20,13 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, Weak};
 
 use serde_json::{Value, json};
+use tempfile::NamedTempFile;
 
 use self::control::{control_request, try_write_line, write_line};
 use self::translate::{OnEnd, Translate};
 use self::turn::{Turn, end_turn};
 use crate::launch::{EngineExit, Launch, Started};
-use crate::{AcpOut, AdapterError, Backend, Choice, Done, child, locked};
+use crate::{AcpOut, AdapterError, Backend, Choice, Done, child, locked, mcp_config};
 
 pub(crate) struct Claude {
     model: Mutex<Option<String>>,
@@ -39,6 +40,8 @@ pub(crate) struct Claude {
     closing: Arc<AtomicBool>,
     /// Set when `claude`'s stdout closed: a later prompt fails at once.
     ended: Arc<AtomicBool>,
+    /// The MCP config file `claude` reads; it must outlive the process.
+    _mcp_config: NamedTempFile,
 }
 
 impl Claude {
@@ -49,10 +52,13 @@ impl Claude {
         choice: &Choice,
     ) -> Result<Started, AdapterError> {
         let folder = launch.folder()?;
+        let mcp_config = mcp_config::write_claude_config(&choice.mcp_servers, &folder)?;
         let mut command = Command::new(launch.program);
 
         command
-            .args(args::claude_args(choice))
+            .args(args::claude_args(choice, mcp_config.path()))
+            // dune's tools wait long (env_build, task_wait): never cut them off at the default.
+            .env("MCP_TOOL_TIMEOUT", mcp_config::CLAUDE_TOOL_TIMEOUT_MS)
             .current_dir(&folder)
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
@@ -74,6 +80,7 @@ impl Claude {
             turn: Arc::new(Mutex::new(Turn::default())),
             closing: Arc::new(AtomicBool::new(false)),
             ended: Arc::new(AtomicBool::new(false)),
+            _mcp_config: mcp_config,
         });
 
         let on_end = me.on_end(launch.on_exit);

@@ -20,8 +20,13 @@ impl Bench {
     /// `answered`) with the fixture it answers from; `meta` is the session's `_meta.dune`.
     /// `opened` ends with the `session/new` reply, then the resume token announced after it.
     pub fn open(replays: &[(&str, &str)], meta: &Value) -> Self {
+        Self::open_with(replays, meta, &Value::Null)
+    }
+
+    /// `open` with the ACP `mcpServers` of `session/new`.
+    pub fn open_with(replays: &[(&str, &str)], meta: &Value, servers: &Value) -> Self {
         let roles: Vec<(&str, &str)> = SETUP.iter().chain(replays).copied().collect();
-        let mut bench = Self::launch(AdapterKind::Codex, &roles, meta);
+        let mut bench = Self::launch_with(AdapterKind::Codex, &roles, meta, servers, |_| {});
         let token = bench.agent.next_update();
 
         bench.opened.push(token);

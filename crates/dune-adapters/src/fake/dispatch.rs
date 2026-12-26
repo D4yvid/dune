@@ -25,6 +25,9 @@ impl Inner {
                 end_turn(done);
             }
             Script::Pwd => this.pwd(done),
+            Script::McpServers => this.mcp_servers(done),
+            Script::McpEnv => this.mcp_env(done),
+            Script::Mcp { tool, args } => Self::mcp_call(this, tool, args, done),
         }
     }
 }

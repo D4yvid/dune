@@ -16,6 +16,14 @@
 //!   (an empty message when there were none);
 //! - `pwd`: an `agent_message_chunk` `"cwd: <current dir>"`.
 //!
+//! - `mcp-servers`: one `"mcp: <name> <command> <args>"` message per MCP server `session/new`
+//!   carried;
+//! - `mcp-env`: `"mcp-env: <name>=<value>"` per env entry of the first server (test-only: how a
+//!   test learns the token it was given);
+//! - `mcp <tool> <json args>`: starts the first server, runs `initialize`,
+//!   `notifications/initialized` and `tools/call`, then `"mcp: <text>"` (`"mcp error: <text>"`
+//!   when the tool failed).
+//!
 //! A `session/prompt` while a turn runs is refused with `a turn is already running`; queueing
 //! belongs to the daemon.
 //!
@@ -24,6 +32,7 @@
 //! first prompt.
 
 mod dispatch;
+mod mcp;
 mod pwd;
 mod sleep;
 
@@ -34,7 +43,7 @@ use serde_json::{Value, json};
 
 use crate::fake_script::Script;
 use crate::launch::Started;
-use crate::{AcpOut, Backend, Choice, Done, block_text, locked, permission_options};
+use crate::{AcpOut, Backend, Choice, Done, McpServer, block_text, locked, permission_options};
 
 const CRASH_STATUS: i32 = 3;
 const BUSY: &str = "a turn is already running";
@@ -47,6 +56,7 @@ struct Inner {
     acp: AcpOut,
     session: String,
     instructions: String,
+    mcp: Vec<McpServer>,
     resume: Mutex<Option<String>>,
     turn: Mutex<Turn>,
     wake: Condvar,
@@ -72,6 +82,7 @@ impl Fake {
             acp,
             session: session.to_owned(),
             instructions: choice.instructions.clone().unwrap_or_default(),
+            mcp: choice.mcp_servers.clone(),
             resume: Mutex::new(choice.resume.clone()),
             turn: Mutex::new(Turn::default()),
             wake: Condvar::new(),

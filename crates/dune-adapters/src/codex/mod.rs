@@ -33,7 +33,7 @@ use self::rpc::{CALL_LIMIT, Rpc};
 use self::translate::Translate;
 use self::turn::Turn;
 use crate::launch::{EngineExit, Launch, Started};
-use crate::{AcpOut, AdapterError, Choice, child, locked};
+use crate::{AcpOut, AdapterError, Choice, child, locked, mcp_config};
 
 /// How long `model/list` may take before the models cache is read instead.
 const MODELS_LIMIT: Duration = Duration::from_secs(10);
@@ -236,6 +236,10 @@ fn thread_params(folder: &Path, choice: &Choice) -> (&'static str, Value) {
         "sandbox": "danger-full-access",
         "config": {"features": {"hooks": false}},
     });
+
+    if let Some(servers) = mcp_config::codex_servers(&choice.mcp_servers) {
+        params["config"]["mcp_servers"] = servers;
+    }
 
     if let Some(instructions) = &choice.instructions {
         params["developerInstructions"] = json!(instructions);

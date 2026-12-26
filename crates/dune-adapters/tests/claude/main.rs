@@ -42,6 +42,25 @@ fn args(tail: &[&str]) -> Vec<String> {
     all
 }
 
+/// `argv` with the MCP config file's own path (a fresh temp file) shown as `<mcp>`.
+fn shown(argv: Vec<String>) -> Vec<String> {
+    let mut hide = false;
+
+    argv.into_iter()
+        .map(|arg| {
+            let out = if hide {
+                "<mcp>".to_owned()
+            } else {
+                arg.clone()
+            };
+
+            hide = arg == "--mcp-config";
+
+            out
+        })
+        .collect()
+}
+
 #[test]
 fn a_streamed_answer_becomes_message_chunks() {
     let mut bench = Bench::open(&[("prompt-1", "answer")], &json!({}));
@@ -121,7 +140,7 @@ fn resume_passes_the_token_as_resume() {
     let bench = Bench::open(&[], &meta);
 
     assert_eq!(
-        bench.argv(),
+        shown(bench.argv()),
         args(&[
             "--model",
             "sonnet",
@@ -131,6 +150,11 @@ fn resume_passes_the_token_as_resume() {
             SESSION_ID,
             "--thinking-display",
             "summarized",
+            "--mcp-config",
+            "<mcp>",
+            "--strict-mcp-config",
+            "--setting-sources",
+            "project,local",
         ])
     );
 }
@@ -140,12 +164,17 @@ fn instructions_are_appended_to_the_system_prompt() {
     let bench = Bench::open(&[], &json!({"instructions": "Be brief."}));
 
     assert_eq!(
-        bench.argv(),
+        shown(bench.argv()),
         args(&[
             "--permission-mode",
             "bypassPermissions",
             "--thinking-display",
             "summarized",
+            "--mcp-config",
+            "<mcp>",
+            "--strict-mcp-config",
+            "--setting-sources",
+            "project,local",
             "--append-system-prompt",
             "Be brief.",
         ])

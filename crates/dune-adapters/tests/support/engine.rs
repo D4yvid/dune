@@ -24,9 +24,23 @@ impl Bench {
     /// search path and opens a session in the bench's folder with `_meta.dune` `meta`.
     /// `replays` pairs a role of the fake with the fixture it replays.
     pub fn launch(kind: AdapterKind, replays: &[(&str, &str)], meta: &Value) -> Self {
+        Self::launch_with(kind, replays, meta, &Value::Null, |_| {})
+    }
+
+    /// `launch` with the ACP `mcpServers` of `session/new`, after `before` set up the folder.
+    pub fn launch_with(
+        kind: AdapterKind,
+        replays: &[(&str, &str)],
+        meta: &Value,
+        servers: &Value,
+        before: impl FnOnce(&Path),
+    ) -> Self {
         let (dir, mut agent) = prepare(kind, replays);
+
+        before(dir.path());
+
         let cwd = dir.path().to_str().unwrap().to_owned();
-        let (mut opened, reply) = agent.open_in(&cwd, meta);
+        let (mut opened, reply) = agent.open_servers(&cwd, meta, servers);
         let session = reply["result"]["sessionId"].as_str().unwrap().to_owned();
 
         opened.push(reply);

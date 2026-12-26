@@ -1,13 +1,15 @@
 // Adapted from moe (crates/moe-adapters/src/claude.rs), AGPL-3.0-only.
 //! The arguments `claude` starts with.
 
+use std::path::Path;
+
 use crate::Choice;
 
 /// Claude Code's permission mode when dune picked none.
 const DEFAULT_MODE: &str = "bypassPermissions";
 
 /// The stream-json protocol, then the session's choices, in a fixed order.
-pub(super) fn claude_args(choice: &Choice) -> Vec<String> {
+pub(super) fn claude_args(choice: &Choice, mcp_config: &Path) -> Vec<String> {
     let mut args: Vec<String> = [
         "-p",
         "--input-format",
@@ -43,6 +45,11 @@ pub(super) fn claude_args(choice: &Choice) -> Vec<String> {
     // Without it, -p sends no thinking text at all.
     args.extend(["--thinking-display".to_owned(), "summarized".to_owned()]);
 
+    // Lean (moe ADR 0037): only dune's and the project's MCP servers, and no settings from the
+    // user level. Slash commands stay on: `--disable-slash-commands` also turns skills off.
+    args.extend(["--mcp-config".to_owned(), mcp_config.display().to_string()]);
+    args.extend(["--strict-mcp-config", "--setting-sources", "project,local"].map(str::to_owned));
+
     if let Some(instructions) = &choice.instructions {
         args.extend(["--append-system-prompt".to_owned(), instructions.clone()]);
     }
@@ -55,7 +62,7 @@ mod tests {
     use super::*;
 
     fn tail(choice: &Choice) -> Vec<String> {
-        claude_args(choice).split_off(11)
+        claude_args(choice, Path::new("/tmp/mcp.json")).split_off(11)
     }
 
     #[test]
@@ -66,7 +73,12 @@ mod tests {
                 "--permission-mode",
                 "bypassPermissions",
                 "--thinking-display",
-                "summarized"
+                "summarized",
+                "--mcp-config",
+                "/tmp/mcp.json",
+                "--strict-mcp-config",
+                "--setting-sources",
+                "project,local",
             ]
         );
     }

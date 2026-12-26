@@ -135,9 +135,25 @@ impl Agent {
 
     /// `open_all` with the session folder `cwd`.
     pub fn open_in(&mut self, cwd: &str, meta: &Value) -> (Vec<Value>, Value) {
+        self.open_servers(cwd, meta, &Value::Null)
+    }
+
+    /// `open_in` with the ACP `mcpServers` (none when `servers` is null).
+    pub fn open_servers(
+        &mut self,
+        cwd: &str,
+        meta: &Value,
+        servers: &Value,
+    ) -> (Vec<Value>, Value) {
         self.initialize();
 
-        let id = self.request("session/new", json!({"cwd": cwd, "_meta": {"dune": meta}}));
+        let mut params = json!({"cwd": cwd, "_meta": {"dune": meta}});
+
+        if !servers.is_null() {
+            params["mcpServers"] = servers.clone();
+        }
+
+        let id = self.request("session/new", params);
 
         self.until_response(id)
     }

@@ -4,15 +4,12 @@
 use std::collections::HashMap;
 use std::ffi::OsString;
 use std::io::{BufRead, Write};
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::sync::Arc;
 
 use serde_json::{Value, json};
 
-use crate::claude::Claude;
-use crate::codex::Codex;
-use crate::fake::Fake;
-use crate::launch::{EngineExit, Launch, Started, engine};
+use crate::launch::{EngineExit, engine};
 use crate::{AcpOut, AdapterError, AdapterKind, Backend, Choice, Done};
 
 const INVALID_REQUEST: i64 = -32600;
@@ -62,6 +59,8 @@ pub fn serve_with(
 
     Ok(())
 }
+
+mod session;
 
 struct Server {
     kind: AdapterKind,
@@ -163,66 +162,9 @@ impl Server {
         );
     }
 
-    fn new_session(&mut self, id: &Value, params: &Value) {
-        self.created += 1;
-
-        let session = format!("{}-{}", self.kind.as_str(), self.created);
-        let choice = Choice::from_meta(params);
-
-        tracing::info!(?choice, "session/new");
-
-        let cwd = params["cwd"].as_str().map(Path::new);
-
-        match self.start(&session, cwd, &choice) {
-            Ok(started) => {
-                let models = started.backend.models();
-
-                self.sessions.insert(session.clone(), started.backend);
-                self.acp
-                    .reply(id, Ok(json!({"sessionId": session, "models": models})));
-
-                if let Some(token) = started.resume {
-                    self.acp.resume_token(&session, &token);
-                }
-            }
-            Err(error) => {
-                tracing::error!(%error, "backend failed to start");
-                self.acp.reply(id, Err(error.to_string()));
-            }
-        }
-    }
-
-    fn start(
-        &self,
-        session: &str,
-        cwd: Option<&Path>,
-        choice: &Choice,
-    ) -> Result<Started, AdapterError> {
-        if self.kind == AdapterKind::Fake {
-            return Ok(Fake::start(self.acp.clone(), session, self.created, choice));
-        }
-
-        // `serve_with` found the binary before reading any input.
-        let Some(program) = &self.program else {
-            return Err(AdapterError::Backend("no engine binary".to_owned()));
-        };
-
-        let launch = Launch {
-            program,
-            cwd,
-            on_exit: self.engine_exit(),
-        };
-
-        if self.kind == AdapterKind::Claude {
-            Claude::start(self.acp.clone(), session, launch, choice)
-        } else {
-            Codex::start(self.acp.clone(), session, launch, choice)
-        }
-    }
-
     /// The engine-exit hook, run with the client output locked: a reply being written when
     /// the engine exits is finished first.
-    fn engine_exit(&self) -> Option<EngineExit> {
+    pub(super) fn engine_exit(&self) -> Option<EngineExit> {
         let hook = self.on_engine_exit.clone()?;
         let acp = self.acp.clone();
 

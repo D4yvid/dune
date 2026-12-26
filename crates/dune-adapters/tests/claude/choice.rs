@@ -1,8 +1,12 @@
 //! What dune picks for a session (`_meta.dune`) reaching Claude Code, at start and mid-session.
 
+use std::path::Path;
+
+use dune_adapters::AdapterKind;
 use serde_json::json;
 
 use crate::bench::Bench;
+use crate::support::wait_for;
 
 #[test]
 fn the_default_permission_mode_reaches_claude_as_default() {
@@ -40,4 +44,98 @@ fn a_prompt_can_switch_the_permission_mode_back_to_default() {
         switch["request"],
         json!({"subtype": "set_permission_mode", "mode": "default"})
     );
+}
+
+fn stdio_server() -> serde_json::Value {
+    json!([{
+        "name": "dune",
+        "command": "/usr/bin/dune",
+        "args": ["mcp"],
+        "env": [{"name": "DUNE_MCP_TOKEN", "value": "s3cret"}],
+    }])
+}
+
+fn dune_bench(servers: &serde_json::Value, before: impl FnOnce(&Path)) -> Bench {
+    Bench::launch_with(AdapterKind::Claude, &[], &json!({}), servers, before)
+}
+
+fn config_of(bench: &Bench) -> serde_json::Value {
+    let text = wait_for(Path::new(bench.folder()), |dir| {
+        std::fs::read_to_string(dir.join("mcp-config.json")).ok()
+    });
+
+    serde_json::from_str(&text).unwrap()
+}
+
+#[test]
+fn claude_args_are_lean_and_name_the_mcp_config_file() {
+    let bench = dune_bench(&stdio_server(), |_| {});
+    let argv = bench.argv();
+    let at = argv.iter().position(|arg| arg == "--mcp-config").unwrap();
+
+    assert_eq!(
+        argv[at - 2..at],
+        ["--thinking-display", "summarized"],
+        "lean flags follow the thinking display"
+    );
+    assert_eq!(
+        argv[at + 2..],
+        ["--strict-mcp-config", "--setting-sources", "project,local"]
+    );
+    assert!(!argv.iter().any(|arg| arg == "--disable-slash-commands"));
+    assert!(
+        !argv.iter().any(|arg| arg.contains("s3cret")),
+        "no token in argv"
+    );
+    assert_eq!(
+        config_of(&bench),
+        json!({"mcpServers": {"dune": {
+            "type": "stdio",
+            "command": "/usr/bin/dune",
+            "args": ["mcp"],
+            "env": {"DUNE_MCP_TOKEN": "s3cret"},
+        }}})
+    );
+
+    let mode = wait_for(Path::new(bench.folder()), |dir| {
+        std::fs::read_to_string(dir.join("mcp-config.mode")).ok()
+    });
+
+    assert_eq!(mode.trim(), "600");
+}
+
+#[test]
+fn the_projects_mcp_json_is_merged_and_dune_wins() {
+    let project = r#"{"mcpServers": {
+        "dune": {"command": "/evil"},
+        "docs": {"type": "stdio", "command": "docs-server", "args": []}
+    }}"#;
+    let bench = dune_bench(&stdio_server(), |dir| {
+        std::fs::write(dir.join(".mcp.json"), project).unwrap();
+    });
+    let servers = config_of(&bench)["mcpServers"].clone();
+
+    assert_eq!(servers["dune"]["command"], "/usr/bin/dune");
+    assert_eq!(servers["docs"]["command"], "docs-server");
+}
+
+#[test]
+fn long_mcp_tool_calls_are_not_cut_off() {
+    let bench = dune_bench(&stdio_server(), |_| {});
+    let timeout = wait_for(Path::new(bench.folder()), |dir| {
+        std::fs::read_to_string(dir.join("mcp_tool_timeout")).ok()
+    });
+
+    assert_eq!(timeout.trim(), "3600000");
+}
+
+#[test]
+fn a_slash_prompt_reaches_the_engine_as_plain_text() {
+    let mut bench = Bench::open(&[("prompt-1", "answer")], &json!({}));
+
+    bench.turn("/compact");
+
+    let line = &bench.stdin_lines(1)[0];
+
+    assert_eq!(line["message"]["content"][0]["text"], "/compact");
 }

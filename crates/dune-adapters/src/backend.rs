@@ -3,6 +3,8 @@
 
 use serde_json::Value;
 
+use crate::mcp_config::{self, McpServer};
+
 /// Called once when a request ends: the ACP result, or an error message.
 pub type Done = Box<dyn FnOnce(Result<Value, String>) + Send>;
 
@@ -33,6 +35,8 @@ pub struct Choice {
     pub permission_mode: Option<String>,
     /// Instructions the agent gets from the harness, sent at `session/new`.
     pub instructions: Option<String>,
+    /// The stdio MCP servers of `session/new` `mcpServers`; empty on a prompt.
+    pub mcp_servers: Vec<McpServer>,
 }
 
 impl Choice {
@@ -51,6 +55,7 @@ impl Choice {
             resume: text("resume"),
             permission_mode: text("permission_mode"),
             instructions: text("instructions"),
+            mcp_servers: mcp_config::from_params(params),
         }
     }
 }
