@@ -15,6 +15,8 @@ export DUNE_SUBNET=172.30.142.0/24 DUNE_GATEWAY=172.30.142.1
 export DUNE_BIND=127.0.0.1
 # Its own host port, so it can run next to a real deployment on 7420.
 export DUNE_PORT=17420
+# The origin the web checks open the WebSocket from (scripts/smoke-docker-web.sh).
+export DUNE_ALLOWED_ORIGINS=http://127.0.0.1:17420
 # The agent ids, fixed here so a local .env cannot disagree with the checks.
 export DUNE_UID=1000 DUNE_GID=1000
 # A uid/gid that is neither dune nor dune-agent, for the secret file.
@@ -196,6 +198,9 @@ check_agents
 # shellcheck source=scripts/smoke-docker-worktrees.sh
 . scripts/smoke-docker-worktrees.sh
 check_worktrees
+# shellcheck source=scripts/smoke-docker-web.sh
+. scripts/smoke-docker-web.sh
+check_web
 
 echo "==> the entrypoint refuses agent ids of root or of the dune user"
 for ids in DUNE_UID=0 DUNE_UID=900 DUNE_GID=900; do

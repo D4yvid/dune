@@ -3,3 +3,5 @@
 target
 web/node_modules
 docs
+web/build
+web/.svelte-kit

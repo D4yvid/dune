@@ -3,6 +3,7 @@
 # To update one, resolve the tag's current index digest and replace it here:
 #   docker buildx imagetools inspect rust:alpine | grep -m1 Digest
 #   docker buildx imagetools inspect nixos/nix:latest | grep -m1 Digest
+#   docker buildx imagetools inspect oven/bun:1.4.5 | grep -m1 Digest
 # then rebuild and run scripts/smoke-docker.sh.
 
 # Stage 1: a static (musl) dune binary. The Nix image has no FHS glibc, so a
@@ -14,7 +15,17 @@ COPY Cargo.toml Cargo.lock ./
 COPY crates crates
 RUN cargo build --release --locked -p dune-daemon
 
-# Stage 2: the official Nix image. Nix runs as a multi-user daemon so the
+# Stage 2: the PWA, built once for the live daemon. The version shown in the
+# app comes from ../Cargo.toml, so the workspace manifest is copied too.
+FROM oven/bun:1.4.5@sha256:3aa040e5445efa09d75bb428a64ba50db13e2b3ac9b6b0c7f145615f62b2ee18 AS web
+WORKDIR /src/web
+COPY Cargo.toml /src/Cargo.toml
+COPY web/package.json web/bun.lock ./
+RUN bun install --frozen-lockfile
+COPY web ./
+RUN VITE_DUNE_ADAPTER=live bun run build
+
+# Stage 3: the official Nix image. Nix runs as a multi-user daemon so the
 # `dune-agent` user can own a Nix profile (engine installs come later).
 FROM nixos/nix:latest@sha256:c6d705b3a31501522d4492c4c136d785618a593ea0f30a6be1cbf3e5d8e0fc90
 
@@ -27,7 +38,8 @@ ENV PATH=/usr/local/bin:/nix/var/nix/profiles/default/bin:/root/.nix-profile/bin
     NIXPKGS_CONFIG=/etc/nixpkgs/config.nix \
     DUNE_LISTEN=0.0.0.0:7420 \
     DUNE_DATA_DIR=/var/lib/dune \
-    DUNE_PROJECTS_ROOT=/work
+    DUNE_PROJECTS_ROOT=/work \
+    DUNE_WEB_DIR=/usr/share/dune/web
 
 # Unfree packages (claude-code and others) for every user and every entry point.
 RUN printf '%s\n' \
@@ -79,6 +91,7 @@ RUN for f in passwd group shadow; do \
  && install -d -m 755 /run
 
 COPY --from=build /src/target/release/dune /usr/local/bin/dune
+COPY --from=web /src/web/build /usr/share/dune/web
 COPY docker/entrypoint.sh /usr/local/bin/dune-entrypoint
 RUN chmod 755 /usr/local/bin/dune-entrypoint
 

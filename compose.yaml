@@ -44,15 +44,18 @@ services:
       # entrypoint copies it to an in-memory file only the dune user can read.
       # DUNE_SERVER_PASSWORD_FILE: /run/secrets/dune_password
       # DUNE_SERVER_PASSWORD: change-me
+      # Set these in a .env file next to this one (docs/install/docker.md):
+      # the origins allowed to open the WebSocket, comma-separated
+      # (https://dune.example.ts.net), and the plain-HTTP cookie switch.
+      DUNE_ALLOWED_ORIGINS: ${DUNE_ALLOWED_ORIGINS:-}
+      DUNE_INSECURE_HTTP: ${DUNE_INSECURE_HTTP:-false}
       # Other settings (flags win over these):
-      # DUNE_INSECURE_HTTP: "true"
-      # DUNE_ALLOWED_ORIGINS: https://dune.example.ts.net
       # DUNE_FIXTURES: "true"
       # Rate limits (docs/install/docker.md). Behind a reverse proxy or
       # Tailscale Serve on this host, trust only the gateway of the `dune`
       # network (connections through the published port come from it) and
-      # keep the port on 127.0.0.1 (see `ports` above):
-      # DUNE_TRUSTED_PROXIES: 172.30.42.1
+      # keep the port on 127.0.0.1 (see `ports` above); set it in .env:
+      DUNE_TRUSTED_PROXIES: ${DUNE_TRUSTED_PROXIES:-}
       # DUNE_HTTP_RATE_BURST: "30"
       # DUNE_HTTP_RATE_PER_SEC: "2"
     # secrets:
