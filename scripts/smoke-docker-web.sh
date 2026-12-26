@@ -9,7 +9,7 @@ web_origin=http://127.0.0.1:17420
 
 # Prints the status line and lower-cased headers of a GET of $1 (a path).
 web_head() {
-  in_dune dune curl -sS -o /dev/null -D - "$web_base$1" | tr -d '\r' | tr 'A-Z' 'a-z'
+  in_dune dune curl -sS -o /dev/null -D - "$web_base$1" | tr -d '\r' | tr '[:upper:]' '[:lower:]'
 }
 
 # Fails unless the response head $2 of $1 has the line $3 (a fixed string).
@@ -47,8 +47,9 @@ check_web() {
   web_expect "$asset" "$(web_head "$asset")" \
     'cache-control: public, max-age=31536000, immutable'
 
-  head=$(web_head /service-worker.js)
-  if grep -q '^http/1.1 200' <<< "$head"; then
+  if in_dune dune test -f /usr/share/dune/web/service-worker.js; then
+    head=$(web_head /service-worker.js)
+    web_expect /service-worker.js "$head" 'http/1.1 200 ok'
     web_expect /service-worker.js "$head" 'cache-control: no-cache'
   else
     echo "no service worker in this build, skipped"

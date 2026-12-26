@@ -62,18 +62,21 @@ domain's origin and with no token:
 ```sh
 curl -si -H 'Origin: https://<domain>' -H 'Connection: Upgrade' \
   -H 'Upgrade: websocket' -H 'Sec-WebSocket-Version: 13' \
-  -H 'Sec-WebSocket-Key: AAAAAAAAAAAAAAAAAAAAAA==' https://<domain>/v1/ws
+  -H 'Sec-WebSocket-Key: AAAAAAAAAAAAAAAAAAAAAA==' --http1.1 https://<domain>/v1/ws
 ```
 
-Expect `401`: the origin is allowed and only the token is missing. A `403`
-means the origin is not in `DUNE_ALLOWED_ORIGINS`.
+`--http1.1` matters: over HTTP/2 curl drops the `Connection` and `Upgrade`
+headers and dune answers `400` whatever the origin. Expect `401`: the origin is
+allowed and only the token is missing, so the setup is fine. A `403` means the
+origin is not in `DUNE_ALLOWED_ORIGINS`. A `400` means the upgrade headers did
+not reach dune (a proxy problem).
 
 ## 5. Engines and profiles
 
 Until the PWA has screens for them:
 
 - Install Claude Code and Codex by hand (the commands in `docker.md`, "Install
-  an engine").
+  an engine"; through the API once plan 3 Task 13 lands).
 - Log in to each with the account `default`.
 - Create a profile for each with `dune client`, for example:
 
@@ -81,7 +84,9 @@ Until the PWA has screens for them:
   {"kind":"engine.profile.add","name":"claude-code","engine":"claude-code","account":"default","model":null,"command":null}
   ```
 
-  and the same with `codex` for the name and the engine.
+  and the same with `codex` for the name and the engine. `docker.md`, "Create
+  a profile and a session", has the exact `docker compose exec -T -u dune dune
+  dune client …` lines.
 
 ## 6. What is live in this build
 
@@ -93,8 +98,8 @@ conversations with real agents arrive with the next skeleton task.
 ## 7. Troubleshooting
 
 - The page says "offline" forever: run the WebSocket check above. A `403`
-  means the origin is not listed in `DUNE_ALLOWED_ORIGINS`; a proxy that drops
-  the upgrade headers shows up the same way.
+  means the origin is not listed in `DUNE_ALLOWED_ORIGINS`; a `400` means the
+  proxy drops the upgrade headers; `401` means the setup is fine.
 - A login that does not stick: the page is not on HTTPS, and the cookie is
   `Secure`.
 - Every client looks like the proxy in the logs and shares one rate-limit
