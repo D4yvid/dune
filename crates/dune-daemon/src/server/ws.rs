@@ -8,7 +8,7 @@ use axum::extract::ws::WebSocketUpgrade;
 use axum::http::{HeaderMap, HeaderValue, StatusCode, header};
 use axum::response::Response;
 use dune_proto::ErrorCode;
-use dune_store::devices;
+use dune_store::devices::{self, DeviceRow};
 
 use super::SharedState;
 use super::http::{DEVICE_COOKIE, error_response};
@@ -49,7 +49,7 @@ pub(crate) async fn upgrade(
     let token_hash = auth::hash_token(token);
 
     let device_id = match check_token(&state, ip, &token_hash).await {
-        Ok(device_id) => device_id,
+        Ok(device) => device.id,
         Err(response) => return response,
     };
 
@@ -82,21 +82,21 @@ fn busy() -> Response {
 
 /// Looks the token up unless `ip` already failed too often; an unknown token
 /// counts as a failure, a valid one does not.
-async fn check_token(
+pub(super) async fn check_token(
     state: &SharedState,
     ip: IpAddr,
     token_hash: &str,
-) -> Result<String, Response> {
+) -> Result<DeviceRow, Response> {
     let attempt = state
         .token_failures
         .try_begin(ip, Instant::now())
         .map_err(|wait| too_many_failures(ip, wait))?;
 
     match authenticate(state, token_hash).await {
-        Ok(Some(device_id)) => Ok(device_id),
+        Ok(Some(device)) => Ok(device),
         Ok(None) => {
             attempt.fail(Instant::now());
-            tracing::warn!(%ip, "websocket refused: unknown token");
+            tracing::warn!(%ip, "request refused: unknown token");
 
             Err(error_response(
                 StatusCode::UNAUTHORIZED,
@@ -108,13 +108,13 @@ async fn check_token(
 }
 
 fn too_many_failures(ip: IpAddr, wait: Duration) -> Response {
-    tracing::warn!(%ip, "websocket refused: too many failed token checks");
+    tracing::warn!(%ip, "request refused: too many failed token checks");
 
     rate_limited(wait)
 }
 
 fn internal(err: &anyhow::Error) -> Response {
-    tracing::error!(error = %err, "websocket authentication failed");
+    tracing::error!(error = %err, "token authentication failed");
 
     error_response(StatusCode::INTERNAL_SERVER_ERROR, ErrorCode::Internal)
 }
@@ -131,7 +131,7 @@ fn origin_allowed(headers: &HeaderMap, allowed: &[String]) -> bool {
 }
 
 /// The device token from `Authorization: Bearer` or the device cookie.
-fn token_from(headers: &HeaderMap) -> Option<&str> {
+pub(super) fn token_from(headers: &HeaderMap) -> Option<&str> {
     let bearer = headers
         .get(header::AUTHORIZATION)
         .and_then(|value| value.to_str().ok())
@@ -153,8 +153,8 @@ fn token_from(headers: &HeaderMap) -> Option<&str> {
         .filter(|token| !token.is_empty())
 }
 
-/// The device id for a token hash, touching `last_seen` on success.
-async fn authenticate(state: &SharedState, token_hash: &str) -> anyhow::Result<Option<String>> {
+/// The device for a token hash, touching `last_seen` on success.
+async fn authenticate(state: &SharedState, token_hash: &str) -> anyhow::Result<Option<DeviceRow>> {
     let hash = token_hash.to_owned();
     let found = state
         .read(move |reader| devices::device_by_token_hash(reader, &hash))
@@ -171,5 +171,5 @@ async fn authenticate(state: &SharedState, token_hash: &str) -> anyhow::Result<O
         .write(move |tx| devices::touch_device(tx, &id, now_ms()))
         .await?;
 
-    Ok(Some(device.id))
+    Ok(Some(device))
 }

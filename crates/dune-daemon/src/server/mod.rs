@@ -9,6 +9,9 @@ mod session;
 mod slots;
 mod startup;
 mod state;
+mod web;
+mod web_policy;
+mod whoami;
 mod ws;
 
 use std::future::Future;
@@ -19,7 +22,7 @@ use std::time::Duration;
 use anyhow::Context;
 use axum::Router;
 use axum::middleware;
-use axum::routing::{get, post};
+use axum::routing::{any, get, post};
 use tokio::net::TcpListener;
 use tokio::task::JoinHandle;
 
@@ -74,6 +77,11 @@ pub async fn start(
     shutdown: impl Future<Output = ()> + Send + 'static,
 ) -> anyhow::Result<Bound<impl Future<Output = anyhow::Result<()>>>> {
     let state = open_state(&config).await?;
+
+    if let Some(dir) = &config.services.web_dir {
+        web::check_dir(dir).await?;
+    }
+
     // Bound before the sessions reattach, so an agent that starts at once finds the socket.
     let background = services::start(&state)?;
 
@@ -140,13 +148,23 @@ impl Drop for AbortOnDrop {
 }
 
 fn router(state: SharedState) -> Router {
-    Router::new()
+    let api = Router::new()
         .route("/v1/health", get(http::health))
         .route("/v1/auth/login", post(http::login))
+        .route("/v1/auth/session", get(whoami::session))
         .route("/v1/ws", get(ws::upgrade))
-        .layer(middleware::from_fn_with_state(
-            Arc::clone(&state),
-            limits::http_rate_limit,
-        ))
-        .with_state(state)
+        .route("/v1", any(http::unknown_route))
+        .route("/v1/", any(http::unknown_route))
+        .route("/v1/{*rest}", any(http::unknown_route));
+
+    let app = match &state.services.web_dir {
+        Some(dir) => api.merge(web::routes(dir)),
+        None => api,
+    };
+
+    app.layer(middleware::from_fn_with_state(
+        Arc::clone(&state),
+        limits::http_rate_limit,
+    ))
+    .with_state(state)
 }

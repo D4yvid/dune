@@ -28,6 +28,7 @@ dune-store = { version = "0.1.0", path = "../dune-store" }
 futures-util = "0.3.34"
 getrandom = "0.4.4"
 ipnet = "2.12.3"
+percent-encoding = "2.3.2"
 rpassword = "8.0.0"
 reqwest = { version = "0.13.5", default-features = false, features = ["json"] }
 rustix = { version = "1.1.7", features = ["process"] }
@@ -37,6 +38,7 @@ sha2 = "0.11.3"
 thiserror = "2.0.24"
 tokio = { version = "1.55.0", features = ["macros", "fs", "io-std", "io-util", "net", "process", "rt-multi-thread", "signal", "sync", "time"] }
 tokio-tungstenite = "0.30.0"
+tower-http = { version = "0.6.11", default-features = false, features = ["compression-br", "compression-gzip", "fs", "set-header"] }
 tracing = "0.1.45"
 tracing-subscriber = { version = "0.3.24", features = ["env-filter"] }
 

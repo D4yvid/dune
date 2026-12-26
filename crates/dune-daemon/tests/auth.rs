@@ -194,3 +194,88 @@ async fn health_needs_no_auth_and_reports_version() {
     assert_eq!(body["status"], "ok");
     assert_eq!(body["version"], env!("CARGO_PKG_VERSION"));
 }
+
+fn session_check(server: &support::TestServer) -> reqwest::RequestBuilder {
+    reqwest::Client::new().get(format!("http://{}/v1/auth/session", server.addr))
+}
+
+#[tokio::test]
+async fn the_session_check_answers_the_device_for_a_valid_cookie() {
+    let server = start(false).await;
+    let (device_id, token) = server.login_device("laptop").await;
+    let response = session_check(&server)
+        .header("cookie", format!("dune_device={token}"))
+        .send()
+        .await
+        .unwrap();
+
+    assert_eq!(response.status(), 200);
+    let body: serde_json::Value = response.json().await.unwrap();
+
+    assert_eq!(body["device_id"], device_id);
+    assert_eq!(body["device_name"], "laptop");
+}
+
+#[tokio::test]
+async fn the_session_check_is_401_without_a_token() {
+    let server = start(false).await;
+    let response = session_check(&server).send().await.unwrap();
+
+    assert_eq!(response.status(), 401);
+    let body: serde_json::Value = response.json().await.unwrap();
+
+    assert_eq!(body["code"], "unauthorized");
+}
+
+#[tokio::test]
+async fn the_session_check_is_401_for_a_revoked_device() {
+    let server = start(false).await;
+    let (revoked_id, revoked_token) = server.login_device("old phone").await;
+    let other_token = server.login("laptop").await;
+    let mut other = server.ws(&other_token).await;
+
+    other.hello(None).await;
+    other
+        .request(
+            "r1",
+            dune_proto::Command::DeviceRevoke {
+                device_id: revoked_id,
+            },
+        )
+        .await;
+
+    let response = session_check(&server)
+        .bearer_auth(&revoked_token)
+        .send()
+        .await
+        .unwrap();
+
+    assert_eq!(response.status(), 401);
+}
+
+#[tokio::test]
+async fn unknown_tokens_on_the_session_check_count_as_failures() {
+    let server = support::start_with_limits(dune_daemon::limits::Limits {
+        ws_token_failures: 2,
+        ..Default::default()
+    })
+    .await;
+
+    for _ in 0..2 {
+        let response = session_check(&server)
+            .bearer_auth("nope")
+            .send()
+            .await
+            .unwrap();
+
+        assert_eq!(response.status(), 401);
+    }
+
+    let third = session_check(&server)
+        .bearer_auth("nope")
+        .send()
+        .await
+        .unwrap();
+
+    assert_eq!(third.status(), 429);
+}

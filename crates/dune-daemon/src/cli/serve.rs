@@ -65,6 +65,9 @@ pub struct ServeArgs {
     /// The user agents run as; their paths derive from it.
     #[arg(long, env = "DUNE_AGENT_USER", default_value = DEFAULT_AGENT_USER)]
     pub agent_user: String,
+    /// The built PWA to serve (default: none).
+    #[arg(long, env = "DUNE_WEB_DIR")]
+    pub web_dir: Option<PathBuf>,
     #[command(flatten)]
     pub limits: LimitArgs,
 }
@@ -107,6 +110,7 @@ impl ServeArgs {
                 dune_bin,
                 agent_user: self.agent_user,
                 mcp_required,
+                web_dir: self.web_dir,
                 ..ServiceConfig::default()
             },
         })

@@ -18,6 +18,9 @@ use crate::limits::{limit_key, retry_after_secs};
 /// Exempt from the request bucket: health checks poll it.
 const HEALTH_PATH: &str = "/v1/health";
 
+/// Paths under it are the API; every other path is a static file.
+const API_PREFIX: &str = "/v1/";
+
 /// The key a request is limited under: its client address (see
 /// [`crate::limits::TrustedProxies`]), with IPv6 truncated to the configured
 /// prefix (see [`crate::limits::limit_key`]).
@@ -52,7 +55,7 @@ impl FromRequestParts<SharedState> for ClientIp {
     }
 }
 
-/// Middleware: one token per request from the client's bucket.
+/// Middleware: one token per request from the client's bucket (the API's or the static files').
 pub(crate) async fn http_rate_limit(
     State(state): State<SharedState>,
     ClientIp(ip): ClientIp,
@@ -63,7 +66,14 @@ pub(crate) async fn http_rate_limit(
         return next.run(request).await;
     }
 
-    match state.http_buckets.check(ip, Instant::now()) {
+    // Static files have a bucket of their own, so loading the app never eats the API's budget.
+    let buckets = if request.uri().path().starts_with(API_PREFIX) {
+        &state.http_buckets
+    } else {
+        &state.static_buckets
+    };
+
+    match buckets.check(ip, Instant::now()) {
         Ok(()) => next.run(request).await,
         Err(wait) => {
             tracing::warn!(%ip, "request refused: rate limited");

@@ -60,6 +60,8 @@ pub struct ServiceConfig {
     /// Serve refuses to start when the MCP socket cannot open (set with the launcher, where
     /// agents are sandboxed and need it); otherwise the failure is logged.
     pub mcp_required: bool,
+    /// The built PWA the daemon serves; `None` serves no static files.
+    pub web_dir: Option<PathBuf>,
 }
 
 impl Default for ServiceConfig {
@@ -71,6 +73,7 @@ impl Default for ServiceConfig {
             mcp_max_connections: MCP_MAX_CONNECTIONS,
             mcp_handshake: MCP_HANDSHAKE,
             mcp_required: false,
+            web_dir: None,
         }
     }
 }

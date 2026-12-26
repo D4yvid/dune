@@ -41,6 +41,11 @@ pub(crate) fn error_response(status: StatusCode, code: ErrorCode) -> Response {
     (status, Json(serde_json::json!({ "code": code }))).into_response()
 }
 
+/// `404 {"code":"not_available"}` for a `/v1/` path no route serves.
+pub(crate) async fn unknown_route() -> Response {
+    error_response(StatusCode::NOT_FOUND, ErrorCode::NotAvailable)
+}
+
 /// `GET /v1/health`: no auth, no rate limit.
 pub(crate) async fn health() -> Json<serde_json::Value> {
     Json(serde_json::json!({ "status": "ok", "version": env!("CARGO_PKG_VERSION") }))

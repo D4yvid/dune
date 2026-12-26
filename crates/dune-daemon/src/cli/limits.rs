@@ -26,6 +26,12 @@ pub struct LimitArgs {
     /// HTTP requests per IP and second after the burst.
     #[arg(long, env = "DUNE_HTTP_RATE_PER_SEC", default_value_t = 2, value_parser = at_least_one())]
     pub http_rate_per_sec: u32,
+    /// Static-file requests per IP allowed back to back (every path outside `/v1/`).
+    #[arg(long, env = "DUNE_STATIC_RATE_BURST", default_value_t = 600, value_parser = at_least_one())]
+    pub static_rate_burst: u32,
+    /// Static-file requests per IP and second after the burst.
+    #[arg(long, env = "DUNE_STATIC_RATE_PER_SEC", default_value_t = 100, value_parser = at_least_one())]
+    pub static_rate_per_sec: u32,
     /// WebSocket commands per connection allowed back to back.
     #[arg(long, env = "DUNE_WS_COMMAND_BURST", default_value_t = 100, value_parser = at_least_one())]
     pub ws_command_burst: u32,
@@ -90,6 +96,10 @@ impl LimitArgs {
                 burst: self.http_rate_burst,
                 per_sec: self.http_rate_per_sec,
             },
+            static_files: Rate {
+                burst: self.static_rate_burst,
+                per_sec: self.static_rate_per_sec,
+            },
             ws_commands: Rate {
                 burst: self.ws_command_burst,
                 per_sec: self.ws_command_per_sec,
@@ -139,6 +149,8 @@ mod tests {
             " 10.0.0.0/8, 192.168.1.1,",
             "--http-rate-burst=7",
             "--http-rate-per-sec=3",
+            "--static-rate-burst=8",
+            "--static-rate-per-sec=5",
             "--ws-command-burst=9",
             "--ws-command-per-sec=4",
             "--ws-token-failures=11",
@@ -155,6 +167,10 @@ mod tests {
 
         assert!(!parsed.trusted_proxies.is_empty());
         assert_eq!((parsed.http.burst, parsed.http.per_sec), (7, 3));
+        assert_eq!(
+            (parsed.static_files.burst, parsed.static_files.per_sec),
+            (8, 5)
+        );
         assert_eq!(
             (parsed.ws_commands.burst, parsed.ws_commands.per_sec),
             (9, 4)
@@ -209,6 +225,8 @@ mod tests {
             ("ipv6_prefix", "DUNE_IPV6_PREFIX"),
             ("http_rate_burst", "DUNE_HTTP_RATE_BURST"),
             ("http_rate_per_sec", "DUNE_HTTP_RATE_PER_SEC"),
+            ("static_rate_burst", "DUNE_STATIC_RATE_BURST"),
+            ("static_rate_per_sec", "DUNE_STATIC_RATE_PER_SEC"),
             ("ws_command_burst", "DUNE_WS_COMMAND_BURST"),
             ("ws_command_per_sec", "DUNE_WS_COMMAND_PER_SEC"),
             ("ws_token_failures", "DUNE_WS_TOKEN_FAILURES"),

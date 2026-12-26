@@ -28,6 +28,8 @@ pub struct Limits {
     pub ipv6_prefix: u8,
     /// Per-IP bucket for every HTTP route except `/v1/health`.
     pub http: Rate,
+    /// Per-IP bucket for the static files (every path outside `/v1/`).
+    pub static_files: Rate,
     /// Per-connection bucket for WebSocket commands.
     pub ws_commands: Rate,
     /// Failed WebSocket token checks per IP within [`WINDOW`].
@@ -61,6 +63,10 @@ impl Default for Limits {
             http: Rate {
                 burst: 30,
                 per_sec: 2,
+            },
+            static_files: Rate {
+                burst: 600,
+                per_sec: 100,
             },
             ws_commands: Rate {
                 burst: 100,
