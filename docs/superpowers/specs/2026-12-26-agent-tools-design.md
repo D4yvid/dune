@@ -406,7 +406,23 @@ The same text is sent both times, built fresh from current state. Its parts, in 
    - the tasks it started that still run, each with its id and command.
 
 **Rules for the preamble itself:**
-- **Budget.** It is at most about 3 000 tokens, memory indexes included. If the parts would exceed that, dune shortens the project rules excerpt first, then the memory indexes (oldest entries first). It never drops identity or how dune works, and it notes what it cut.
+- **Budget: 3 000 tokens, checked mechanically.**
+  - **Counting.** Every time dune builds a preamble, it counts the tokens with the agent's engine's own tokenizer:
+    - the provider's token-count endpoint, or a local tokenizer where one ships with the engine;
+    - otherwise, a conservative estimate of one token per 3 bytes.
+
+    It records the total and the count for each part.
+  - **Over budget: the owner decides.** dune does not cut anything on its own. It posts one inbox item to the owner, with a push notification, saying:
+    - which agent, and the total (for example "Mark's preamble is 4 120 tokens, the budget is 3 000");
+    - the parts, largest first, with their token counts. For example: project `MEMORY.index.md` 1 650, `.dune/rules.md` excerpt 980, Mark's `MEMORY.index.md` 720;
+    - what each part can lose: index entries that are long, duplicated or not used for a long time, and rule sections already covered by role rules.
+  - **The owner's three answers:**
+    - **Optimize.** A short maintenance turn, by the agent itself or by the project's memory curator once milestone 2 has one, rewrites the oversized parts. It condenses index lines, merges duplicates and moves detail from the index into the memory files. It shows the diff for the owner to approve, as with any memory change.
+    - **Keep as is.** Raises this agent's budget to the current size, rounded up to the next 500. The next warning comes only if the preamble grows past that.
+    - **Ask later.** Asks again in 24 hours.
+  - **While no answer has come,** the preamble is sent in full, so the agent loses nothing.
+  - **Hard ceiling of 8 000 tokens.** Past it, dune shortens the project rules excerpt first, then the memory indexes (oldest entries first). It never drops identity or how dune works. It notes what it cut, both in the preamble and in the inbox item.
+  - **One warning per cause.** The warning is not repeated for each session of the same agent: it repeats only after the preamble changes.
 - **Placement.** It is the first context the engine receives. Engines with a system prompt slot get it there; others get it as the first user turn. After compaction it is re-sent through the same path used for the memory index today.
 - **One source.**
   - The fixed rules live in one versioned template in `dune-core`. Tests render it for a sample agent against a golden file, so any change to what agents are told shows up in review.
