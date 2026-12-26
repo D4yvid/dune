@@ -1,3 +1,4 @@
+import { agentId } from './agent-ids.ts';
 import type { LocalStore } from './local-store.ts';
 import type { WorkspaceAdapter } from './workspace.ts';
 
@@ -6,6 +7,8 @@ export type AgentAdminAdapter = {
   /** Gives `from` a new name; refuses an empty name or one another agent has, in words. */
   rename(projectId: string, from: string, to: string): string | null;
   remove(projectId: string, name: string): void;
+  /** The id of the agent now called `name`: the same before and after a rename. */
+  idOf(projectId: string, name: string): string;
 };
 
 type Changes = { renamed: Record<string, string>; removed: string[] };
@@ -65,6 +68,7 @@ export function withAgentChanges(
       },
     },
     admin: {
+      idOf: (projectId, name) => agentId(original(projectId, name)),
       rename(projectId, from, to) {
         const name = to.trim();
 

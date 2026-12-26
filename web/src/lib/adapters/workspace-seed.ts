@@ -1,3 +1,4 @@
+import { agentId } from './agent-ids.ts';
 import type { Agent } from '../proto/Agent.ts';
 import type { Message } from '../proto/Message.ts';
 import type { MessagePart } from '../proto/MessagePart.ts';
@@ -33,7 +34,8 @@ export function member(
 }
 
 export const text = (value: string): MessagePart => ({ kind: 'text', text: value });
-export const mention = (agent: string): MessagePart => ({ kind: 'mention', agent });
+/** A mention part carries the agent's id, so it survives a rename. */
+export const mention = (agent: string): MessagePart => ({ kind: 'mention', agent: agentId(agent) });
 
 export function message(
   id: string,

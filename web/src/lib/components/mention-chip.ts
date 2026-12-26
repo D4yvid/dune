@@ -17,9 +17,9 @@ const face = (m: Mentionable) => {
     canvas.width = 8;
     canvas.height = 8;
     canvas.className = 'mention-face';
-    canvas.style.setProperty('--face', identicon(m.id).color);
-    canvas.dataset.face = m.id;
-    paintIdenticon(canvas, m.id);
+    canvas.style.setProperty('--face', identicon(m.label).color);
+    canvas.dataset.face = m.label;
+    paintIdenticon(canvas, m.label);
 
     return canvas;
   }

@@ -54,7 +54,7 @@ export const KIND_TITLE: Record<MentionKind, string> = {
 
 /** The directive (DESIGN §11.9) each kind is written as, and the argument its id goes in. */
 export const DIRECTIVES: Record<MentionKind, [name: string, key: string]> = {
-  agent: ['agent', 'name'],
+  agent: ['agent', 'id'],
   work: ['work-item', 'id'],
   file: ['file', 'path'],
   doc: ['doc', 'path'],
@@ -75,12 +75,16 @@ export function tokenOf(m: Mentionable): string {
 }
 
 /** The short form search matches a query against: `Tony` for an agent, `kind:id` for the rest. */
-export const shortToken = (m: Mentionable) => (m.kind === 'agent' ? m.id : `${m.kind}:${m.id}`);
+export const shortToken = (m: Mentionable) => (m.kind === 'agent' ? m.label : `${m.kind}:${m.id}`);
 
 /** What a directive cites among the known mentionables; null for one that resolves to nothing. */
 export function resolveDirective(d: Directive, all: Mentionable[]): Mentionable | null {
   const entry = Object.entries(DIRECTIVES).find(([, [name]]) => name === d.name);
   const id = entry ? d.args[entry[1][1]] : undefined;
+
+  // An agent written by name alone (by hand, or before ids) goes by the name it has now.
+  if (d.name === 'agent' && id === undefined)
+    return all.find((m) => m.kind === 'agent' && m.label === String(d.args.name)) ?? null;
 
   return (entry && all.find((m) => m.kind === entry[0] && m.id === String(id))) ?? null;
 }
@@ -89,11 +93,12 @@ export function resolveDirective(d: Directive, all: Mentionable[]): Mentionable 
 function missingOf(d: Directive): Mentionable | null {
   const entry = Object.entries(DIRECTIVES).find(([, [name]]) => name === d.name);
   const kind = KINDS.find((k) => k === entry?.[0]);
-  const id = entry ? d.args[entry[1][1]] : undefined;
+  const id = entry ? (d.args[entry[1][1]] ?? d.args.name) : undefined;
 
   if (!kind || id === undefined) return null;
 
-  return { kind, id: String(id), label: String(id), icon: 'link', missing: true };
+  // The name it was written with, when it gave one (an agent's), reads better than an id.
+  return { kind, id: String(id), label: String(d.args.name ?? id), icon: 'link', missing: true };
 }
 
 const KINDS = Object.keys(KIND_TITLE).filter((k): k is MentionKind => k in DIRECTIVES);
@@ -108,7 +113,7 @@ const resolve = (all: Mentionable[], match: RegExpMatchArray) => {
 
   if (kind) return all.find((m) => m.kind === kind && m.id === id);
 
-  if (agent) return all.find((m) => m.kind === 'agent' && m.id === agent);
+  if (agent) return all.find((m) => m.kind === 'agent' && m.label === agent);
 
   return all.find((m) => m.kind === 'work' && m.id === work);
 };

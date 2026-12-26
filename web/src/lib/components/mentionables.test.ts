@@ -1,7 +1,14 @@
 import { expect, test } from 'vitest';
 import { linkMentions, type Mentionable, tokenOf } from './mentionables.ts';
 
-const tony: Mentionable = { kind: 'agent', id: 'Tony', label: 'Tony', icon: 'user' };
+const tony: Mentionable = {
+  kind: 'agent',
+  id: 'ag_tony',
+  label: 'Tony',
+  icon: 'user',
+  hints: { name: 'Tony' },
+};
+
 const item: Mentionable = {
   kind: 'work',
   id: 'CLUB-28',
@@ -20,13 +27,25 @@ const file: Mentionable = {
 const all = [tony, item, file];
 
 test('mentions are written as directives, which link back to what they cite', () => {
-  expect(tokenOf(tony)).toBe('{!@agent(name: "Tony")!}');
+  expect(tokenOf(tony)).toBe('{!@agent(id: "ag_tony", name: "Tony")!}');
   expect(tokenOf(file)).toBe('{!@file(path: "app/Outbox.kt")!}');
   expect(linkMentions(`ask ${tokenOf(tony)} {!@agent(name: "Nobody")!}`, all)).toEqual([
     { text: 'ask ' },
     { mention: tony },
     { text: ' ' },
     { mention: { kind: 'agent', id: 'Nobody', label: 'Nobody', icon: 'link', missing: true } },
+  ]);
+});
+
+test('an agent is cited by id, so a rename keeps the mention; its name is only a hint', () => {
+  const renamed = { ...tony, label: 'Anthony', hints: { name: 'Anthony' } };
+
+  expect(linkMentions('{!@agent(id: "ag_tony", name: "Tony")!}', [renamed])).toEqual([
+    { mention: renamed },
+  ]);
+
+  expect(linkMentions('{!@agent(id: "ag_gone", name: "Gone")!}', [renamed])).toEqual([
+    { mention: { kind: 'agent', id: 'ag_gone', label: 'Gone', icon: 'link', missing: true } },
   ]);
 });
 

@@ -9,8 +9,9 @@ const mentionables: Mentionable[] = [
   ...clubAgents.map(
     (a): Mentionable => ({
       kind: 'agent',
-      id: a.name,
+      id: `ag_${a.name.toLowerCase()}`,
       label: a.name,
+      hints: { name: a.name },
       icon: 'user',
       picture: a.picture,
     }),
@@ -185,7 +186,7 @@ test('pasting text with mention tokens brings the chips back', async () => {
 
   await userEvent.keyboard('{Enter}');
   expect(onsend).toHaveBeenCalledWith(
-    'ping {!@agent(name: "Tony")!} about {!@work-item(id: "CLUB-28")!}',
+    'ping {!@agent(id: "ag_tony", name: "Tony")!} about {!@work-item(id: "CLUB-28")!}',
     [],
   );
 });
@@ -235,7 +236,7 @@ test('mention() puts a chip at the end of the draft, as a click on an author doe
 
   await userEvent.keyboard('{Enter}');
   expect(onsend).toHaveBeenCalledWith(
-    expect.stringMatching(/^hey\{!@agent\(name: "\w+"\)!\}$/),
+    expect.stringMatching(/^hey\{!@agent\(id: "ag_\w+", name: "\w+"\)!\}$/),
     [],
   );
 });

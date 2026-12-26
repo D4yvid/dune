@@ -39,14 +39,12 @@ function mentionOf(el: HTMLElement): Mentionable | undefined {
 }
 let open = $state(false);
 
-/** The agent a chip (`{!@agent(name: "Tony")!}`, or a typed `@Tony`) or a marked element names. */
+/** The agent a chip (`{!@agent(id: "ag_tony", name: "Tony")!}`, a typed `@Tony`) or a marked element names, by its name now. */
 const nameOf = (el: HTMLElement) => {
   const token = el.dataset.token ?? '';
   const [only] = parseDirectives(token);
-  const directive =
-    only && 'directive' in only && only.directive.name === 'agent'
-      ? only.directive.args.name
-      : undefined;
+  const isAgent = only && 'directive' in only && only.directive.name === 'agent';
+  const directive = isAgent ? mentionOf(el)?.label : undefined;
 
   const typed = token.startsWith('@') && !token.includes(':') ? token.slice(1) : undefined;
 

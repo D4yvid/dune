@@ -1,4 +1,4 @@
-import { workItems, workspace } from '../adapters/index.ts';
+import { agentAdmin, workItems, workspace } from '../adapters/index.ts';
 import type { FileNode } from '../adapters/workspace.ts';
 import type { Mentionable } from '../components/mentionables.ts';
 import { fileIcon } from './source/file-icons.ts';
@@ -20,8 +20,9 @@ export function projectMentionables(projectId: string): Mentionable[] {
     ...workspace.agents(projectId).map(
       (a): Mentionable => ({
         kind: 'agent',
-        id: a.name,
+        id: agentAdmin.idOf(projectId, a.name),
         label: a.name,
+        hints: { name: a.name },
         detail: a.role,
         icon: 'user',
         picture: a.picture,

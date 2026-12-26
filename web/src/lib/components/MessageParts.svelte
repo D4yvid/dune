@@ -4,7 +4,7 @@ import type { Agent } from '../proto/Agent.ts';
 import type { MessagePart } from '../proto/MessagePart.ts';
 import type { ChannelLink } from './channel-links.ts';
 import { formatDirective } from './directives.ts';
-import type { Mentionable } from './mentionables.ts';
+import { type Mentionable, tokenOf } from './mentionables.ts';
 import RichText from './RichText.svelte';
 import ToolLine from './ToolLine.svelte';
 
@@ -30,24 +30,31 @@ let {
 const all = $derived<Mentionable[]>([
   ...mentionables,
   ...agents
-    .filter((a) => !mentionables.some((m) => m.kind === 'agent' && m.id === a.name))
+    .filter((a) => !mentionables.some((m) => m.kind === 'agent' && m.label === a.name))
     .map(
       (a): Mentionable => ({
         kind: 'agent',
         id: a.name,
         label: a.name,
+        hints: { name: a.name },
         icon: 'robot',
         picture: a.picture,
       }),
     ),
 ]);
+/** A mention part names an agent by id (or, from a typed `@Name`, by name): its directive. */
+const agentDirective = (ref: string) => {
+  const m = all.find((x) => x.kind === 'agent' && (x.id === ref || x.label === ref));
+
+  return m ? tokenOf(m) : formatDirective('agent', { name: ref });
+};
 /** The message's words as markdown: text as written, a mention part as its directive. */
 const line = $derived(
   parts
     .map((part) => {
       if (part.kind === 'text') return part.text;
 
-      if (part.kind === 'mention') return formatDirective('agent', { name: part.agent });
+      if (part.kind === 'mention') return agentDirective(part.agent);
 
       return part.kind === 'team_mention' ? `**@${part.team}**` : '';
     })

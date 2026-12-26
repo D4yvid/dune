@@ -36,7 +36,7 @@ let feed = $state<HTMLElement | null>(null);
 let composer = $state<Composer | null>(null);
 /** A click on a message's author puts a mention of them in the composer, as Discord does. */
 const mentionAgent = (name: string) => {
-  const m = mentionables.find((x) => x.kind === 'agent' && x.id === name);
+  const m = mentionables.find((x) => x.kind === 'agent' && x.label === name);
 
   if (m) composer?.mention(m);
 };
