@@ -14,8 +14,40 @@ use super::Claude;
 use super::control::{background_request, interrupt_request, next_id, try_write_line, write_line};
 use crate::{Done, block_text, locked};
 
-/// ACP prompt blocks → Claude message content.
+/// Text that Claude Code would run as a slash command: a `/`, a letter, then a command-like
+/// word. Engine slash commands never run inside dune (an owner decision). Claude Code does not
+/// trim its input, so one leading space stops the parse and leaves the meaning alone.
+pub(super) fn neutralize_slash(text: &str) -> String {
+    let command = text.strip_prefix('/').is_some_and(|rest| {
+        let mut chars = rest.chars();
+        let first = chars.next().is_some_and(|c| c.is_ascii_alphabetic());
+        let tail = chars.find(|c| !(c.is_ascii_alphanumeric() || matches!(c, '_' | ':' | '-')));
+
+        first && tail.is_none_or(char::is_whitespace)
+    });
+
+    if command {
+        format!(" {text}")
+    } else {
+        text.to_owned()
+    }
+}
+
+/// ACP prompt blocks → Claude message content. The message's first text is guarded against
+/// slash-command parsing.
 pub(super) fn content(blocks: &[Value]) -> Vec<Value> {
+    let mut content = unguarded(blocks);
+
+    if let Some(first) = content.first_mut()
+        && let Some(text) = first["text"].as_str()
+    {
+        first["text"] = json!(neutralize_slash(text));
+    }
+
+    content
+}
+
+fn unguarded(blocks: &[Value]) -> Vec<Value> {
     blocks
         .iter()
         .filter_map(|block| match block["type"].as_str() {
@@ -146,6 +178,22 @@ impl Claude {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_slash_command_shaped_prompt_is_neutralized() {
+        assert_eq!(neutralize_slash("/compact"), " /compact");
+        assert_eq!(neutralize_slash("/review-pr:x now"), " /review-pr:x now");
+        assert_eq!(
+            neutralize_slash("please run /compact"),
+            "please run /compact"
+        );
+        assert_eq!(neutralize_slash("/etc/hosts is odd"), "/etc/hosts is odd");
+        assert_eq!(neutralize_slash("/ 1"), "/ 1");
+
+        let blocks = [json!({"type": "text", "text": "/compact"})];
+
+        assert_eq!(content(&blocks)[0]["text"], " /compact");
+    }
 
     #[test]
     fn a_steer_is_a_next_priority_user_message() {

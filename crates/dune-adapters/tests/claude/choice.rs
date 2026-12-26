@@ -130,12 +130,13 @@ fn long_mcp_tool_calls_are_not_cut_off() {
 }
 
 #[test]
-fn a_slash_prompt_reaches_the_engine_as_plain_text() {
+fn a_slash_prompt_reaches_the_engine_neutralized() {
     let mut bench = Bench::open(&[("prompt-1", "answer")], &json!({}));
 
     bench.turn("/compact");
 
     let line = &bench.stdin_lines(1)[0];
 
-    assert_eq!(line["message"]["content"][0]["text"], "/compact");
+    // One leading space: Claude Code does not trim, so it is no longer parsed as a command.
+    assert_eq!(line["message"]["content"][0]["text"], " /compact");
 }
