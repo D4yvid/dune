@@ -1,9 +1,17 @@
 <script lang="ts">
 import '#lib/styles/tokens.css';
 import '#lib/styles/base.css';
+import '@fontsource/inter/400.css';
+import '@fontsource/inter/700.css';
+import '@fontsource/jetbrains-mono/400.css';
+import '@fontsource/jetbrains-mono/700.css';
+import '@fontsource/opendyslexic/400.css';
+import '@fontsource/opendyslexic/700.css';
+import '#lib/styles/fonts.css';
 import '#lib/styles/pwa-base.css';
 import '#lib/styles/touch-targets.css';
 import { onMount, type Snippet } from 'svelte';
+import { appearance } from '#lib/adapters/index.ts';
 import { PwaRoot } from '#lib/pwa/index.ts';
 import { installOverlayScrollbars } from '#lib/shell/overlay-scrollbars.ts';
 import ContextMenuHost from '#lib/shell/ContextMenuHost.svelte';
@@ -17,11 +25,19 @@ onMount(() => {
   const stopScrollbars = installOverlayScrollbars();
   const stopCopy = installTokenCopy();
   const stopEdge = installEdgeGuard();
+  // The chosen font, on the root, so every token that names a face follows it.
+  const showFont = () => {
+    document.documentElement.dataset.font = appearance.get().font;
+  };
+
+  showFont();
+  const stopFont = appearance.subscribe(showFont);
 
   return () => {
     stopScrollbars?.();
     stopCopy();
     stopEdge();
+    stopFont();
   };
 });
 </script>

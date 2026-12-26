@@ -28,6 +28,8 @@
 
   /* Type */
   --font-mono: "Scientifica", "Scientifica Nerd Font", monospace;
+  /* The interface's face; the pixel font is both, Appearance can split them (fonts.css). */
+  --font-ui: var(--font-mono);
   /* The only three font sizes in the app. */
   --text: 16.5px;
   --text-small: 14px;

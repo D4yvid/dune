@@ -2,7 +2,8 @@
 import SettingsBody from '../components/SettingsBody.svelte';
 import { goto } from '$app/navigation';
 import { version } from '$app/env';
-import { auth, setup, workspace } from '../adapters/index.ts';
+import { appearance, auth, setup, workspace } from '../adapters/index.ts';
+import type { FontChoice } from '../adapters/appearance.ts';
 import Button from '../components/Button.svelte';
 import Icon from '../components/Icon.svelte';
 import PaneHeader from '../components/PaneHeader.svelte';
@@ -14,6 +15,12 @@ import NotFound from '../shell/NotFound.svelte';
 import SettingsIndex from '../components/SettingsIndex.svelte';
 import { settingsAt } from './find.ts';
 import { appSettingsTree } from './tree.ts';
+
+let font = $state<FontChoice>(appearance.get().font);
+const pickFont = (next: FontChoice) => {
+  font = next;
+  appearance.set('font', next);
+};
 
 /** One page of the app's settings: a header with its icon, then its rows. */
 let { path }: { path: string } = $props();
@@ -51,6 +58,21 @@ async function signOut() {
       {:else if section === 'appearance'}
         <SettingRow label="Theme" description="More themes come later.">
           <Select label="Theme" hideLabel options={[{ value: 'gruvbox', label: 'Gruvbox dark' }]} value="gruvbox" />
+        </SettingRow>
+        <SettingRow label="Font" description="On this device. Dyslexic uses OpenDyslexic everywhere, code included.">
+          <Select
+            label="Font"
+            hideLabel
+            options={[
+              { value: 'pixel', label: 'Default (pixelated)' },
+              { value: 'dyslexic', label: 'Dyslexic' },
+              { value: 'sans', label: 'Sans serif' },
+            ]}
+            value={font}
+            onchange={(v) => {
+              if (v === 'pixel' || v === 'dyslexic' || v === 'sans') pickFont(v);
+            }}
+          />
         </SettingRow>
       {:else if section === 'about'}
         <SettingRow label="dune" description="Your own AI harness." compact><span class="dim">Build {version}</span></SettingRow>

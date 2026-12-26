@@ -1,0 +1,25 @@
+/*
+ * The other faces the owner can pick in Appearance (html[data-font]). Browsers fetch a face only
+ * when text uses it, so the pixel font's users never download these. The faces are imported
+ * from @fontsource in the root layout.
+ */
+/* Plain: Inter for the interface, JetBrains Mono for code and terminals; smoothed, kerned. */
+html[data-font="sans"] {
+  --font-ui: "Inter", system-ui, sans-serif;
+  --font-mono: "JetBrains Mono", monospace;
+}
+
+/* Dyslexia: OpenDyslexic everywhere, code included. */
+html[data-font="dyslexic"] {
+  --font-ui: "OpenDyslexic", sans-serif;
+  --font-mono: "OpenDyslexic", monospace;
+}
+
+html[data-font="sans"],
+html[data-font="sans"] body,
+html[data-font="dyslexic"],
+html[data-font="dyslexic"] body {
+  -webkit-font-smoothing: auto;
+  -moz-osx-font-smoothing: auto;
+  font-kerning: normal;
+}

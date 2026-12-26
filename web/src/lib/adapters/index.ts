@@ -2,6 +2,7 @@ import { type AgentSessionsAdapter, localAgentSessions } from './agent-sessions.
 import { type AuthAdapter, deviceName, liveAuth, localAuth } from './auth.ts';
 import { browserStorage, localStore } from './local-store.ts';
 import { type ConversationsAdapter, localConversations } from './conversations.ts';
+import { type AppearanceAdapter, localAppearance } from './appearance.ts';
 import { type AgentNotesAdapter, localAgentNotes } from './agent-notes.ts';
 import { type GitAdapter, localGit } from './git.ts';
 import { type HostFilesAdapter, localHostFiles } from './host-files.ts';
@@ -58,3 +59,6 @@ export const nixPackages: NixPackagesAdapter = localNixPackages();
 
 /** Agents' memories and instructions: local until the daemon has them. */
 export const agentNotes: AgentNotesAdapter = localAgentNotes(store);
+
+/** The app's look on this device: theme and font. */
+export const appearance: AppearanceAdapter = localAppearance(store);
