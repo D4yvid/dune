@@ -31,6 +31,11 @@ pub fn timings() -> SessionTimings {
 /// A claude-shaped rate limit snapshot that resets two seconds from now, then the matching
 /// error result.
 pub fn claude_limit(message: &str, status: u32) -> String {
+    claude_limit_in(message, status, 2)
+}
+
+/// [`claude_limit`] with the reset `secs` seconds from now.
+pub fn claude_limit_in(message: &str, status: u32, secs: u32) -> String {
     let info = r#"{"status":"rejected","resetsAt":'$at'}"#;
     let update = format!(
         r#"update '{{"sessionUpdate":"session_info_update","_meta":{{"dune":{{"rateLimit":{info}}}}}}}'"#
@@ -39,7 +44,7 @@ pub fn claude_limit(message: &str, status: u32) -> String {
         "source": "claude", "message": message, "status": status
     }}}});
 
-    format!("at=$(( $(date +%s) + 2 ))\n{update}\nreply \"$p\" '{error}'")
+    format!("at=$(( $(date +%s) + {secs} ))\n{update}\nreply \"$p\" '{error}'")
 }
 
 /// A Codex quota error and the limits window that is used up until two seconds from now.
@@ -82,9 +87,13 @@ pub fn quota_profile(limit: &str) -> ProfileRow {
     shell_profile(&turns)
 }
 
-/// A turn that holds for `secs` seconds and then hits `limit` (so a prompt can queue meanwhile).
-pub fn slow_limit_profile(secs: u32, limit: &str) -> ProfileRow {
-    let first = format!("sleep {secs}\n{limit}");
+/// A first turn that waits until the file `gate` exists and then hits `limit` (so a prompt can
+/// queue meanwhile, whatever the machine's speed); the later turns echo.
+pub fn gated_limit_profile(gate: &Path, limit: &str) -> ProfileRow {
+    let first = format!(
+        "while [ ! -f '{}' ]; do sleep 0.05; done\n{limit}",
+        gate.display()
+    );
 
     shell_profile(&[&first, ECHO, ECHO, ECHO])
 }
@@ -135,6 +144,17 @@ pub fn starts_of(started: &Mutex<Vec<String>>, session: &str) -> usize {
 /// A server with the quota agent for `limit`, and no wake grace.
 pub async fn quota_env(limit: &str) -> Env {
     env_timed(vec![quota_profile(limit)], None, timings()).await
+}
+
+/// The unix milliseconds now.
+pub fn now_millis() -> u64 {
+    now_secs() * 1000
+        + u64::from(
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .subsec_millis(),
+        )
 }
 
 /// The unix seconds now.
@@ -214,4 +234,43 @@ pub async fn counting_env(limit: &str) -> (Env, Arc<Counting>) {
     let server = start_in(tempfile::tempdir().unwrap(), setup).await;
 
     (connect(server, root, state_dir).await, counting)
+}
+
+async fn open_store(parked: &Parked) -> dune_store::Store {
+    dune_store::Store::open(&parked.dir.path().join("dune.db")).unwrap()
+}
+
+/// Removes the account's stored sleep (the daemon is not running).
+pub async fn forget_sleep(parked: &Parked, engine: &str, account: &str) {
+    let (engine, account) = (engine.to_owned(), account.to_owned());
+
+    open_store(parked)
+        .await
+        .write(move |tx| dune_store::sleeps::clear_sleep(tx, &engine, &account))
+        .await
+        .unwrap();
+}
+
+/// Stores the session as `idle` with the cut mark (the daemon is not running).
+pub async fn mark_idle_and_cut(parked: &Parked, id: &str) {
+    let id = id.to_owned();
+
+    open_store(parked)
+        .await
+        .write(move |tx| {
+            dune_store::sessions::set_state(tx, &id, "idle", None, 1)?;
+            dune_store::sessions::set_cut(tx, &id, true)
+        })
+        .await
+        .unwrap();
+}
+
+/// Whether the stored session carries the cut mark (the daemon is not running).
+pub async fn cut_of(parked: &Parked, id: &str) -> bool {
+    let store = open_store(parked).await;
+
+    dune_store::sessions::get_session(&store.reader().unwrap(), id)
+        .unwrap()
+        .unwrap()
+        .cut
 }

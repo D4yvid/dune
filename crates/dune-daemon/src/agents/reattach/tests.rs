@@ -62,6 +62,7 @@ fn only_live_states_with_a_socket_are_candidates() {
     assert_eq!(candidate(&row("working", Some("/s"))), Some("/s"));
     assert_eq!(candidate(&row("idle", Some("/s"))), Some("/s"));
     assert_eq!(candidate(&row("waiting_owner", Some("/s"))), Some("/s"));
+    assert_eq!(candidate(&row("sleeping", Some("/s"))), Some("/s"));
     assert_eq!(candidate(&row("error", Some("/s"))), None);
     assert_eq!(candidate(&row("closed", Some("/s"))), None);
     assert_eq!(candidate(&row("idle", None)), None);

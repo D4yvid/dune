@@ -4,7 +4,7 @@ use crate::util::{from_db, to_db};
 use rusqlite::{Row, Transaction, params};
 
 pub use crate::sessions_more::{
-    delete_session, find_by_token, set_cut, set_mcp_token, set_profile, set_workdir,
+    delete_session, find_by_token, set_cut, set_mcp_token, set_profile, set_state_if, set_workdir,
 };
 
 /// A session row. `state` is the wire name of the session state.

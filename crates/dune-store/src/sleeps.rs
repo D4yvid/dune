@@ -40,6 +40,22 @@ pub fn clear_sleep(tx: &Transaction, engine: &str, account: &str) -> Result<(), 
     Ok(())
 }
 
+/// Removes the account's sleep only when it ends at or before `until` (ms): a sleep stored
+/// after the one that was due (the account slept again) stays.
+pub fn clear_sleep_until(
+    tx: &Transaction,
+    engine: &str,
+    account: &str,
+    until: u64,
+) -> Result<(), StoreError> {
+    tx.execute(
+        "DELETE FROM engine_sleeps WHERE engine = ?1 AND account = ?2 AND until <= ?3",
+        params![engine, account, to_db(until)?],
+    )?;
+
+    Ok(())
+}
+
 /// Every sleep, soonest wake first.
 pub fn list_sleeps(reader: &Reader) -> Result<Vec<SleepRow>, StoreError> {
     let mut stmt = reader.prepare(

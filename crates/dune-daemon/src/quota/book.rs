@@ -63,16 +63,17 @@ impl QuotaBook {
         self.sleeps_map().get(&key(engine, account)).copied()
     }
 
-    /// Removes and returns the accounts whose sleep and `grace_ms` are over at `now` (unix ms).
-    pub(crate) fn take_due(&self, now: u64, grace_ms: u64) -> Vec<Account> {
+    /// Removes and returns the accounts whose sleep and `grace_ms` are over at `now` (unix ms),
+    /// each with the `until` that was due.
+    pub(crate) fn take_due(&self, now: u64, grace_ms: u64) -> Vec<(Account, u64)> {
         let mut sleeps = self.sleeps_map();
-        let due: Vec<Account> = sleeps
+        let due: Vec<(Account, u64)> = sleeps
             .iter()
             .filter(|(_, until)| until.saturating_add(grace_ms) <= now)
-            .map(|(account, _)| account.clone())
+            .map(|(account, until)| (account.clone(), *until))
             .collect();
 
-        for account in &due {
+        for (account, _) in &due {
             sleeps.remove(account);
         }
 
@@ -131,7 +132,7 @@ mod tests {
         assert_eq!(book.sleeping("claude-code", "work"), Some(5_000));
         assert_eq!(book.next_due(2_000), Some(7_000));
         assert!(book.take_due(6_999, 2_000).is_empty());
-        assert_eq!(book.take_due(7_000, 2_000), vec![account()]);
+        assert_eq!(book.take_due(7_000, 2_000), vec![(account(), 5_000)]);
         assert_eq!(book.sleeping("claude-code", "work"), None);
         assert_eq!(book.next_due(0), None);
     }

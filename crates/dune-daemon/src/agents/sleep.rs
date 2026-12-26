@@ -9,8 +9,8 @@ use serde_json::Value;
 use tokio::sync::oneshot;
 
 use super::queue::PromptQueue;
-use super::session::{Actor, Answer, Link, Op};
-use super::{seed, stored};
+use super::seed;
+use super::session::{Actor, Answer, Link, Op, Seed};
 use crate::hub::now_ms;
 use crate::quota::{Account, clamp_until, members};
 use crate::server::{Failure, SharedState};
@@ -132,8 +132,15 @@ impl Actor {
         let flagged = self.sleep_until.take().is_some();
         let asleep = flagged || self.row.state == "sleeping";
 
-        // A turn still running ends as usual (and no longer sleeps).
-        if self.closing.is_some() || !asleep || self.turn.is_some() {
+        if self.closing.is_some() || self.turn.is_some() {
+            // A turn still running ends as usual (and no longer sleeps).
+            return;
+        }
+
+        if !asleep {
+            // Not asleep: no mark of a cut turn is kept.
+            self.mark_cut(app, false).await;
+
             return;
         }
 
@@ -232,17 +239,19 @@ async fn wake(state: &SharedState, row: &SessionRow) -> Result<(), Failure> {
     }
 
     if !state.sessions.is_live(&row.id) {
-        if row.state != "sleeping" {
-            return Ok(());
+        let seed = seed::load(state, &row.id).await?;
+
+        // Judged on the row as loaded now, not as the account listing had it: a close or a
+        // wake may have come in between.
+        if seed.row.state != "sleeping" {
+            return forget_cut(state, &seed.row).await;
         }
 
-        let seed = seed::load(state, &row.id).await?;
         let queued = !PromptQueue::from_items(&seed.items).is_empty();
+        let idle = wake_action(usize::from(queued), seed.row.cut) == Wake::Idle;
 
-        if wake_action(usize::from(queued), seed.row.cut) == Wake::Idle {
-            return stored::set_stored(state, &row.id, SessionState::Idle, None)
-                .await
-                .map(drop);
+        if idle && !state.sessions.is_live(&row.id) && !state.sessions.is_deleting(&row.id) {
+            return wake_idle(state, seed).await;
         }
     }
 
@@ -251,4 +260,41 @@ async fn wake(state: &SharedState, row: &SessionRow) -> Result<(), Failure> {
     let _ = ops.send(Op::Wake);
 
     Ok(())
+}
+
+/// A session without a task that has nothing to do leaves `sleeping` for `idle` in the store; no
+/// agent starts. The move only happens from `sleeping`, so a close that came first stays closed.
+async fn wake_idle(state: &SharedState, seed: Seed) -> Result<(), Failure> {
+    let (id, now) = (seed.row.id.clone(), now_ms());
+    let moved = state
+        .store
+        .write(move |tx| sessions::set_state_if(tx, &id, "sleeping", "idle", now))
+        .await
+        .map_err(|error| Failure::internal(&error))?;
+
+    if moved {
+        let mut row = seed.row;
+
+        row.state = "idle".to_owned();
+        row.error = None;
+        row.updated_at = now;
+        seed::announce(state, &row, seed.engine);
+    }
+
+    Ok(())
+}
+
+/// A session that is not asleep keeps no mark of a turn the limit cut.
+async fn forget_cut(state: &SharedState, row: &SessionRow) -> Result<(), Failure> {
+    if !row.cut {
+        return Ok(());
+    }
+
+    let id = row.id.clone();
+
+    state
+        .store
+        .write(move |tx| sessions::set_cut(tx, &id, false))
+        .await
+        .map_err(|error| Failure::internal(&error))
 }

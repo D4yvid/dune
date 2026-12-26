@@ -24,6 +24,24 @@ pub fn set_mcp_token(tx: &Transaction, id: &str, hash: Option<&str>) -> Result<(
     )
 }
 
+/// Moves the session from state `from` to `to`, and only then: `false` when it was in another
+/// state (a close that came first stays closed) or is gone.
+pub fn set_state_if(
+    tx: &Transaction,
+    id: &str,
+    from: &str,
+    to: &str,
+    now: u64,
+) -> Result<bool, StoreError> {
+    let changed = tx.execute(
+        "UPDATE sessions SET state = ?3, error = NULL, updated_at = ?4 \
+         WHERE id = ?1 AND state = ?2",
+        params![id, from, to, to_db(now)?],
+    )?;
+
+    Ok(changed == 1)
+}
+
 /// Marks whether the transcript was cut (history is no longer a full replay).
 pub fn set_cut(tx: &Transaction, id: &str, cut: bool) -> Result<(), StoreError> {
     expect_one(tx.execute(

@@ -1,6 +1,7 @@
 //! The background services of the daemon: what runs beside the HTTP server.
 
 use anyhow::Context;
+use tokio::sync::oneshot;
 
 use super::SharedState;
 use crate::mcp::{McpService, listener};
@@ -16,20 +17,29 @@ pub(super) struct Services {
 /// open stops the start when the config requires it (the launcher mode); otherwise it is
 /// logged: each `dune mcp` then reports that it has no connection (see the server log). The
 /// quota clock runs with the agents too: only they have sessions to wake.
-pub(super) async fn start(state: &SharedState) -> anyhow::Result<Services> {
+///
+/// The returned sender releases the quota clock: the caller sends once the sessions are
+/// re-attached.
+pub(super) async fn start(
+    state: &SharedState,
+) -> anyhow::Result<(Services, Option<oneshot::Sender<()>>)> {
     if state.spawner.is_none() {
-        return Ok(Services {
+        let none = Services {
             _mcp: None,
             _quota: None,
-        });
+        };
+
+        return Ok((none, None));
     }
 
-    let quota = QuotaClock::start(state).await;
-
-    Ok(Services {
+    let (release, ready) = oneshot::channel();
+    let quota = QuotaClock::start(state, ready).await;
+    let services = Services {
         _mcp: open_mcp(state)?,
         _quota: Some(quota),
-    })
+    };
+
+    Ok((services, Some(release)))
 }
 
 fn open_mcp(state: &SharedState) -> anyhow::Result<Option<McpService>> {

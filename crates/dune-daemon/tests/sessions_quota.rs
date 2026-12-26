@@ -59,10 +59,15 @@ async fn a_woken_session_continues_its_cut_turn() {
 
 #[tokio::test]
 async fn a_sleeping_turn_does_not_drain_the_queue_before_the_wake() {
-    let mut env = env_with_slow_limit().await;
+    let gate = tempfile::tempdir().unwrap();
+    let gate = gate.path().join("go");
+    let profile = gated_limit_profile(&gate, &claude_limit(LIMIT, 429));
+    let mut env = env_timed(vec![profile], None, timings()).await;
     let session = start(&mut env.client, Some("work")).await;
 
+    // The turn is held at the gate: the prompt lands mid-turn, every time.
     prompt(&mut env.client, &session.id, "later-prompt").await;
+    std::fs::write(&gate, "").unwrap();
     state(&mut env.client, SessionState::Sleeping).await;
 
     let items = items_of(&mut env, &session.id).await;
@@ -76,15 +81,6 @@ async fn a_sleeping_turn_does_not_drain_the_queue_before_the_wake() {
 
     // The queued prompt, not `continue`, is what the wake sends.
     assert_eq!(said(&items_of(&mut env, &session.id).await), "got queued");
-}
-
-async fn env_with_slow_limit() -> Env {
-    env_timed(
-        vec![slow_limit_profile(1, &claude_limit(LIMIT, 429))],
-        None,
-        timings(),
-    )
-    .await
 }
 
 #[tokio::test]

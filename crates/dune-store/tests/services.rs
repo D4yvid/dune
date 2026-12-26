@@ -190,3 +190,70 @@ async fn a_sleep_is_upserted_listed_and_cleared() {
             .is_empty()
     );
 }
+
+#[tokio::test]
+async fn a_conditional_clear_keeps_a_sleep_that_ends_later() {
+    let (_dir, store) = seeded().await;
+
+    store
+        .write(|tx| sleeps::put_sleep(tx, &sleep(100)))
+        .await
+        .unwrap();
+    // The account slept again (until 300) after the sleep that was due (until 100).
+    store
+        .write(|tx| sleeps::put_sleep(tx, &sleep(300)))
+        .await
+        .unwrap();
+    store
+        .write(|tx| sleeps::clear_sleep_until(tx, "claude", "main", 100))
+        .await
+        .unwrap();
+
+    let listed = sleeps::list_sleeps(&store.reader().unwrap()).unwrap();
+
+    assert_eq!(listed, vec![sleep(300)]);
+
+    store
+        .write(|tx| sleeps::clear_sleep_until(tx, "claude", "main", 300))
+        .await
+        .unwrap();
+
+    assert!(
+        sleeps::list_sleeps(&store.reader().unwrap())
+            .unwrap()
+            .is_empty()
+    );
+}
+
+#[tokio::test]
+async fn a_state_changes_only_from_the_expected_one() {
+    let (_dir, store) = seeded().await;
+
+    store
+        .write(|tx| sessions::set_state(tx, "s1", "sleeping", None, 2))
+        .await
+        .unwrap();
+
+    let moved = store
+        .write(|tx| sessions::set_state_if(tx, "s1", "sleeping", "idle", 3))
+        .await
+        .unwrap();
+
+    assert!(moved);
+
+    store
+        .write(|tx| sessions::set_state(tx, "s1", "closed", None, 4))
+        .await
+        .unwrap();
+
+    let moved = store
+        .write(|tx| sessions::set_state_if(tx, "s1", "sleeping", "idle", 5))
+        .await
+        .unwrap();
+    let row = sessions::get_session(&store.reader().unwrap(), "s1")
+        .unwrap()
+        .unwrap();
+
+    assert!(!moved);
+    assert_eq!(row.state, "closed");
+}
