@@ -1,6 +1,8 @@
 <script lang="ts">
 import { onMount, type Snippet } from 'svelte';
+import { viewportDebug } from './debug.svelte.ts';
 import { attachFocusRing } from './focus-ring.js';
+import ViewportDebug from './ViewportDebug.svelte';
 import { mountInstallTracker } from './install.svelte.js';
 import { mountKeyboardTracker } from './keyboard.svelte.js';
 import { attachSelectionGuard } from './selection-guard.js';
@@ -34,3 +36,5 @@ onMount(() => {
 <div aria-hidden="true" data-pwa-top-strip=""></div>
 
 {@render children?.()}
+
+{#if viewportDebug.on}<ViewportDebug />{/if}

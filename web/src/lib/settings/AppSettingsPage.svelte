@@ -10,6 +10,8 @@ import PaneHeader from '../components/PaneHeader.svelte';
 import RadioGroup from '../components/RadioGroup.svelte';
 import Select from '../components/Select.svelte';
 import SettingRow from '../components/SettingRow.svelte';
+import Toggle from '../components/Toggle.svelte';
+import { setViewportDebug, viewportDebug } from '../pwa/debug.svelte.ts';
 import { defaultAgent, pickerAgents } from '../home/agents.ts';
 import NotFound from '../shell/NotFound.svelte';
 import SettingsIndex from '../components/SettingsIndex.svelte';
@@ -78,6 +80,9 @@ async function signOut() {
         </SettingRow>
       {:else if section === 'about'}
         <SettingRow label="dune" description="Your own AI harness." compact><span class="dim">Build {version}</span></SettingRow>
+        <SettingRow label="Show the viewport debugger" description="Outlines the screen, safe area and viewports with their sizes, on this device." compact>
+          <Toggle label="Show the viewport debugger" checked={viewportDebug.on} onchange={setViewportDebug} />
+        </SettingRow>
       {:else if section === 'agents' && rest === 'default'}
         <SettingRow label="Orchestrator engine" description="The orchestrator runs on this agent in every chat." stacked>
           <RadioGroup
