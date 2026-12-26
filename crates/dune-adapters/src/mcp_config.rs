@@ -64,6 +64,7 @@ impl McpServer {
                     .collect()
             })
             .unwrap_or_default();
+
         let env = entry["env"]
             .as_array()
             .map(|env| env.iter().filter_map(env_pair).collect())
@@ -155,35 +156,76 @@ pub(crate) fn claude_config(servers: &[McpServer], folder: &Path) -> Value {
 }
 
 fn project_servers(folder: &Path) -> Map<String, Value> {
-    let path = folder.join(".mcp.json");
-    let read = std::fs::File::open(&path).and_then(|file| {
-        let mut text = String::new();
+    let Some(text) = read_project_json(&folder.join(".mcp.json")) else {
+        return Map::new();
+    };
 
-        std::io::Read::read_to_string(&mut std::io::Read::take(file, MAX_PROJECT_JSON), &mut text)?;
+    let root = match serde_json::from_str::<Value>(&text) {
+        Ok(Value::Object(mut root)) => root.remove("mcpServers"),
+        Ok(_) => {
+            tracing::warn!("the project's .mcp.json is not a JSON object");
 
-        Ok(text)
-    });
-
-    let parsed = match read {
-        Ok(text) => serde_json::from_str::<Value>(&text).ok(),
-        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Map::new(),
+            return Map::new();
+        }
         Err(error) => {
-            tracing::warn!(%error, "the project's .mcp.json could not be read");
+            tracing::warn!(%error, "the project's .mcp.json is not valid JSON");
 
             return Map::new();
         }
     };
 
-    match parsed {
-        Some(Value::Object(mut root)) => match root.remove("mcpServers") {
-            Some(Value::Object(servers)) => servers,
-            _ => Map::new(),
-        },
-        _ => {
-            tracing::warn!("the project's .mcp.json is not a JSON object");
+    let Some(Value::Object(entries)) = root else {
+        return Map::new();
+    };
 
-            Map::new()
-        }
+    entries
+        .into_iter()
+        .filter(|(name, entry)| {
+            let usable = entry["command"].is_string() || entry["url"].is_string();
+
+            if !usable {
+                tracing::warn!(
+                    name,
+                    "a project MCP server without a command or url was dropped"
+                );
+            }
+
+            usable
+        })
+        .collect()
+}
+
+/// Logs why the project's `.mcp.json` was skipped.
+fn skipped<T>(reason: &dyn fmt::Display) -> Option<T> {
+    tracing::warn!(%reason, "the project's .mcp.json was skipped");
+
+    None
+}
+
+/// The project's `.mcp.json`, up to the cap; `None` when it is missing, is not a regular file
+/// (a FIFO would hang the open, a symlink may point anywhere), is over the cap or cannot be
+/// read.
+fn read_project_json(path: &Path) -> Option<String> {
+    let meta = match std::fs::symlink_metadata(path) {
+        Ok(meta) => meta,
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return None,
+        Err(error) => return skipped(&error),
+    };
+
+    if !meta.is_file() {
+        return skipped(&"not a regular file");
+    }
+
+    if meta.len() > MAX_PROJECT_JSON {
+        return skipped(&format_args!("over the {MAX_PROJECT_JSON} byte cap"));
+    }
+
+    let text = std::fs::read_to_string(path).map_or_else(|error| skipped(&error), Some)?;
+
+    if u64::try_from(text.len()).is_ok_and(|len| len <= MAX_PROJECT_JSON) {
+        Some(text)
+    } else {
+        skipped(&format_args!("over the {MAX_PROJECT_JSON} byte cap"))
     }
 }
 
@@ -201,40 +243,4 @@ pub(crate) fn write_claude_config(
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn choice_reads_stdio_mcp_servers_and_skips_others() {
-        let params = json!({"mcpServers": [
-            {"name": "dune", "command": "/bin/dune", "args": ["mcp"],
-             "env": [{"name": "A", "value": "1"}, {"name": "bad"}]},
-            {"type": "http", "name": "remote", "url": "https://x", "headers": []},
-            {"name": "nocommand"},
-            {"command": "noname"},
-        ]});
-
-        let servers = from_params(&params);
-
-        assert_eq!(
-            servers,
-            [McpServer {
-                name: "dune".to_owned(),
-                command: "/bin/dune".to_owned(),
-                args: vec!["mcp".to_owned()],
-                env: vec![("A".to_owned(), "1".to_owned())],
-            }]
-        );
-        assert!(from_params(&json!({})).is_empty());
-    }
-
-    #[test]
-    fn debug_never_shows_env_values() {
-        let params = json!({"mcpServers": [{"name": "d", "command": "c",
-            "env": [{"name": "DUNE_MCP_TOKEN", "value": "s3cret"}]}]});
-        let shown = format!("{:?}", from_params(&params));
-
-        assert!(shown.contains("DUNE_MCP_TOKEN"));
-        assert!(!shown.contains("s3cret"));
-    }
-}
+mod tests;

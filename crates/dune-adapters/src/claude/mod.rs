@@ -40,8 +40,10 @@ pub(crate) struct Claude {
     closing: Arc<AtomicBool>,
     /// Set when `claude`'s stdout closed: a later prompt fails at once.
     ended: Arc<AtomicBool>,
-    /// The MCP config file `claude` reads; it must outlive the process.
-    _mcp_config: NamedTempFile,
+    /// The MCP config file `claude` reads, with the token in it. It is unlinked when `claude`
+    /// announces its session (`system/init`: the config is read by then), or at the latest when
+    /// the backend drops.
+    mcp_config: Mutex<Option<NamedTempFile>>,
 }
 
 impl Claude {
@@ -80,7 +82,7 @@ impl Claude {
             turn: Arc::new(Mutex::new(Turn::default())),
             closing: Arc::new(AtomicBool::new(false)),
             ended: Arc::new(AtomicBool::new(false)),
-            _mcp_config: mcp_config,
+            mcp_config: Mutex::new(Some(mcp_config)),
         });
 
         let on_end = me.on_end(launch.on_exit);
@@ -96,6 +98,11 @@ impl Claude {
             backend: me,
             resume: None,
         })
+    }
+
+    /// Unlinks the MCP config file: `claude` has read it.
+    fn release_mcp_config(&self) {
+        drop(locked(&self.mcp_config).take());
     }
 
     /// When stdout closes: fail the running prompt, then, unless the adapter stopped `claude`

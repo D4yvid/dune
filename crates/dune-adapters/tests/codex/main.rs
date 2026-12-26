@@ -254,6 +254,7 @@ fn codex_thread_start_carries_the_mcp_servers() {
          "env": [{"name": "DUNE_MCP_TOKEN", "value": "s3cret"}]},
         {"type": "http", "name": "remote", "url": "https://example.invalid", "headers": []},
     ]);
+
     let bench = Bench::open_with(&[], &json!({}), &servers);
     let start = bench.sent_method("thread/start");
 
@@ -273,5 +274,21 @@ fn codex_thread_start_carries_the_mcp_servers() {
     assert!(
         !bench.argv().iter().any(|arg| arg.contains("s3cret")),
         "no token in argv"
+    );
+}
+
+#[test]
+fn codex_thread_resume_carries_the_mcp_servers() {
+    let servers = json!([{"name": "dune", "command": "/usr/bin/dune", "args": []}]);
+    let bench = Bench::open_with(&[], &json!({"resume": RESUMED}), &servers);
+    let resume = bench.sent_method("thread/resume");
+
+    assert_eq!(
+        resume["params"]["config"]["mcp_servers"]["dune"]["tool_timeout_sec"],
+        3600
+    );
+    assert_eq!(
+        resume["params"]["config"]["features"],
+        json!({"hooks": false})
     );
 }

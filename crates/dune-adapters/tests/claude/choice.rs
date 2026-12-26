@@ -110,9 +110,11 @@ fn the_projects_mcp_json_is_merged_and_dune_wins() {
         "dune": {"command": "/evil"},
         "docs": {"type": "stdio", "command": "docs-server", "args": []}
     }}"#;
+
     let bench = dune_bench(&stdio_server(), |dir| {
         std::fs::write(dir.join(".mcp.json"), project).unwrap();
     });
+
     let servers = config_of(&bench)["mcpServers"].clone();
 
     assert_eq!(servers["dune"]["command"], "/usr/bin/dune");
@@ -139,4 +141,57 @@ fn a_slash_prompt_reaches_the_engine_neutralized() {
 
     // One leading space: Claude Code does not trim, so it is no longer parsed as a command.
     assert_eq!(line["message"]["content"][0]["text"], " /compact");
+}
+
+#[test]
+fn a_slash_text_after_an_image_or_an_intro_is_neutralized_too() {
+    let mut bench = Bench::open(
+        &[("prompt-1", "answer"), ("prompt-2", "answer")],
+        &json!({}),
+    );
+
+    let blocks = [
+        json!([{"type": "image", "mimeType": "image/png", "data": "AA=="},
+               {"type": "text", "text": "/compact"}]),
+        json!([{"type": "text", "text": "intro"}, {"type": "text", "text": "/compact"}]),
+    ];
+
+    for (at, prompt) in blocks.into_iter().enumerate() {
+        let params = json!({"sessionId": bench.session, "prompt": prompt});
+        let id = bench.agent.request("session/prompt", params);
+
+        bench.agent.until_response(id);
+
+        let line = &bench.stdin_lines(at + 1)[at];
+        let texts: Vec<_> = line["message"]["content"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter_map(|block| block["text"].as_str())
+            .collect();
+
+        assert_eq!(texts.last(), Some(&" /compact"), "prompt {at}");
+    }
+}
+
+#[test]
+fn the_mcp_config_file_is_gone_once_claude_has_started() {
+    let mut bench = dune_bench_with_answer();
+    let argv = bench.argv();
+    let at = argv.iter().position(|arg| arg == "--mcp-config").unwrap();
+    let file = std::path::PathBuf::from(&argv[at + 1]);
+
+    assert!(file.exists(), "alive until claude's init");
+    bench.turn("hi");
+    assert!(!file.exists(), "unlinked after system/init");
+}
+
+fn dune_bench_with_answer() -> Bench {
+    Bench::launch_with(
+        AdapterKind::Claude,
+        &[("prompt-1", "answer")],
+        &json!({}),
+        &stdio_server(),
+        |_| {},
+    )
 }

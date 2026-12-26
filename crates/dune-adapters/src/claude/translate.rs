@@ -63,7 +63,10 @@ impl Translate {
         locked(&me.turn).track_shell(message);
 
         match message["subtype"].as_str() {
-            Some("init") => self.init(message),
+            Some("init") => {
+                me.release_mcp_config();
+                self.init(message);
+            }
             Some("status") if message["status"] == "compacting" => {
                 self.up(json!({"sessionUpdate": "compaction", "status": "in_progress"}));
             }

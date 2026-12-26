@@ -1,13 +1,21 @@
 //! The fake's MCP words: echo the servers it got, or call a tool on the first one.
 
-use std::io::{BufRead, BufReader, Write};
-use std::process::{Child, ChildStdin, ChildStdout, Command, Stdio};
+use std::io::{BufRead, BufReader, Read, Write};
+use std::process::{Child, ChildStdin, Command, Stdio};
 use std::sync::Arc;
+use std::sync::mpsc::{Receiver, channel};
+use std::time::{Duration, Instant};
 
 use serde_json::{Value, json};
 
 use super::{Inner, end_turn};
 use crate::Done;
+
+/// The longest line a server may write.
+const MAX_LINE: u64 = 1 << 20;
+/// How long a whole call may take, unless the server's env sets `DUNE_FAKE_MCP_TIMEOUT_MS`.
+const DEFAULT_TIMEOUT: Duration = Duration::from_secs(20);
+const TIMEOUT_ENV: &str = "DUNE_FAKE_MCP_TIMEOUT_MS";
 
 impl Inner {
     /// One `"mcp: <name> <command> <args>"` message per server.
@@ -68,7 +76,13 @@ impl Inner {
             .spawn()
             .map_err(|error| error.to_string())?;
 
-        let result = round_trip(&mut child, tool, &args);
+        let timeout = server
+            .env
+            .iter()
+            .find(|(name, _)| name == TIMEOUT_ENV)
+            .and_then(|(_, value)| value.parse().ok())
+            .map_or(DEFAULT_TIMEOUT, Duration::from_millis);
+        let result = round_trip(&mut child, tool, &args, Instant::now() + timeout);
 
         child.kill().ok();
         child.wait().ok();
@@ -77,10 +91,15 @@ impl Inner {
     }
 }
 
-fn round_trip(child: &mut Child, tool: &str, args: &Value) -> Result<String, String> {
+fn round_trip(
+    child: &mut Child,
+    tool: &str,
+    args: &Value,
+    deadline: Instant,
+) -> Result<String, String> {
     let stdin = child.stdin.as_mut().ok_or("no stdin")?;
     let stdout = child.stdout.take().ok_or("no stdout")?;
-    let mut lines = BufReader::new(stdout);
+    let lines = read_lines(stdout);
 
     send(
         stdin,
@@ -89,7 +108,7 @@ fn round_trip(child: &mut Child, tool: &str, args: &Value) -> Result<String, Str
             "clientInfo": {"name": "dune-fake", "version": "0"},
         }}),
     )?;
-    reply(&mut lines, 1)?;
+    reply(&lines, 1, deadline)?;
     send(
         stdin,
         &json!({"jsonrpc": "2.0", "method": "notifications/initialized"}),
@@ -100,7 +119,7 @@ fn round_trip(child: &mut Child, tool: &str, args: &Value) -> Result<String, Str
             "params": {"name": tool, "arguments": args}}),
     )?;
 
-    let result = reply(&mut lines, 2)?;
+    let result = reply(&lines, 2, deadline)?;
     let text = result["result"]["content"][0]["text"]
         .as_str()
         .unwrap_or_default()
@@ -117,20 +136,47 @@ fn send(stdin: &mut ChildStdin, message: &Value) -> Result<(), String> {
     writeln!(stdin, "{message}").map_err(|error| error.to_string())
 }
 
-/// The response to request `id`; other lines are skipped.
-fn reply(lines: &mut BufReader<ChildStdout>, id: u64) -> Result<Value, String> {
-    let mut line = String::new();
+/// Reads `stdout` line by line on its own thread, each line capped at `MAX_LINE`.
+fn read_lines(stdout: impl Read + Send + 'static) -> Receiver<Result<String, String>> {
+    let (sender, lines) = channel();
 
-    loop {
-        line.clear();
+    std::thread::spawn(move || {
+        let mut reader = BufReader::new(stdout);
 
-        if lines
-            .read_line(&mut line)
-            .map_err(|error| error.to_string())?
-            == 0
-        {
-            return Err("the MCP server closed its output".to_owned());
+        loop {
+            let mut line = String::new();
+            let read = reader.by_ref().take(MAX_LINE).read_line(&mut line);
+            let item = match read {
+                Ok(0) => Err("the MCP server closed its output".to_owned()),
+                Ok(_) if !line.ends_with('\n') && u64::try_from(line.len()) == Ok(MAX_LINE) => {
+                    Err("line too long".to_owned())
+                }
+                Ok(_) => Ok(line),
+                Err(error) => Err(error.to_string()),
+            };
+
+            let stop = item.is_err();
+
+            if sender.send(item).is_err() || stop {
+                return;
+            }
         }
+    });
+
+    lines
+}
+
+/// The response to request `id`; other lines are skipped. `timeout` when `deadline` passes.
+fn reply(
+    lines: &Receiver<Result<String, String>>,
+    id: u64,
+    deadline: Instant,
+) -> Result<Value, String> {
+    loop {
+        let wait = deadline.saturating_duration_since(Instant::now());
+        let line = lines
+            .recv_timeout(wait)
+            .map_err(|_| "timeout".to_owned())??;
 
         let Ok(message) = serde_json::from_str::<Value>(line.trim()) else {
             continue;

@@ -89,3 +89,25 @@ fn the_fake_calls_an_mcp_tool() {
         ["mcp error: it broke"]
     );
 }
+
+fn run_script(script: &str, timeout_ms: &str) -> Vec<String> {
+    let servers = json!([{"name": "s", "command": "/bin/sh", "args": ["-c", script],
+        "env": [{"name": "DUNE_FAKE_MCP_TIMEOUT_MS", "value": timeout_ms}]}]);
+    let mut agent = start();
+    let session = open(&mut agent, &servers);
+    let _token = agent.next_update();
+
+    chunk_texts(&mut agent, &session, "mcp ping {}")
+}
+
+#[test]
+fn a_silent_mcp_server_times_out() {
+    assert_eq!(run_script("sleep 30", "300"), ["mcp error: timeout"]);
+}
+
+#[test]
+fn an_endless_mcp_line_is_refused() {
+    let script = "head -c 3000000 /dev/zero | tr '\\0' a; sleep 30";
+
+    assert_eq!(run_script(script, "20000"), ["mcp error: line too long"]);
+}

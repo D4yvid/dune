@@ -33,15 +33,15 @@ pub(super) fn neutralize_slash(text: &str) -> String {
     }
 }
 
-/// ACP prompt blocks → Claude message content. The message's first text is guarded against
-/// slash-command parsing.
+/// ACP prompt blocks → Claude message content. Every text block is guarded against
+/// slash-command parsing, wherever it sits in the message.
 pub(super) fn content(blocks: &[Value]) -> Vec<Value> {
     let mut content = unguarded(blocks);
 
-    if let Some(first) = content.first_mut()
-        && let Some(text) = first["text"].as_str()
-    {
-        first["text"] = json!(neutralize_slash(text));
+    for block in &mut content {
+        if let Some(text) = block["text"].as_str() {
+            block["text"] = json!(neutralize_slash(text));
+        }
     }
 
     content
@@ -193,6 +193,24 @@ mod tests {
         let blocks = [json!({"type": "text", "text": "/compact"})];
 
         assert_eq!(content(&blocks)[0]["text"], " /compact");
+    }
+
+    #[test]
+    fn every_text_block_is_guarded_whatever_comes_first() {
+        let image = json!({"type": "image", "mimeType": "image/png", "data": "AA=="});
+        let command = json!({"type": "text", "text": "/compact"});
+        let intro = json!({"type": "text", "text": "intro"});
+
+        assert_eq!(content(&[image, command.clone()])[1]["text"], " /compact");
+
+        let two = content(&[intro, command.clone()]);
+
+        assert_eq!(two[0]["text"], "intro");
+        assert_eq!(two[1]["text"], " /compact");
+        assert_eq!(
+            steer_line("u", &[command])["message"]["content"][0]["text"],
+            " /compact"
+        );
     }
 
     #[test]
