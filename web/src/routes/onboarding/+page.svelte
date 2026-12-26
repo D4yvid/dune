@@ -177,7 +177,8 @@ const pick = (list: typeof tools, ids: string[]) => list.filter((item) => ids.in
     display: flex;
     align-items: center;
     gap: var(--space-4);
-    height: var(--head-h);
+    /* Its own height plus the status bar's, so the row is never under it. */
+    height: calc(var(--head-h) + var(--pwa-safe-top, 0px));
     padding: 0 var(--space-7);
     padding-top: var(--pwa-safe-top, 0px);
     border-bottom: 1px solid var(--bg3);

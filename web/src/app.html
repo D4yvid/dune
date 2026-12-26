@@ -10,7 +10,7 @@
     <meta name="color-scheme" content="dark" />
     <meta name="mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-capable" content="yes" />
-    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="default" />
     <meta name="apple-mobile-web-app-title" content="dune" />
     <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
     <link rel="apple-touch-icon" href="/icons/apple-touch-icon.png" />
@@ -35,7 +35,8 @@
         place-content: center;
         justify-items: center;
         gap: 24px;
-        background: #141414;
+        /* The page's, the status bar's (theme-color) and the manifest's colour: no seams on iOS. */
+        background: #1b1b1b;
         transition: opacity 160ms steps(4);
       }
 

@@ -31,6 +31,6 @@ async function login(password: string) {
     padding-bottom: calc(var(--space-7) + var(--pwa-safe-bottom, 0px));
     padding: var(--space-7);
     padding-top: calc(var(--space-7) + var(--pwa-safe-top, 0px));
-    background: var(--bg-rail);
+    background: var(--bg-dim);
   }
 </style>
