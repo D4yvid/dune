@@ -94,6 +94,7 @@ fn a_tool_error_is_is_error_not_an_rpc_error() {
         "jsonrpc": "2.0", "id": 5, "method": "tools/call",
         "params": {"name": "read_range", "arguments": {"path": "missing.txt"}},
     });
+
     let answers = run(context(dir.path()), &[request]);
 
     assert!(answers[0].get("error").is_none());
@@ -118,4 +119,52 @@ fn an_unreadable_line_gets_a_parse_error_and_the_server_goes_on() {
 
     assert_eq!(lines[0]["error"]["code"], -32700);
     assert_eq!(lines[1]["id"], 6);
+}
+
+fn serve_bytes(input: &[u8]) -> Vec<Value> {
+    let dir = tempfile::tempdir().unwrap();
+    let mut output = Vec::new();
+
+    dune_mcp::serve(
+        std::io::Cursor::new(input.to_vec()),
+        &mut output,
+        context(dir.path()),
+    )
+    .unwrap();
+
+    String::from_utf8(output)
+        .unwrap()
+        .lines()
+        .map(|line| serde_json::from_str(line).unwrap())
+        .collect()
+}
+
+#[test]
+fn an_over_long_line_gets_a_parse_error_and_the_server_goes_on() {
+    let mut input = vec![b'x'; 3 * 1024 * 1024];
+
+    input.extend_from_slice(b"\n{\"jsonrpc\":\"2.0\",\"id\":7,\"method\":\"ping\"}\n");
+    let answers = serve_bytes(&input);
+
+    assert_eq!(answers[0]["error"]["code"], -32700);
+    assert_eq!(answers[1]["id"], 7);
+}
+
+#[test]
+fn a_line_that_is_not_utf8_gets_a_parse_error_and_the_server_goes_on() {
+    let answers = serve_bytes(b"\xff\xfe\n{\"jsonrpc\":\"2.0\",\"id\":8,\"method\":\"ping\"}\n");
+
+    assert_eq!(answers[0]["error"]["code"], -32700);
+    assert_eq!(answers[1]["id"], 8);
+}
+
+#[test]
+fn a_request_that_is_not_an_object_gets_invalid_request() {
+    let answers = serve_bytes(b"[1,2]\n5\n\"text\"\n");
+
+    assert_eq!(answers.len(), 3);
+    for answer in answers {
+        assert_eq!(answer["error"]["code"], -32600);
+        assert_eq!(answer["id"], Value::Null);
+    }
 }

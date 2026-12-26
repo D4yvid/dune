@@ -1,28 +1,26 @@
 //! `work_sync`: merge the base branch into the worktree.
 
+use std::ffi::OsString;
 use std::path::Path;
-use std::process::Command;
 
 use serde_json::{Value, json};
 
-/// Git flags every dune git command carries: no hooks, no fsmonitor, a fixed identity
-/// (the sandbox has none).
-const GIT_BASE_ARGS: [&str; 8] = [
-    "-c",
-    "user.name=dune",
-    "-c",
-    "user.email=dune@localhost",
-    "-c",
-    "core.hooksPath=/dev/null",
-    "-c",
-    "core.fsmonitor=false",
-];
+use crate::git::{command, lent_env};
 
 pub fn schema() -> Value {
     json!({"type": "object", "properties": {}})
 }
 
 pub fn run(root: &Path, base: Option<&str>) -> Result<String, String> {
+    run_with(root, base, &lent_env())
+}
+
+/// [`run`] with the environment lent to git given.
+pub fn run_with(
+    root: &Path,
+    base: Option<&str>,
+    lent: &[(OsString, OsString)],
+) -> Result<String, String> {
     let Some(base) = base else {
         return Err("this session has no worktree".to_owned());
     };
@@ -30,46 +28,47 @@ pub fn run(root: &Path, base: Option<&str>) -> Result<String, String> {
     if base.starts_with('-') {
         return Err(format!("{base} is not a branch name"));
     }
-    let merge = git(root, &["merge", "--no-edit", base])?;
 
-    if merge.success {
-        return Ok(if merge.stdout.contains("Already up to date") {
-            "already up to date".to_owned()
-        } else {
-            format!("merged {base} into the worktree")
-        });
+    let before = git(root, lent, &["rev-parse", "HEAD"])?;
+    let merge = git(root, lent, &["merge", "--no-edit", base]);
+
+    match merge {
+        Ok(_) if git(root, lent, &["rev-parse", "HEAD"])? == before => {
+            Ok("already up to date".to_owned())
+        }
+        Ok(_) => Ok(format!("merged {base} into the worktree")),
+        Err(failure) => Err(conflicts(root, lent).unwrap_or(failure)),
     }
-    let conflicts = git(root, &["diff", "--name-only", "--diff-filter=U"])?;
-    let files: Vec<&str> = conflicts.stdout.lines().filter(|l| !l.is_empty()).collect();
+}
+
+/// The conflict message, when the failed merge left conflicted files.
+fn conflicts(root: &Path, lent: &[(OsString, OsString)]) -> Option<String> {
+    let files = git(root, lent, &["diff", "--name-only", "--diff-filter=U"]).ok()?;
+    let files: Vec<&str> = files.lines().filter(|line| !line.is_empty()).collect();
 
     if files.is_empty() {
-        return Err(format!("git merge failed: {}", merge.stderr.trim()));
+        return None;
     }
 
-    Err(format!(
+    Some(format!(
         "conflicts in: {}; resolve them in your worktree, then commit",
         files.join(", ")
     ))
 }
 
-struct Output {
-    success: bool,
-    stdout: String,
-    stderr: String,
-}
-
-fn git(root: &Path, args: &[&str]) -> Result<Output, String> {
-    let output = Command::new("git")
-        .current_dir(root)
-        .env("GIT_TERMINAL_PROMPT", "0")
-        .args(GIT_BASE_ARGS)
-        .args(args)
+/// Git's trimmed stdout, or its failure as a message.
+fn git(root: &Path, lent: &[(OsString, OsString)], args: &[&str]) -> Result<String, String> {
+    let output = command("git".as_ref(), root, lent, args)
         .output()
         .map_err(|err| format!("cannot run git: {err}"))?;
 
-    Ok(Output {
-        success: output.status.success(),
-        stdout: String::from_utf8_lossy(&output.stdout).into_owned(),
-        stderr: String::from_utf8_lossy(&output.stderr).into_owned(),
-    })
+    if output.status.success() {
+        return Ok(String::from_utf8_lossy(&output.stdout).trim().to_owned());
+    }
+
+    Err(format!(
+        "git {} failed: {}",
+        args.first().unwrap_or(&""),
+        String::from_utf8_lossy(&output.stderr).trim()
+    ))
 }

@@ -2,6 +2,8 @@
 //! agent's sandbox, so its file tools see exactly what the agent sees.
 
 mod bridge;
+pub mod git;
+mod lines;
 mod paths;
 mod protocol;
 mod server;
@@ -10,9 +12,9 @@ mod tools;
 use std::path::PathBuf;
 
 pub use bridge::Bridge;
-pub use paths::resolve;
+pub use paths::{open_beneath, resolve};
 pub use server::serve;
-pub use tools::manual;
+pub use tools::{manual, work_sync_with};
 
 /// Default and maximum number of `search` matches.
 pub const SEARCH_DEFAULT: usize = 100;

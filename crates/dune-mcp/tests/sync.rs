@@ -7,7 +7,7 @@ mod support;
 use std::path::Path;
 use std::process::Command;
 
-use dune_mcp::ToolContext;
+use dune_mcp::{ToolContext, work_sync_with};
 use serde_json::json;
 use support::{call, context, write};
 
@@ -120,6 +120,7 @@ fn work_sync_makes_a_merge_commit_when_both_sides_moved() {
         repo.home.path(),
         &["log", "-1", "--format=%p|%an <%ae>"],
     );
+
     let (parents, author) = log.trim().split_once('|').unwrap();
 
     // The tool carries its own identity, so it needs none from the environment.
@@ -149,4 +150,74 @@ fn work_sync_without_a_base_says_there_is_no_worktree() {
 
     assert!(error);
     assert_eq!(text, "this session has no worktree");
+}
+
+fn marker_repo(repo: &Repo) -> std::path::PathBuf {
+    repo.on("main", "from_main.txt", "m\n", "main moves");
+    git(repo.path(), repo.home.path(), &["checkout", "-q", "work"]);
+
+    repo.home.path().join("marker")
+}
+
+fn script(path: &Path, marker: &Path) {
+    use std::os::unix::fs::PermissionsExt;
+
+    std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+    std::fs::write(path, format!("#!/bin/sh\ntouch {}\n", marker.display())).unwrap();
+    std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o755)).unwrap();
+}
+
+#[test]
+fn work_sync_runs_no_default_hook_and_no_configured_hook() {
+    let repo = Repo::new();
+    let marker = marker_repo(&repo);
+
+    script(&repo.path().join(".git/hooks/post-merge"), &marker);
+    git(
+        repo.path(),
+        repo.home.path(),
+        &[
+            "config",
+            "hook.post-merge.command",
+            &format!("touch {}", marker.display()),
+        ],
+    );
+    let (error, text) = sync(&repo, Some("main"));
+
+    assert!(!error, "{text}");
+    assert!(!marker.exists(), "a hook ran");
+}
+
+#[test]
+fn work_sync_ignores_a_hooks_path_the_agent_set() {
+    let repo = Repo::new();
+    let marker = marker_repo(&repo);
+
+    script(&repo.path().join(".githooks/post-merge"), &marker);
+    git(
+        repo.path(),
+        repo.home.path(),
+        &["config", "core.hooksPath", ".githooks"],
+    );
+    let (error, text) = sync(&repo, Some("main"));
+
+    assert!(!error, "{text}");
+    assert!(!marker.exists(), "a hook ran");
+}
+
+#[test]
+fn up_to_date_is_not_read_from_translated_output() {
+    let repo = Repo::new();
+    let lent = [
+        ("LANG".into(), "pt_BR.UTF-8".into()),
+        ("PATH".into(), std::env::var_os("PATH").unwrap()),
+    ];
+
+    repo.on("main", "from_main.txt", "m\n", "main moves");
+    git(repo.path(), repo.home.path(), &["checkout", "-q", "work"]);
+    let first = work_sync_with(repo.path(), Some("main"), &lent).unwrap();
+    let again = work_sync_with(repo.path(), Some("main"), &lent).unwrap();
+
+    assert_eq!(first, "merged main into the worktree");
+    assert_eq!(again, "already up to date");
 }

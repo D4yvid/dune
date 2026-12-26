@@ -37,7 +37,17 @@ impl PathGlob {
 
 /// The real work dir and the folder or file a tool starts from.
 pub fn scope(root: &Path, path: Option<&str>) -> Result<(PathBuf, PathBuf), String> {
-    Ok((resolve(root, ".")?, resolve(root, path.unwrap_or("."))?))
+    let real_root = resolve(root, ".")?;
+    let start = resolve(root, path.unwrap_or("."))?;
+    let inside_git = start
+        .strip_prefix(&real_root)
+        .is_ok_and(|relative| relative.components().any(|part| part.as_os_str() == ".git"));
+
+    if inside_git {
+        return Err(format!("{} is inside .git", path.unwrap_or(".")));
+    }
+
+    Ok((real_root, start))
 }
 
 /// Visits each file under `start` in path order: `.gitignore`, `.ignore` and
@@ -61,6 +71,7 @@ pub fn files(
         if !entry.file_type().is_some_and(|kind| kind.is_file()) {
             continue;
         }
+
         let relative = relative_to(root, entry.path());
 
         if glob.is_some_and(|glob| !glob.matches(&relative)) {

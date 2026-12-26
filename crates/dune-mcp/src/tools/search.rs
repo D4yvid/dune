@@ -52,6 +52,7 @@ pub fn run(root: &Path, args: &Args) -> Result<String, String> {
         .fixed_strings(args.fixed)
         .build(&args.pattern)
         .map_err(|err| format!("bad regex: {err}"))?;
+
     let context = args.context.unwrap_or(0).min(CONTEXT_MAX);
     let mut searcher = SearcherBuilder::new()
         .line_number(true)
@@ -60,11 +61,15 @@ pub fn run(root: &Path, args: &Args) -> Result<String, String> {
         .binary_detection(BinaryDetection::quit(0))
         .heap_limit(Some(LINE_HEAP))
         .build();
+
     let max = args
         .max_results
         .unwrap_or(SEARCH_DEFAULT)
         .clamp(1, SEARCH_MAX);
+
     let mut out = Capped::new(max, SEARCH_BYTES);
+
+    let mut too_long = 0_usize;
 
     files(&real_root, &start, glob.as_ref(), |path, relative| {
         let mut sink = Lines {
@@ -73,16 +78,23 @@ pub fn run(root: &Path, args: &Args) -> Result<String, String> {
             stop: false,
         };
 
-        // A file that cannot be read or searched is skipped, as ripgrep does.
-        let _ = searcher.search_path(&matcher, path, &mut sink);
+        // A file that cannot be read is skipped, as ripgrep does; one the line limit stops is counted.
+        if let Err(err) = searcher.search_path(&matcher, path, &mut sink) {
+            too_long += usize::from(err.to_string().contains("allocation limit"));
+        }
 
         !sink.stop
     });
-
-    Ok(if out.is_empty() {
+    let answer = if out.is_empty() {
         "no matches".to_owned()
     } else {
         out.finish("matches")
+    };
+
+    Ok(match too_long {
+        0 => answer,
+        1 => format!("{answer}\n[1 file skipped: a line over 8 MiB]"),
+        count => format!("{answer}\n[{count} files skipped: a line over 8 MiB]"),
     })
 }
 
@@ -115,6 +127,7 @@ impl Sink for Lines<'_> {
         if self.out.item(&line) {
             return Ok(true);
         }
+
         self.stop = true;
 
         Ok(false)

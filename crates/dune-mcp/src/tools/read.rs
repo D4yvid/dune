@@ -8,7 +8,7 @@ use serde::Deserialize;
 use serde_json::{Value, json};
 
 use super::capped::cut;
-use crate::{LINE_CHARS, READ_DEFAULT, READ_MAX, resolve};
+use crate::{LINE_CHARS, READ_DEFAULT, READ_MAX, open_beneath};
 
 /// How much of the start of a file is checked for a NUL.
 const BINARY_PROBE: u64 = 8 * 1024;
@@ -40,19 +40,34 @@ pub fn run(root: &Path, args: &Args) -> Result<String, String> {
     if start == 0 {
         return Err("start is 1-based".to_owned());
     }
-    let real = resolve(root, &args.path)?;
-    let mut file = File::open(&real).map_err(|err| format!("{}: {err}", args.path))?;
+
+    let mut file = open_beneath(root, &args.path)?;
+    let kind = file
+        .metadata()
+        .map_err(|err| format!("{}: {err}", args.path))?
+        .file_type();
+
+    if kind.is_dir() {
+        return Err(format!("{} is a folder", args.path));
+    }
+
+    if !kind.is_file() {
+        return Err(format!("{} is not a regular file", args.path));
+    }
 
     if is_binary(&mut file).map_err(|err| format!("{}: {err}", args.path))? {
         return Err(format!("{} is a binary file", args.path));
     }
+
     let max = args.max_lines.unwrap_or(READ_DEFAULT).clamp(1, READ_MAX);
     let last = args
         .end
         .unwrap_or(usize::MAX)
         .min(start.saturating_add(max - 1));
+
     let (text, shown, total) =
         lines(file, start, last).map_err(|err| format!("{}: {err}", args.path))?;
+
     let range = match shown {
         0 => "0-0".to_owned(),
         count => format!("{start}-{}", start + count - 1),
@@ -90,6 +105,7 @@ fn lines(file: File, start: usize, last: usize) -> io::Result<(String, usize, us
         )? {
             return Ok((text, shown, number));
         }
+
         number += 1;
 
         if wanted {
@@ -112,6 +128,7 @@ fn read_line(reader: &mut impl BufRead, into: &mut Vec<u8>, keep: usize) -> io::
         if chunk.is_empty() {
             return Ok(any);
         }
+
         any = true;
         let newline = chunk.iter().position(|&byte| byte == b'\n');
         let line_end = newline.unwrap_or(chunk.len());

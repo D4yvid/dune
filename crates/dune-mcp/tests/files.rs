@@ -55,6 +55,7 @@ fn find_files_stops_at_the_cap_and_says_how_many_were_left_out() {
     for n in 0..30 {
         write(dir.path(), &format!("f{n:02}.txt"), "");
     }
+
     let (_, text) = find(dir.path(), json!({"pattern": "*.txt", "max_results": 10}));
 
     assert_eq!(text.lines().count(), 11);
@@ -150,6 +151,7 @@ fn a_huge_file_is_read_by_range() {
     for _ in 0..chunks {
         file.write_all(chunk.as_bytes()).unwrap();
     }
+
     drop(file);
     let total = 64 * 1024 * chunks;
     let (error, text) = read(
@@ -164,4 +166,68 @@ fn a_huge_file_is_read_by_range() {
             "5\t0123456789abcdef\n6\t0123456789abcdef\n7\t0123456789abcdef\n[lines 5-7 of {total}]"
         )
     );
+}
+
+#[test]
+fn a_folder_and_a_fifo_are_refused_not_read() {
+    let dir = tempfile::tempdir().unwrap();
+
+    std::fs::create_dir(dir.path().join("sub")).unwrap();
+    let made = std::process::Command::new("mkfifo")
+        .arg(dir.path().join("pipe"))
+        .status()
+        .unwrap();
+
+    assert!(made.success());
+    let (error, folder) = read(dir.path(), json!({"path": "sub"}));
+
+    assert!(error);
+    assert_eq!(folder, "sub is a folder");
+
+    let (error, fifo) = read(dir.path(), json!({"path": "pipe"}));
+
+    assert!(error);
+    assert_eq!(fifo, "pipe is not a regular file");
+}
+
+#[test]
+fn search_and_find_refuse_a_start_inside_dot_git_but_read_range_does_not() {
+    let dir = tempfile::tempdir().unwrap();
+
+    write(dir.path(), ".git/config", "needle\n");
+    for path in [".git", ".git/config"] {
+        let (error, text) = call(
+            context(dir.path()),
+            "search",
+            json!({"pattern": "needle", "path": path}),
+        );
+
+        assert!(error, "{path}");
+        assert_eq!(text, format!("{path} is inside .git"));
+    }
+
+    let (error, text) = find(dir.path(), json!({"pattern": "*", "path": ".git"}));
+
+    assert!(error);
+    assert_eq!(text, ".git is inside .git");
+
+    let (error, text) = read(dir.path(), json!({"path": ".git/config"}));
+
+    assert!(!error, "{text}");
+}
+
+#[test]
+fn search_and_find_do_not_follow_a_symlink_out_of_the_tree() {
+    let dir = tempfile::tempdir().unwrap();
+    let outside = tempfile::tempdir().unwrap();
+
+    write(dir.path(), "in.txt", "needle\n");
+    write(outside.path(), "out.txt", "needle\n");
+    std::os::unix::fs::symlink(outside.path(), dir.path().join("to_outside")).unwrap();
+    std::os::unix::fs::symlink("/", dir.path().join("to_root")).unwrap();
+    let (_, found) = call(context(dir.path()), "search", json!({"pattern": "needle"}));
+    let (_, listed) = find(dir.path(), json!({"pattern": "*.txt"}));
+
+    assert_eq!(found, "in.txt:1:needle");
+    assert_eq!(listed, "in.txt");
 }

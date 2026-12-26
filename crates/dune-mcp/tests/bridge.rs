@@ -5,7 +5,7 @@
 mod support;
 
 use std::io::{BufRead, BufReader, Write};
-use std::os::unix::net::UnixListener;
+use std::os::unix::net::{UnixListener, UnixStream};
 use std::path::Path;
 use std::thread::JoinHandle;
 
@@ -36,6 +36,7 @@ fn stand_in(socket: &Path, token: &'static str, answer: &'static str) -> JoinHan
 
             return seen;
         }
+
         writeln!(writer, "{}", json!({"ok": true, "session": "s_1"})).unwrap();
         line.clear();
 
@@ -49,6 +50,23 @@ fn stand_in(socket: &Path, token: &'static str, answer: &'static str) -> JoinHan
 
         seen
     })
+}
+
+/// Accepts one connection, accepts any token, and reads the first call.
+fn accept_and_read_one_call(
+    listener: &UnixListener,
+) -> (BufReader<UnixStream>, UnixStream, String) {
+    let (stream, _) = listener.accept().unwrap();
+    let mut writer = stream.try_clone().unwrap();
+    let mut reader = BufReader::new(stream);
+    let mut line = String::new();
+
+    reader.read_line(&mut line).unwrap();
+    writeln!(writer, "{}", json!({"ok": true, "session": "s_1"})).unwrap();
+    line.clear();
+    reader.read_line(&mut line).unwrap();
+
+    (reader, writer, line)
 }
 
 #[test]
@@ -68,7 +86,7 @@ fn env_build_goes_to_the_daemon_with_the_token() {
 }
 
 #[test]
-fn a_refused_token_makes_bridge_tools_errors() {
+fn a_refused_token_is_an_error_with_the_daemons_reason() {
     let dir = tempfile::tempdir().unwrap();
     let socket = dir.path().join("mcp.sock");
     let server = stand_in(&socket, "secret", "unused");
@@ -78,11 +96,6 @@ fn a_refused_token_makes_bridge_tools_errors() {
     let message = refused.err().expect("the token is refused").to_string();
 
     assert!(message.contains("forbidden"), "{message}");
-
-    let (error, text) = call(context(dir.path()), "env_build", json!({}));
-
-    assert!(error);
-    assert!(text.contains("no connection"), "{text}");
 }
 
 #[test]
@@ -93,7 +106,7 @@ fn without_a_bridge_env_build_is_a_tool_error() {
     assert!(error);
     assert_eq!(
         text,
-        "env_build needs the dune daemon, and this session has no connection to it"
+        "this session has no usable connection to the daemon (see the server log)"
     );
 }
 
@@ -103,15 +116,7 @@ fn a_daemon_error_reply_is_a_tool_error() {
     let socket = dir.path().join("mcp.sock");
     let listener = UnixListener::bind(&socket).unwrap();
     let server = std::thread::spawn(move || {
-        let (stream, _) = listener.accept().unwrap();
-        let mut writer = stream.try_clone().unwrap();
-        let mut reader = BufReader::new(stream);
-        let mut line = String::new();
-
-        reader.read_line(&mut line).unwrap();
-        writeln!(writer, "{}", json!({"ok": true, "session": "s_1"})).unwrap();
-        line.clear();
-        reader.read_line(&mut line).unwrap();
+        let (_reader, mut writer, line) = accept_and_read_one_call(&listener);
         let id = serde_json::from_str::<Value>(&line).unwrap()["id"].clone();
 
         writeln!(
@@ -128,4 +133,27 @@ fn a_daemon_error_reply_is_a_tool_error() {
 
     assert!(error);
     assert_eq!(text, "no nix");
+}
+
+#[test]
+fn a_call_the_daemon_never_answers_times_out_as_a_tool_error() {
+    let dir = tempfile::tempdir().unwrap();
+    let socket = dir.path().join("mcp.sock");
+    let listener = UnixListener::bind(&socket).unwrap();
+    let server = std::thread::spawn(move || {
+        let (mut reader, _writer, _line) = accept_and_read_one_call(&listener);
+        // Hold the connection open, silent, until the client gives up and hangs up.
+        let _ = reader.read_line(&mut String::new());
+    });
+    let mut bridge = Bridge::connect(&socket, "t").unwrap();
+
+    bridge.set_call_timeout(std::time::Duration::from_millis(200));
+    let first = bridge.call("env_build", json!({})).unwrap_err();
+    let second = bridge.call("env_build", json!({})).unwrap_err();
+
+    drop(bridge);
+    server.join().unwrap();
+
+    assert!(first.contains("timed out"), "{first}");
+    assert!(second.contains("lost"), "{second}");
 }

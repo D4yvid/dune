@@ -582,10 +582,12 @@ dependencies = [
 name = "dune-mcp"
 version = "0.1.0"
 dependencies = [
+ "dune-launcher",
  "globset",
  "grep-regex",
  "grep-searcher",
  "ignore",
+ "rustix",
  "serde",
  "serde_json",
  "tempfile",

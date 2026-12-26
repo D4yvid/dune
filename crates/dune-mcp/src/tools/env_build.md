@@ -19,7 +19,9 @@ commands. New sessions get it on `PATH` automatically.
 
 ## Errors
 
-- `env_build needs the dune daemon, and this session has no connection to it`.
+- `this session has no usable connection to the daemon (see the server log)`: the bridge to
+  dune is missing or was refused.
+- `bridge: timed out waiting for the daemon`: a call waits at most 30 minutes.
 - The daemon's own message when the build fails, for example a Nix evaluation error: fix
   the environment file and call `env_build` again.
 - A session without a project gets an error from the daemon.

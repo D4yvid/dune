@@ -4,7 +4,8 @@ Bounded, structured code search; prefer it over shell grep or rg.
 
 Use `search` to find where something is defined or used. It honors `.gitignore`, `.ignore`
 and `.git/info/exclude`, searches dot-folders such as `.dune` and `.github`, never enters
-`.git`, and skips binary files. Its answer is bounded, so it costs little context. For
+`.git`, and skips binary files (a file with a NUL is skipped once the NUL is seen, so matches
+above it may still show). A start path inside `.git` is refused. Its answer is bounded, so it costs little context. For
 file names use `find_files`; to read what you found use `read_range`. Do not use it to
 count or list every match in a huge tree: narrow the pattern or the path instead.
 
@@ -25,7 +26,8 @@ One line per match, `<path>:<line>:<text>`. Context lines are `<path>-<line>-<te
 `--` separates groups that are not adjacent. A line is cut to 300 characters and ends
 with `…` when cut. The answer is at most 256 KiB. When matches are left out, the last
 line says `[N more matches not shown; narrow the pattern or path]`, where N counts up to
-10 000 (`10000+` beyond). With no match the answer is `no matches`.
+10 000 (`10000+` beyond). With no match the answer is `no matches`. A file with a line over 8 MiB cannot be searched:
+the answer ends with `[N files skipped: a line over 8 MiB]`.
 
 ## Errors
 

@@ -34,6 +34,7 @@ impl Capped {
 
             return self.left_out < COUNT_LIMIT;
         }
+
         self.push(line);
         self.shown += 1;
 

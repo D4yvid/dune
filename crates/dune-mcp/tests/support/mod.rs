@@ -15,6 +15,7 @@ pub fn run(ctx: ToolContext, requests: &[Value]) -> Vec<Value> {
         input.push_str(&request.to_string());
         input.push('\n');
     }
+
     let mut output = Vec::new();
 
     serve(Cursor::new(input), &mut output, ctx).expect("the server runs to the end of input");
@@ -34,6 +35,7 @@ pub fn call(ctx: ToolContext, tool: &str, args: Value) -> (bool, String) {
         "method": "tools/call",
         "params": {"name": tool, "arguments": args},
     });
+
     let answers = run(ctx, &[request]);
     let result = &answers[0]["result"];
 

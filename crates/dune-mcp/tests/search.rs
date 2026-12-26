@@ -155,3 +155,21 @@ fn no_match_says_so() {
     assert!(!error);
     assert_eq!(text, "no matches");
 }
+
+#[test]
+fn files_skipped_for_a_line_over_the_heap_limit_are_counted_in_the_note() {
+    let dir = tempfile::tempdir().unwrap();
+    let huge = format!("needle {}\n", "x".repeat(9 * 1024 * 1024));
+
+    write(dir.path(), "a.txt", &huge);
+    write(dir.path(), "b.txt", &huge);
+    write(dir.path(), "c.txt", "needle\n");
+    let (error, text) = search(dir.path(), json!({"pattern": "needle"}));
+
+    assert!(!error);
+    assert_eq!(text, "c.txt:1:needle\n[2 files skipped: a line over 8 MiB]");
+
+    let (_, only) = search(dir.path(), json!({"pattern": "needle", "glob": "a.txt"}));
+
+    assert_eq!(only, "no matches\n[1 file skipped: a line over 8 MiB]");
+}

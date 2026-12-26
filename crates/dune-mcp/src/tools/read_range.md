@@ -23,8 +23,9 @@ cut). Then a last line `[lines <a>-<b> of <total>]`. Past the end of the file it
 ## Errors
 
 A path outside the work dir (absolute, `..` that leaves it, or a symlink out of it), a
-missing file, a folder, `start` of 0, or a binary file (a NUL in the first 8 KiB, answered
-`<path> is a binary file`) answers with a tool error.
+missing file, a folder (`<path> is a folder`), a FIFO or device (`<path> is not a regular
+file`), `start` of 0, or a binary file (a NUL in the first 8 KiB, answered
+`<path> is a binary file`) answers with a tool error. A file inside `.git` can be read.
 
 ## Examples
 

@@ -24,7 +24,7 @@ where N counts up to 10 000 (`10000+` beyond). With no match the answer is `no f
 
 ## Errors
 
-A bad glob, or a path outside the work dir (absolute, `..` that leaves it, or a symlink
+A start path inside `.git` is refused. A bad glob, or a path outside the work dir (absolute, `..` that leaves it, or a symlink
 out of it), answers with a tool error.
 
 ## Examples

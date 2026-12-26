@@ -12,6 +12,8 @@ use serde_json::{Value, json};
 
 use crate::ToolContext;
 
+pub use sync::run_with as work_sync_with;
+
 struct Tool {
     name: &'static str,
     /// The full manual. Its first line is the description in `tools/list`.
@@ -89,7 +91,7 @@ fn env_build(args: Value, ctx: &mut ToolContext) -> Result<String, String> {
     match ctx.bridge.as_mut() {
         Some(bridge) => bridge.call("env_build", args),
         None => Err(
-            "env_build needs the dune daemon, and this session has no connection to it".to_owned(),
+            "this session has no usable connection to the daemon (see the server log)".to_owned(),
         ),
     }
 }
