@@ -1,10 +1,11 @@
 //! How `Codex::run` ends when the app-server dies during the setup.
 
-use std::io::{BufRead, BufReader};
+use std::fs::{File, OpenOptions};
+use std::io::{BufRead, BufReader, Write};
 use std::path::PathBuf;
 use std::process::{Command, Stdio};
 use std::sync::Arc;
-use std::sync::mpsc::channel;
+use std::sync::mpsc::{Receiver, channel};
 use std::time::{Duration, Instant};
 
 use super::*;
@@ -76,44 +77,107 @@ fn fifo(path: &Path) {
     assert!(made.success());
 }
 
+/// The start time of the process `pid` (field 22 of its stat), `None` once it is reaped. A
+/// reused pid has another start time: it is never taken for the process watched.
+fn start_time(pid: &str) -> Option<String> {
+    let stat = std::fs::read_to_string(format!("/proc/{pid}/stat")).ok()?;
+
+    stat.rsplit(')')
+        .next()?
+        .split_whitespace()
+        .nth(19)
+        .map(str::to_owned)
+}
+
+/// The helper process `pid` that started at `started`, killed at the end of the test unless it
+/// is gone: a test that fails leaves no helper blocked on a fifo.
+struct Helper(Option<(String, String)>);
+
+impl Drop for Helper {
+    fn drop(&mut self) {
+        let Some((pid, started)) = &self.0 else {
+            return;
+        };
+
+        if start_time(pid).as_ref() == Some(started) {
+            Command::new("kill").args(["-KILL", pid]).status().ok();
+        }
+    }
+}
+
+/// How long the release may take: past the reap's own wait, well before any other limit.
+const RELEASE_LIMIT: Duration = Duration::from_secs(20);
+
+/// Writes `hold` once the app-server `pid` that started at `started` is reaped (15 s at most),
+/// and hands on the open fifo and the helper whose pid is in `helper_pid`. The fifo is opened
+/// read-write, which never blocks: the write lands even if the helper never opens it.
+fn release(
+    pid: String,
+    started: String,
+    hold: PathBuf,
+    helper_pid: PathBuf,
+) -> Receiver<(File, Helper)> {
+    let (sender, released) = channel();
+
+    std::thread::spawn(move || {
+        let deadline = Instant::now() + Duration::from_secs(15);
+
+        while start_time(&pid).as_ref() == Some(&started) && Instant::now() < deadline {
+            std::thread::sleep(Duration::from_millis(10));
+        }
+
+        let helper = std::fs::read_to_string(helper_pid).ok().and_then(|pid| {
+            let pid = pid.trim().to_owned();
+
+            start_time(&pid).map(|started| (pid, started))
+        });
+
+        let mut fifo = OpenOptions::new()
+            .read(true)
+            .write(true)
+            .open(hold)
+            .unwrap();
+
+        fifo.write_all(b"\n").unwrap();
+        sender.send((fifo, Helper(helper))).ok();
+    });
+
+    released
+}
+
 #[test]
 fn an_app_server_that_refuses_the_setup_and_exits_reports_its_exit() {
     let dir = tempfile::tempdir().unwrap();
-    let (exited, hold) = (dir.path().join("exited"), dir.path().join("hold"));
+    let path = |name: &str| dir.path().join(name);
 
-    fifo(&exited);
-    fifo(&hold);
+    fifo(&path("exited"));
+    fifo(&path("hold"));
 
     // The app-server exits first; a helper that shares its stdout sees that (EOF on `exited`),
     // then answers `initialize` with an error and keeps the stdout open until `hold` is
     // written. No clock decides the order: the setup wakes on the error, the app-server is
     // already gone, and the reader sees EOF only once the test releases the helper.
     let error = r#"{"jsonrpc":"2.0","id":1,"error":{"code":-1,"message":"bad credentials"}}"#;
-    let (exited, hold) = (exited.display(), hold.display());
+    let (exited, hold) = (path("exited"), path("hold"));
+    let (exited, hold, helper) = (exited.display(), hold.display(), path("helper.pid"));
     let script = format!(
         "read -r line\n( read -r x < '{exited}'; echo '{error}'; read -r x < '{hold}' ) &\n\
-         exec 3> '{exited}'\nexit 5"
+         echo $! > '{}'\nexec 3> '{exited}'\nexit 5",
+        helper.display()
     );
 
     let child = app_server(&script);
-    let proc_dir = PathBuf::from(format!("/proc/{}", child.id()));
-    let hold = dir.path().join("hold");
+    let pid = child.id().to_string();
+    let started = start_time(&pid).unwrap();
 
     // Released once the app-server is reaped: by the setup's own look at it, or, unfixed, by
     // the drop that takes its exit for the adapter's stop.
-    let release = std::thread::spawn(move || {
-        let deadline = Instant::now() + Duration::from_secs(15);
-
-        while proc_dir.exists() && Instant::now() < deadline {
-            std::thread::sleep(Duration::from_millis(10));
-        }
-
-        std::fs::write(hold, "\n").unwrap();
-    });
-
+    let released = release(pid, started, path("hold"), helper);
     let (failed, status) = setup_against(child);
+    let (_hold, _helper) = released
+        .recv_timeout(RELEASE_LIMIT)
+        .expect("the helper was never released");
 
-    release.join().unwrap();
     assert!(failed);
     assert_eq!(
         status,
