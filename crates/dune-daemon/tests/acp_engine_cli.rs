@@ -52,35 +52,48 @@ fn a_missing_codex_binary_exits_127_with_the_not_found_line() {
     missing("codex", "dune-adapter: not found: codex");
 }
 
-/// A `dune acp` process leading its own process group, which is killed and the adapter reaped
-/// when the test ends, however it ends: a failed or timed-out test leaves no adapter behind,
-/// nor the engine it started.
-struct Adapter(Child);
+/// A `dune acp` process leading its own process group. When the test ends, however it ends, the
+/// group is killed and only then the adapter reaped: a failed or timed-out test leaves no adapter
+/// behind, nor the engine it started, and the unreaped leader keeps the group id from reuse.
+struct Adapter {
+    child: Child,
+    reaped: bool,
+}
+
+impl Adapter {
+    /// Kills the group, then reaps the adapter: its exit status.
+    fn reap(&mut self) -> ExitStatus {
+        dune_acp::process::kill_group(self.child.id()).ok();
+        self.reaped = true;
+
+        self.child.wait().unwrap()
+    }
+
+    /// Whether the adapter exits within `limit`. It is watched, not reaped.
+    fn exits_within(&self, limit: Duration) -> bool {
+        let pid = self.child.id();
+        let (sender, exited) = channel();
+
+        std::thread::spawn(move || {
+            let waited = dune_acp::process::wait_exited_without_reaping(pid);
+
+            sender.send(waited.is_ok()).ok();
+        });
+
+        exited.recv_timeout(limit) == Ok(true)
+    }
+}
 
 impl Drop for Adapter {
     fn drop(&mut self) {
-        dune_acp::process::kill_group(self.0.id()).ok();
-        self.0.wait().ok();
+        if !self.reaped {
+            self.reap();
+        }
     }
 }
 
 /// How long an adapter may take to exit once its engine is gone.
 const EXIT_LIMIT: Duration = Duration::from_secs(30);
-
-/// `child`'s exit status, `None` when it still runs after `limit`.
-fn exit_within(child: &mut Child, limit: Duration) -> Option<ExitStatus> {
-    let deadline = Instant::now() + limit;
-
-    while Instant::now() < deadline {
-        if let Some(status) = child.try_wait().unwrap() {
-            return Some(status);
-        }
-
-        std::thread::sleep(Duration::from_millis(50));
-    }
-
-    None
-}
 
 /// `dune acp <engine>` with a fake engine binary that runs `script`.
 fn adapter_with(engine: &str, dir: &Path, script: &str) -> Adapter {
@@ -96,7 +109,10 @@ fn adapter_with(engine: &str, dir: &Path, script: &str) -> Adapter {
         .spawn()
         .unwrap();
 
-    Adapter(child)
+    Adapter {
+        child,
+        reaped: false,
+    }
 }
 
 /// An engine that fails at start: the adapter ends with its status and its stderr.
@@ -104,8 +120,8 @@ fn exits_with(engine: &str) {
     let dir = tempfile::tempdir().unwrap();
     let script = format!("echo '{engine}: bad credentials' >&2\nexit 5");
     let mut adapter = adapter_with(engine, dir.path(), &script);
-    let mut stdin = adapter.0.stdin.take().unwrap();
-    let mut stderr = adapter.0.stderr.take().unwrap();
+    let mut stdin = adapter.child.stdin.take().unwrap();
+    let mut stderr = adapter.child.stderr.take().unwrap();
     let errors = std::thread::spawn(move || {
         let mut errors = String::new();
 
@@ -121,14 +137,12 @@ fn exits_with(engine: &str) {
     }
 
     // stdin stays open: only the engine's exit can end the adapter.
-    let status = exit_within(&mut adapter.0, EXIT_LIMIT);
-
     assert!(
-        status.is_some(),
+        adapter.exits_within(EXIT_LIMIT),
         "dune acp {engine} still runs {EXIT_LIMIT:?} after its engine exited"
     );
     drop(stdin);
-    assert_eq!(status.and_then(|status| status.code()), Some(5));
+    assert_eq!(adapter.reap().code(), Some(5));
     let errors = errors.join().unwrap();
 
     assert!(errors.contains(&format!("{engine}: bad credentials")));
@@ -155,8 +169,8 @@ fn a_claude_that_closes_stdout_but_lingers_fails_the_prompt_and_is_stopped() {
         "exec >&-\nwhile read -r line; do :; done",
     );
 
-    let mut stdin = adapter.0.stdin.take().unwrap();
-    let stdout = adapter.0.stdout.take().unwrap();
+    let mut stdin = adapter.child.stdin.take().unwrap();
+    let stdout = adapter.child.stdout.take().unwrap();
     let (sender, lines) = channel();
 
     std::thread::spawn(move || {
@@ -200,7 +214,7 @@ fn a_claude_that_closes_stdout_but_lingers_fails_the_prompt_and_is_stopped() {
     assert_eq!(reply["error"]["message"], "claude exited");
 
     assert!(
-        exit_within(&mut adapter.0, Duration::from_secs(15)).is_some(),
+        adapter.exits_within(Duration::from_secs(15)),
         "the adapter wedged on a lingering claude"
     );
     drop(stdin);
@@ -219,11 +233,22 @@ fn runs(pid: &str) -> bool {
 #[test]
 fn a_dropped_adapter_takes_its_engine_along() {
     let dir = tempfile::tempdir().unwrap();
-    // It ignores its stdin: only a kill ends it.
     let pid_file = dir.path().join("engine.pid");
-    let script = format!("echo $$ > {}\nexec /bin/sleep 60", pid_file.display());
+    let never = dir.path().join("never");
+    let made = Command::new("mkfifo").arg(&never).status().unwrap();
+
+    assert!(made.success());
+
+    // Builtins only, and it ignores its stdin: opening a fifo nobody writes blocks it, as the
+    // same process that wrote its pid, until a kill ends it.
+    let script = format!(
+        "echo $$ > {}\nread -r line < {}",
+        pid_file.display(),
+        never.display()
+    );
+
     let mut adapter = adapter_with("claude", dir.path(), &script);
-    let mut stdin = adapter.0.stdin.take().unwrap();
+    let mut stdin = adapter.child.stdin.take().unwrap();
     let new =
         json!({"jsonrpc": "2.0", "id": 1, "method": "session/new", "params": {"cwd": "/tmp"}});
 
