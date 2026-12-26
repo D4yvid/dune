@@ -24,6 +24,7 @@ use tokio_tungstenite::tungstenite::http::{HeaderValue, Request};
 #[macro_use]
 mod forward;
 pub mod delete_doubles;
+pub mod engines_env;
 pub mod fixtures;
 pub mod intruder;
 pub mod mcp_env;

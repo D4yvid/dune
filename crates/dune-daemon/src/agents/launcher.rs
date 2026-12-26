@@ -3,13 +3,14 @@
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
-use dune_launcher::client::send;
+use dune_launcher::client::{send, send_streaming};
 use dune_launcher::protocol::{ErrorCode, Reply, Request};
 use dune_launcher::sandbox::sandbox_work_dir_for;
 use dune_launcher::worktrees::{CHECKOUT_LIMIT, GIT_LIMIT};
 
 use super::{
-    HolderHandle, HolderRequest, MergeOutcome, SpawnError, SpawnFuture, Spawner, WorktreeHandle,
+    EngineAction, HolderHandle, HolderRequest, MergeOutcome, SpawnError, SpawnFuture, Spawner,
+    WorktreeHandle,
 };
 
 /// A holder start waits for the holder to listen (the launcher gives up after ten seconds).
@@ -27,6 +28,9 @@ const CREATE_LIMIT: Duration =
 /// merge-tree, commit-tree, attributes, worktree list, update-ref, checks), and a margin.
 const MERGE_LIMIT: Duration =
     Duration::from_secs(CHECKOUT_LIMIT.as_secs() + GIT_LIMIT.as_secs() * 20 + 60);
+
+/// An engine operation: one or two nix commands of 30 minutes each, and a rollback.
+const ENGINE_LIMIT: Duration = Duration::from_secs(95 * 60);
 
 /// Talks to `dune launcher` over its Unix socket.
 #[derive(Clone, Debug)]
@@ -205,6 +209,45 @@ impl Spawner for LauncherSpawner {
             match self.ask(request, MERGE_LIMIT).await? {
                 Reply::Merged(outcome) => Ok(outcome),
                 other => Err(unexpected(&other)),
+            }
+        })
+    }
+
+    fn manages_engines(&self) -> bool {
+        true
+    }
+
+    fn engine_action<'a>(
+        &'a self,
+        engine: &'a str,
+        action: EngineAction,
+        progress: tokio::sync::mpsc::Sender<String>,
+    ) -> SpawnFuture<'a, ()> {
+        Box::pin(async move {
+            let request = Request::Engine {
+                engine: engine.to_owned(),
+                action,
+            };
+            // The daemon reads lines as fast as they come: a full channel only drops progress.
+            let sent = tokio::time::timeout(
+                ENGINE_LIMIT,
+                send_streaming(&self.socket, &request, |line| {
+                    let _ = progress.try_send(line);
+                }),
+            )
+            .await;
+
+            match sent {
+                Ok(Ok(Reply::Done)) => Ok(()),
+                Ok(Ok(Reply::Error { error, message })) => Err(map_error(error, message)),
+                Ok(Ok(other)) => Err(unexpected(&other)),
+                Ok(Err(error)) => Err(SpawnError::Internal(format!(
+                    "cannot reach the launcher at {}: {error}",
+                    self.socket.display()
+                ))),
+                Err(_) => Err(SpawnError::Internal(
+                    "the launcher did not finish the engine operation in time".into(),
+                )),
             }
         })
     }

@@ -7,6 +7,7 @@ use std::path::PathBuf;
 use anyhow::Context;
 use clap::Args;
 use dune_launcher::LauncherConfig;
+use dune_launcher::engines::DEFAULT_NIXPKGS;
 use dune_launcher::protocol::{Reply, Request};
 
 const DEFAULT_SOCKET: &str = "/run/dune/launcher.sock";
@@ -35,6 +36,9 @@ pub struct LauncherArgs {
     /// The folder of the daemon's MCP socket: serve owns it, agents see it read-only.
     #[arg(long, env = "DUNE_MCP_DIR", default_value = DEFAULT_MCP_DIR)]
     mcp_dir: PathBuf,
+    /// The nixpkgs revision of every Nix command, `github:NixOS/nixpkgs/<40 hex digits>`.
+    #[arg(long, env = "DUNE_NIXPKGS", default_value = DEFAULT_NIXPKGS)]
+    nixpkgs: String,
     /// Serve's data directory, also its `HOME`.
     #[arg(long, env = "DUNE_DATA_DIR")]
     data_dir: Option<PathBuf>,
@@ -73,6 +77,7 @@ pub async fn execute(args: LauncherArgs) -> anyhow::Result<()> {
         agent_home: args.agent_home,
         dune_bin,
         mcp_dir: args.mcp_dir,
+        nixpkgs: args.nixpkgs,
         data_dir: args.data_dir,
         serve_args: args.serve_args,
     };

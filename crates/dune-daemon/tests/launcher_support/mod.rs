@@ -76,6 +76,10 @@ pub fn start_with(setpriv: &str, bwrap: &str) -> Launcher {
         bwrap: script(&dir.path().join("bwrap"), bwrap),
         sh: PathBuf::from("/bin/sh"),
         git: PathBuf::from("/nonexistent/git"),
+        nix: PathBuf::from("/nonexistent/nix"),
+        nixpkgs: dune_launcher::engines::DEFAULT_NIXPKGS.to_owned(),
+        profiles_root: PathBuf::from(dune_launcher::engines::PROFILES_ROOT),
+        engine_slot: dune_launcher::engines::EngineSlot::default(),
         holders: holders.clone(),
         pending: Pending::default(),
     };

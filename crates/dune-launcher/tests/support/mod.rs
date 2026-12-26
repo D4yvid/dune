@@ -7,6 +7,7 @@ use std::path::{Path, PathBuf};
 
 pub mod golden;
 pub mod guard;
+pub mod nix;
 pub mod repo;
 
 use dune_launcher::users::find_program;
@@ -62,6 +63,10 @@ pub fn context(dir: &tempfile::TempDir) -> Context {
         bwrap: fake_bwrap(),
         sh: find_program(&path, "sh").unwrap(),
         git: find_program(&path, "git").unwrap(),
+        nix: PathBuf::from("/nonexistent/nix"),
+        nixpkgs: dune_launcher::engines::DEFAULT_NIXPKGS.to_owned(),
+        profiles_root: dir.path().join("profiles"),
+        engine_slot: dune_launcher::engines::EngineSlot::default(),
         holders: Holders::default(),
         pending: Pending::default(),
     }

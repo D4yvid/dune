@@ -4,6 +4,7 @@ use std::path::PathBuf;
 use std::sync::Arc;
 
 use anyhow::Context;
+use dune_launcher::EngineSlot;
 use dune_store::{Reader, Store, StoreError};
 
 use super::connections::Connections;
@@ -43,6 +44,8 @@ pub(crate) struct AppState {
     pub mcp_socket: PathBuf,
     /// The accounts' limits and sleeps.
     pub quota: QuotaBook,
+    /// One engine operation runs at a time.
+    pub engine_slot: EngineSlot,
 }
 
 pub(crate) type SharedState = Arc<AppState>;
@@ -114,5 +117,6 @@ pub(super) async fn open_state(config: &ServerConfig) -> anyhow::Result<SharedSt
         services: config.services.clone(),
         mcp_socket: config.services.socket_path(&config.data_dir),
         quota: QuotaBook::default(),
+        engine_slot: EngineSlot::default(),
     }))
 }

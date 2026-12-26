@@ -47,6 +47,10 @@ fn start(serve_uid: u32) -> Fixture {
         bwrap: PathBuf::from("/nonexistent/bwrap"),
         sh: PathBuf::from("/bin/sh"),
         git: PathBuf::from("/nonexistent/git"),
+        nix: PathBuf::from("/nonexistent/nix"),
+        nixpkgs: dune_launcher::engines::DEFAULT_NIXPKGS.to_owned(),
+        profiles_root: PathBuf::from(dune_launcher::engines::PROFILES_ROOT),
+        engine_slot: dune_launcher::engines::EngineSlot::default(),
         holders: Holders::default(),
         pending: pending.clone(),
     };

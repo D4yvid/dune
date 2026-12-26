@@ -99,7 +99,7 @@ pub const CLONE_PROTOCOLS: &str = "https:ssh";
 
 /// CA bundle variables the clone takes from the launcher, and where their files may be: paths the
 /// sandbox binds read-only.
-const CA_VARS: [&str; 3] = ["NIX_SSL_CERT_FILE", "SSL_CERT_FILE", "GIT_SSL_CAINFO"];
+pub(crate) const CA_VARS: [&str; 3] = ["NIX_SSL_CERT_FILE", "SSL_CERT_FILE", "GIT_SSL_CAINFO"];
 const CA_ROOTS: [&str; 3] = ["/etc/ssl", "/nix/store", "/nix/var/nix/profiles"];
 
 /// `git clone` of `url` into `<root>/<name>`, for up to ten minutes.
@@ -129,7 +129,7 @@ pub fn clone_spec(
 }
 
 /// An absolute path without `..` under one of [`CA_ROOTS`].
-fn visible_ca(path: &Path) -> bool {
+pub(crate) fn visible_ca(path: &Path) -> bool {
     let clean = path
         .components()
         .all(|part| matches!(part, Component::RootDir | Component::Normal(_)));

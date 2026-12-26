@@ -64,6 +64,21 @@ pub enum Request {
         #[serde(default)]
         worktree_base: Option<String>,
     },
+    /// Install, update or remove the engine `engine` (a catalog id with a nixpkgs attribute) in
+    /// the agent's Nix profile. The reply is preceded by `{"progress":"<line>"}` lines.
+    Engine {
+        engine: String,
+        action: EngineAction,
+    },
+}
+
+/// What an `engine` request does.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum EngineAction {
+    Install,
+    Update,
+    Remove,
 }
 
 /// Start a holder for `session` that runs `engine_argv` in the sandbox.

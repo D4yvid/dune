@@ -45,6 +45,9 @@ pub struct HolderHandle {
     pub cwd: PathBuf,
 }
 
+/// What an engine operation does (the launcher's own type).
+pub type EngineAction = dune_launcher::protocol::EngineAction;
+
 /// A new worktree of a session.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct WorktreeHandle {
@@ -158,6 +161,26 @@ pub trait Spawner: Send + Sync + Debug {
         Box::pin(async {
             Err(SpawnError::NotAvailable(
                 "this spawner cannot merge worktrees".to_owned(),
+            ))
+        })
+    }
+
+    /// Whether this spawner installs, updates and removes engines (only the launcher does).
+    fn manages_engines(&self) -> bool {
+        false
+    }
+
+    /// Installs, updates or removes `engine` (a catalog id), sending the lines the installer
+    /// prints on `progress` (capacity 64; a full channel drops the line, progress is best effort). The default cannot.
+    fn engine_action<'a>(
+        &'a self,
+        _engine: &'a str,
+        _action: EngineAction,
+        _progress: tokio::sync::mpsc::Sender<String>,
+    ) -> SpawnFuture<'a, ()> {
+        Box::pin(async {
+            Err(SpawnError::NotAvailable(
+                "engine install needs the launcher".to_owned(),
             ))
         })
     }

@@ -139,7 +139,10 @@ impl SandboxSpec {
 /// The agent's `PATH`: its own Nix profile, then the system-wide one.
 pub fn agent_path(agent_user: &str) -> String {
     format!(
-        "/nix/var/nix/profiles/per-user/{agent_user}/profile/bin:/nix/var/nix/profiles/default/bin"
+        "{}:/nix/var/nix/profiles/default/bin",
+        crate::engines::agent_profile(agent_user)
+            .join("bin")
+            .display()
     )
 }
 

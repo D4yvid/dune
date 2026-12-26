@@ -6,6 +6,8 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::Duration;
 
+use dune_launcher::engines::{PROFILES_ROOT, profile_in};
+
 use crate::agents::{SessionTimings, Spawner};
 use crate::limits::Limits;
 
@@ -60,6 +62,8 @@ pub struct ServiceConfig {
     /// Serve refuses to start when the MCP socket cannot open (set with the launcher, where
     /// agents are sandboxed and need it); otherwise the failure is logged.
     pub mcp_required: bool,
+    /// Where Nix keeps its profiles; the agent's profile under it lists the installed engines.
+    pub profiles_root: PathBuf,
 }
 
 impl Default for ServiceConfig {
@@ -71,11 +75,18 @@ impl Default for ServiceConfig {
             mcp_max_connections: MCP_MAX_CONNECTIONS,
             mcp_handshake: MCP_HANDSHAKE,
             mcp_required: false,
+            profiles_root: PathBuf::from(PROFILES_ROOT),
         }
     }
 }
 
 impl ServiceConfig {
+    /// The agent user's Nix profile: `<profiles_root>/per-user/<agent_user>/profile`.
+    #[must_use]
+    pub fn agent_profile(&self) -> PathBuf {
+        profile_in(&self.profiles_root, &self.agent_user)
+    }
+
     /// The MCP socket path: the configured one, else `mcp.sock` in `data_dir`.
     #[must_use]
     pub fn socket_path(&self, data_dir: &Path) -> PathBuf {

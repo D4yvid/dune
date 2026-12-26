@@ -5,18 +5,23 @@ use std::path::Path;
 use std::sync::Arc;
 use std::time::Duration;
 
+use serde_json::json;
 use tokio::io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader};
 use tokio::net::{UnixListener, UnixStream};
+use tokio::sync::mpsc;
 
 use crate::delete::{SESSIONS, delete_session};
+use crate::engines::install::engine_op;
 use crate::fsremove::remove_tree;
-use crate::protocol::{ErrorCode, Reply, Request, decode_request};
+use crate::protocol::{EngineAction, ErrorCode, Reply, Request, SpawnHolder, decode_request};
 use crate::worktrees::requests;
 use crate::{Context, holder, projects};
 
 /// How long a peer gets to send its request, and the longest request read.
 const REQUEST_TIMEOUT: Duration = Duration::from_secs(5);
 const REQUEST_BYTES: usize = 64 << 10;
+/// The progress lines waiting for a slow reader; more are dropped.
+const PROGRESS_QUEUE: usize = 64;
 
 /// Serves connections until the task is dropped.
 pub async fn serve(listener: UnixListener, ctx: Arc<Context>) {
@@ -43,7 +48,7 @@ pub async fn serve(listener: UnixListener, ctx: Arc<Context>) {
 async fn handle(mut stream: UnixStream, ctx: Arc<Context>) -> io::Result<()> {
     let reply = match check_peer(&stream, ctx.serve.uid) {
         Ok(()) => match read_request(&mut stream).await {
-            Ok(line) => answer(&line, ctx).await,
+            Ok(line) => answer(&line, ctx, &mut stream).await,
             Err(reply) => reply,
         },
         Err(reply) => reply,
@@ -92,23 +97,53 @@ async fn read_request(stream: &mut UnixStream) -> Result<String, Reply> {
     }
 }
 
-async fn answer(line: &str, ctx: Arc<Context>) -> Reply {
+async fn answer(line: &str, ctx: Arc<Context>, stream: &mut UnixStream) -> Reply {
     match decode_request(line.trim_end()) {
+        Ok(Request::Engine { engine, action }) => {
+            tracing::info!(op = "engine", %engine, ?action, "launcher request");
+
+            stream_engine(stream, ctx, engine, action).await
+        }
         Ok(request) => dispatch(request, ctx).await,
         Err(reply) => reply,
     }
 }
 
+/// Runs an engine operation on its own task (a peer that leaves does not stop an install half
+/// way) and writes each progress line as `{"progress":"<line>"}`; the reply is the caller's.
+async fn stream_engine(
+    stream: &mut UnixStream,
+    ctx: Arc<Context>,
+    engine: String,
+    action: EngineAction,
+) -> Reply {
+    let (progress, mut lines) = mpsc::channel(PROGRESS_QUEUE);
+    let task = tokio::spawn(async move { engine_op(&ctx, &engine, action, progress).await });
+    let mut writing = true;
+
+    while let Some(line) = lines.recv().await {
+        let sent = json!({ "progress": line }).to_string();
+
+        if writing
+            && stream
+                .write_all(format!("{sent}\n").as_bytes())
+                .await
+                .is_err()
+        {
+            writing = false;
+        }
+    }
+
+    task.await
+        .unwrap_or_else(|error| Reply::failed(format!("the engine task failed: {error}")))
+}
+
 /// Runs one decoded request.
 pub async fn dispatch(request: Request, ctx: Arc<Context>) -> Reply {
-    tracing::info!(op = op_name(&request), "launcher request");
+    log_request(&request);
 
     match request {
-        Request::SpawnHolder(spawn) => {
-            tokio::task::spawn_blocking(move || holder::spawn_holder(&ctx, &spawn))
-                .await
-                .unwrap_or_else(|error| Reply::failed(format!("the spawn task failed: {error}")))
-        }
+        Request::SpawnHolder(spawn) => spawn_holder(ctx, spawn).await,
         Request::CreateProject { name } => projects::create(&ctx, &name).await,
         Request::CloneProject { name, url } => projects::clone(&ctx, &name, &url).await,
         Request::ImportProject { path } => import(ctx, &path).await,
@@ -129,7 +164,25 @@ pub async fn dispatch(request: Request, ctx: Arc<Context>) -> Reply {
             project,
             worktree_base,
         } => delete_session(&ctx, &session, project.as_deref(), worktree_base.as_deref()).await,
+        Request::Engine { engine, action } => unstreamed_engine(&ctx, &engine, action).await,
     }
+}
+
+fn log_request(request: &Request) {
+    tracing::info!(op = op_name(request), "launcher request");
+}
+
+async fn spawn_holder(ctx: Arc<Context>, spawn: SpawnHolder) -> Reply {
+    tokio::task::spawn_blocking(move || holder::spawn_holder(&ctx, &spawn))
+        .await
+        .unwrap_or_else(|error| Reply::failed(format!("the spawn task failed: {error}")))
+}
+
+/// An engine operation with no peer to stream to: the progress lines go nowhere.
+async fn unstreamed_engine(ctx: &Context, engine: &str, action: EngineAction) -> Reply {
+    let (progress, _) = mpsc::channel(1);
+
+    engine_op(ctx, engine, action, progress).await
 }
 
 /// Stops the holder of `session`; with `remove`, its session dir goes too (unless a spawn for it
@@ -181,5 +234,6 @@ fn op_name(request: &Request) -> &'static str {
         Request::CreateWorktree { .. } => "create_worktree",
         Request::MergeWorktree { .. } => "merge_worktree",
         Request::DeleteSession { .. } => "delete_session",
+        Request::Engine { .. } => "engine",
     }
 }

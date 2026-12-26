@@ -41,6 +41,8 @@ pub enum Reply {
     Deleted {
         kept_branch: bool,
     },
+    /// The end of an `engine` request that worked.
+    Done,
     Error {
         error: ErrorCode,
         message: String,
@@ -77,6 +79,7 @@ struct RawReply {
     warnings: Vec<String>,
     merge: Option<MergeOutcome>,
     deleted: Option<bool>,
+    done: Option<bool>,
     #[serde(default)]
     kept_branch: bool,
     error: Option<ErrorCode>,
@@ -123,6 +126,7 @@ impl Reply {
             Self::Deleted { kept_branch } => {
                 json!({"ok": true, "deleted": true, "kept_branch": kept_branch})
             }
+            Self::Done => json!({"ok": true, "done": true}),
             Self::Error { error, message } => {
                 json!({"ok": false, "error": error, "message": message})
             }
@@ -180,6 +184,11 @@ impl Reply {
                 kept_branch,
                 ..
             } => Ok(Self::Deleted { kept_branch }),
+            RawReply {
+                ok: true,
+                done: Some(true),
+                ..
+            } => Ok(Self::Done),
             _ => Err(format!("bad launcher reply: {line}")),
         }
     }

@@ -75,7 +75,10 @@ pub async fn read_head(stream: Option<impl AsyncRead + Unpin>, cap: usize) -> Ve
 }
 
 /// Calls `take` with each chunk read from `stream`, until its end or a read error.
-async fn for_each_chunk(stream: Option<impl AsyncRead + Unpin>, mut take: impl FnMut(&[u8])) {
+pub(crate) async fn for_each_chunk(
+    stream: Option<impl AsyncRead + Unpin>,
+    mut take: impl FnMut(&[u8]),
+) {
     let Some(mut stream) = stream else {
         return;
     };

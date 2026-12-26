@@ -41,6 +41,66 @@ pub async fn exchange(mut stream: UnixStream, request: &Request) -> io::Result<R
     read_reply(stream).await
 }
 
+/// The longest line `send_streaming` reads, a progress line or the reply.
+const STREAM_LINE_BYTES: usize = 4 << 10;
+
+#[derive(serde::Deserialize)]
+struct ProgressLine {
+    progress: String,
+}
+
+/// Sends `request` and reads the lines the launcher streams: each `{"progress":"<line>"}` goes to
+/// `on_progress`, and the first other line is the reply. Each line is capped (a longer one is an
+/// `InvalidData` error), not the stream: an install prints for as long as it runs. Callers set
+/// their own deadline.
+pub async fn send_streaming(
+    socket: &Path,
+    request: &Request,
+    mut on_progress: impl FnMut(String),
+) -> io::Result<Reply> {
+    let mut stream = UnixStream::connect(socket).await?;
+
+    stream
+        .write_all(format!("{}\n", request.to_line()).as_bytes())
+        .await?;
+
+    let mut reader = BufReader::new(stream);
+
+    loop {
+        let line = read_capped_line(&mut reader).await?;
+
+        match serde_json::from_str::<ProgressLine>(&line) {
+            Ok(progress) => on_progress(progress.progress),
+            Err(_) => return Reply::decode(&line).map_err(io::Error::other),
+        }
+    }
+}
+
+/// One line without its newline, at most [`STREAM_LINE_BYTES`] long.
+async fn read_capped_line(reader: &mut BufReader<UnixStream>) -> io::Result<String> {
+    let cap = u64::try_from(STREAM_LINE_BYTES + 1).unwrap_or(u64::MAX);
+    let mut bytes = Vec::new();
+    let read = (&mut *reader)
+        .take(cap)
+        .read_until(b'\n', &mut bytes)
+        .await?;
+
+    if read == 0 {
+        return Err(io::Error::from(io::ErrorKind::UnexpectedEof));
+    }
+
+    if bytes.len() > STREAM_LINE_BYTES && bytes.last() != Some(&b'\n') {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidData,
+            "a launcher line is longer than 4 KiB",
+        ));
+    }
+
+    String::from_utf8(bytes)
+        .map(|line| line.trim_end().to_owned())
+        .map_err(|error| io::Error::new(io::ErrorKind::InvalidData, error))
+}
+
 async fn read_reply(stream: UnixStream) -> io::Result<Reply> {
     let mut line = String::new();
     let read = BufReader::new(stream.take(REPLY_BYTES))

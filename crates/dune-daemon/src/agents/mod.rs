@@ -18,6 +18,9 @@ mod direct_impl;
 mod direct_run;
 mod direct_work;
 mod dispatch;
+mod engine_info;
+mod engine_progress;
+pub(crate) mod engines;
 mod events;
 mod holder_pids;
 mod ids;
@@ -59,6 +62,7 @@ pub use launcher::LauncherSpawner;
 pub use manager::{SessionManager, SessionTimings};
 pub(crate) use revive::reattach_all;
 pub use spawner::{
-    HolderHandle, HolderRequest, MergeOutcome, SpawnError, SpawnFuture, Spawner, WorktreeHandle,
+    EngineAction, HolderHandle, HolderRequest, MergeOutcome, SpawnError, SpawnFuture, Spawner,
+    WorktreeHandle,
 };
 pub(crate) use wake::wake_session;

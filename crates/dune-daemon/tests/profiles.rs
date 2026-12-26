@@ -261,7 +261,6 @@ async fn the_new_commands_are_not_available_yet() {
         Command::SessionDelete {
             session_id: "s".to_owned(),
         },
-        Command::EngineAvailable,
         Command::ProcessList {
             view: dune_proto::model::process::ProcessView::Live,
         },

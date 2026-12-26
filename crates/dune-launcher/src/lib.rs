@@ -9,6 +9,7 @@ use std::path::PathBuf;
 
 pub mod client;
 pub mod delete;
+pub mod engines;
 #[cfg(feature = "test-support")]
 pub mod guard_check;
 pub mod policy;
@@ -32,6 +33,7 @@ mod reaper;
 mod serve_spec;
 mod start;
 
+pub use engines::EngineSlot;
 pub use fsdirs::read_small;
 pub use fsremove::remove_tree;
 pub use holders::{Holders, Pending};
@@ -67,4 +69,12 @@ pub struct Context {
     pub git: PathBuf,
     pub holders: Holders,
     pub pending: Pending,
+    /// `nix`, resolved at start from root's `PATH`.
+    pub nix: PathBuf,
+    /// The pinned nixpkgs every Nix command uses (`github:NixOS/nixpkgs/<revision>`).
+    pub nixpkgs: String,
+    /// Where Nix keeps its profiles (`/nix/var/nix/profiles`).
+    pub profiles_root: PathBuf,
+    /// One engine operation runs at a time.
+    pub engine_slot: EngineSlot,
 }

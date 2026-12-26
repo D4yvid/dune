@@ -219,14 +219,14 @@ pub async fn run_child(
     ))
 }
 
-fn exit_code(status: ExitStatus) -> i32 {
+pub(crate) fn exit_code(status: ExitStatus) -> i32 {
     status
         .code()
         .or_else(|| status.signal().map(|signal| signal.saturating_add(128)))
         .unwrap_or(-1)
 }
 
-fn kill_group(pid: Option<u32>) {
+pub(crate) fn kill_group(pid: Option<u32>) {
     if let Some(pid) = pid
         && let Err(error) = dune_acp::process::kill_group(pid)
     {

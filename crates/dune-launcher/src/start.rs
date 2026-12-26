@@ -11,6 +11,7 @@ use std::sync::Arc;
 use rustix::fs::{Gid, Uid};
 use tokio::net::UnixListener;
 
+use crate::engines::{EngineSlot, PROFILES_ROOT, check_nixpkgs};
 use crate::gitargs::unaudited_git_warning;
 use crate::policy::{check_users, root_is_host_root};
 use crate::supervise::{ServeSpec, StopSignal, check_serve_args, serve_home};
@@ -28,6 +29,8 @@ pub struct LauncherConfig {
     pub dune_bin: PathBuf,
     /// The folder of the daemon's MCP socket (`/run/dune-mcp`), made for serve and the agents.
     pub mcp_dir: PathBuf,
+    /// The nixpkgs revision of every Nix command (`github:NixOS/nixpkgs/<40 hex digits>`).
+    pub nixpkgs: String,
     /// Serve's `HOME` (`$DUNE_DATA_DIR`).
     pub data_dir: Option<PathBuf>,
     /// Arguments for `dune serve`.
@@ -37,11 +40,16 @@ pub struct LauncherConfig {
 /// The name of the daemon's MCP socket inside the MCP folder.
 const MCP_SOCKET: &str = "mcp.sock";
 
+/// Where `nix` is when root's `PATH` has none (the system-wide profile of the Docker image).
+const NIX_FALLBACK: &str = "/nix/var/nix/profiles/default/bin/nix";
+
 const HOST_ROOT_WARNING: &str = "container root is host root: /proc/sys is writable from the \
     container; use rootless Docker or userns-remap (docs/adr/0001-agent-sandbox-in-docker.md)";
 
 /// Runs the launcher until SIGTERM or SIGINT.
 pub async fn run(config: LauncherConfig) -> io::Result<()> {
+    check_nixpkgs(&config.nixpkgs).map_err(io::Error::other)?;
+
     if !rustix::process::geteuid().is_root() {
         return Err(io::Error::other("the launcher must run as root"));
     }
@@ -145,6 +153,10 @@ fn context(config: &LauncherConfig, passwd: &str) -> io::Result<Context> {
         git: program(&path, "git")?,
         holders: Holders::default(),
         pending: Pending::default(),
+        nix: find_program(&path, "nix").unwrap_or_else(|| PathBuf::from(NIX_FALLBACK)),
+        nixpkgs: config.nixpkgs.clone(),
+        profiles_root: PathBuf::from(PROFILES_ROOT),
+        engine_slot: EngineSlot::default(),
     })
 }
 

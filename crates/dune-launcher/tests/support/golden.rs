@@ -47,6 +47,10 @@ pub fn launcher_context() -> Context {
         bwrap: PathBuf::from("/usr/bin/bwrap"),
         sh: PathBuf::from("/bin/sh"),
         git: PathBuf::from("/nix/var/nix/profiles/default/bin/git"),
+        nix: PathBuf::from("/nix/var/nix/profiles/default/bin/nix"),
+        nixpkgs: dune_launcher::engines::DEFAULT_NIXPKGS.to_owned(),
+        profiles_root: PathBuf::from(dune_launcher::engines::PROFILES_ROOT),
+        engine_slot: dune_launcher::engines::EngineSlot::default(),
         holders: Holders::default(),
         pending: Pending::default(),
     }

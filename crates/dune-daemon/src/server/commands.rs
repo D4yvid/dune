@@ -5,7 +5,7 @@ use dune_proto::{Command, CommandFrame, Device, ErrorCode, ErrorData, Event, Rep
 use dune_store::{StoreError, devices};
 
 use super::SharedState;
-use crate::agents::{manager, profiles, projects};
+use crate::agents::{engines, manager, profiles, projects};
 use crate::hub::now_ms;
 
 pub(crate) const NOT_YET: &str = "this command is not available yet";
@@ -55,6 +55,9 @@ pub(crate) fn waits(command: &Command) -> bool {
             | Command::SessionMerge { .. }
             | Command::SessionTranscript { .. }
             | Command::PermissionAnswer { .. }
+            | Command::EngineInstall { .. }
+            | Command::EngineUpdate { .. }
+            | Command::EngineRemove { .. }
     )
 }
 
@@ -99,6 +102,10 @@ async fn execute(state: &SharedState, command: Command) -> Result<Reply, Failure
         Command::EngineProfileAdd { .. } | Command::EngineProfileList => {
             profiles::handle(state, command).await
         }
+        Command::EngineAvailable
+        | Command::EngineInstall { .. }
+        | Command::EngineUpdate { .. }
+        | Command::EngineRemove { .. } => engines::handle(state, command).await,
         Command::SessionStart { .. }
         | Command::SessionPrompt { .. }
         | Command::SessionSteer { .. }
@@ -115,10 +122,6 @@ async fn execute(state: &SharedState, command: Command) -> Result<Reply, Failure
         Command::SessionSwitchProfile { .. }
         | Command::ProjectInit { .. }
         | Command::ProjectEnvBuild { .. }
-        | Command::EngineAvailable
-        | Command::EngineInstall { .. }
-        | Command::EngineUpdate { .. }
-        | Command::EngineRemove { .. }
         | Command::ProcessList { .. }
         | Command::UsageSubscribe { .. }
         | Command::UsageUnsubscribe { .. }
