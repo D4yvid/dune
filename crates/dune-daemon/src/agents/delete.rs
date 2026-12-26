@@ -6,7 +6,6 @@ use dune_launcher::policy::worktree_branch;
 use dune_proto::{ErrorCode, Event, Reply};
 use dune_store::{projects, sessions};
 
-use super::connect::Cancel;
 use super::manager::DELETING;
 use super::plan::worktree_base;
 use super::projects::{spawn_failure, unavailable};
@@ -18,14 +17,12 @@ use crate::server::{Failure, SharedState};
 /// retry works.
 pub(super) async fn delete(state: &SharedState, id: &str) -> Result<Reply, Failure> {
     let spawner = state.spawner.as_deref().ok_or_else(unavailable)?;
-    let _marked = state
+    // Read first: an unknown id or a store error fails before anything is marked or raised.
+    let (row, _) = stored(state, id).await?;
+    let mut marked = state
         .sessions
         .begin_delete(id)
         .ok_or_else(|| Failure::new(ErrorCode::Conflict, DELETING))?;
-    // A start still in flight (even one a close gave up on) cleans up everything it makes.
-    state.sessions.cancel_start(id, Cancel::Delete);
-
-    let (row, _) = stored(state, id).await?;
 
     let base = worktree_base(&row);
     let project = project_folder(state, row.project_id).await?;
@@ -46,6 +43,7 @@ pub(super) async fn delete(state: &SharedState, id: &str) -> Result<Reply, Failu
     }
 
     forget(state, id).await?;
+    marked.commit();
 
     Ok(Reply::Ok)
 }

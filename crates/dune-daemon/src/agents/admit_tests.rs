@@ -3,6 +3,7 @@
 use dune_proto::ErrorCode;
 use tokio::sync::mpsc;
 
+use super::connect::Cancel;
 use super::manager::{Ops, SessionManager, SessionTimings};
 
 fn task() -> Ops {
@@ -41,4 +42,34 @@ fn a_task_made_before_the_mark_is_there_for_the_delete_to_close() {
 
     assert!(manager.lookup("s_1").is_some());
     assert!(manager.begin_delete("s_1").is_none());
+}
+
+#[test]
+fn marking_a_session_flags_its_start_and_a_failed_delete_puts_it_back() {
+    let manager = SessionManager::new(SessionTimings::default());
+    let start = manager.begin_start("s_1");
+
+    // Marked implies flagged.
+    let mark = manager.begin_delete("s_1").unwrap();
+
+    assert_eq!(start.cancel.get(), Cancel::Delete);
+
+    // The delete failed: the session stays, so does its start.
+    drop(mark);
+
+    assert_eq!(start.cancel.get(), Cancel::No);
+
+    // What was raised before is kept, and a committed delete keeps its flag.
+    start.cancel.raise(Cancel::Close);
+
+    drop(manager.begin_delete("s_1").unwrap());
+
+    assert_eq!(start.cancel.get(), Cancel::Close);
+
+    let mut mark = manager.begin_delete("s_1").unwrap();
+
+    mark.commit();
+    drop(mark);
+
+    assert_eq!(start.cancel.get(), Cancel::Delete);
 }

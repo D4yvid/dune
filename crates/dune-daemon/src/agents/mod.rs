@@ -4,7 +4,10 @@
 #[cfg(test)]
 mod admit_tests;
 mod connect;
+#[cfg(test)]
+mod connect_tests;
 mod delete;
+mod delete_mark;
 mod direct;
 mod direct_fs;
 mod direct_git;

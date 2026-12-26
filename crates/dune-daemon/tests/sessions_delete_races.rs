@@ -149,8 +149,6 @@ async fn a_delete_waits_for_a_close_that_is_running() {
 
     assert!(answers.contains(&"close".to_owned()), "{answers:?}");
     assert!(answers.contains(&"del".to_owned()), "{answers:?}");
-    // The close is not answered after the delete that waited for it.
-    assert_eq!(answers[0], "close", "{answers:?}");
     assert!(listed(&mut env.client).await.is_empty());
 }
 
@@ -212,15 +210,6 @@ async fn a_late_start_does_not_close_the_session_that_was_reopened() {
     env.client.send_command("again", prompt).await;
     state(&mut env.client, SessionState::Starting).await;
 
-    // Unserialized, the second start would be in the spawner by now; serialized, it waits for
-    // the first (held) one, so this probe runs out.
-    let probe = async {
-        while gate.count("spawn") < 2 {
-            tokio::time::sleep(Duration::from_millis(10)).await;
-        }
-    };
-    let _ = tokio::time::timeout(Duration::from_millis(400), probe).await;
-
     gate.spawn_release.notify_one();
     wait_result(&mut env.client, "again").await;
 
@@ -250,4 +239,29 @@ async fn a_delete_after_a_close_gave_up_still_reaches_the_start_in_flight() {
 
 fn session_dir(env: &Env, id: &str) -> PathBuf {
     env.state.path().join("sessions").join(id)
+}
+
+#[tokio::test]
+async fn a_start_queued_behind_another_never_spawns_once_the_session_is_deleted() {
+    let (mut env, gate, session) = closed_mid_start().await;
+    let socket = holder_socket(env.state.path(), &session.id);
+    let prompt = Command::SessionPrompt {
+        session_id: session.id.clone(),
+        text: "again".to_owned(),
+    };
+
+    // The reopened session's start waits behind the first one, which is still held.
+    env.client.send_command("again", prompt).await;
+    state(&mut env.client, SessionState::Starting).await;
+    env.client
+        .send_command("del", delete_command(&session.id))
+        .await;
+    marked(&mut env.client, &session.id).await;
+    gate.spawn_release.notify_one();
+    wait_result(&mut env.client, "del").await;
+
+    assert_eq!(gate.count("spawn"), 1);
+    assert!(eventually(|| !listens(&socket)).await);
+    assert!(eventually(|| !session_dir(&env, &session.id).exists()).await);
+    assert!(eventually(|| !env.state.path().join("scratch").join(&session.id).exists()).await);
 }

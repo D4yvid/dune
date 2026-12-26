@@ -10,6 +10,7 @@ use dune_proto::ErrorCode;
 use tokio::sync::{mpsc, oneshot};
 
 use super::connect::Cancel;
+use super::delete_mark::Deleting;
 use super::revive;
 pub(crate) use super::routes::handle;
 use super::session::{Actor, Op, Seed};
@@ -74,19 +75,7 @@ pub struct SessionManager {
     timings: SessionTimings,
     /// Sessions being deleted: none gets a task, a prompt or a re-attach meanwhile.
     deleting: Mutex<HashSet<String>>,
-    starts: Starts,
-}
-
-/// Marks a session as being deleted until it is dropped.
-pub(super) struct Deleting<'a> {
-    manager: &'a SessionManager,
-    id: String,
-}
-
-impl Drop for Deleting<'_> {
-    fn drop(&mut self) {
-        self.manager.marked().remove(&self.id);
-    }
+    pub(super) starts: Starts,
 }
 
 impl SessionManager {
@@ -101,7 +90,7 @@ impl SessionManager {
         }
     }
 
-    fn marked(&self) -> std::sync::MutexGuard<'_, HashSet<String>> {
+    pub(super) fn marked(&self) -> std::sync::MutexGuard<'_, HashSet<String>> {
         self.deleting.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
@@ -111,10 +100,13 @@ impl SessionManager {
         // now, and none is created after it.
         let _live = self.live();
 
-        self.marked().insert(id.to_owned()).then(|| Deleting {
-            manager: self,
-            id: id.to_owned(),
-        })
+        if !self.marked().insert(id.to_owned()) {
+            return None;
+        }
+
+        // Marked implies flagged: a start in flight, even one whose task has gone, cleans up
+        // everything it makes.
+        Some(Deleting::new(self, id, self.starts.raise_delete(id)))
     }
 
     /// Registers a start of `id`'s agent (see [`Starts`]).

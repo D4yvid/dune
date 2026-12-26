@@ -148,6 +148,10 @@ impl Spawner for LauncherSpawner {
         })
     }
 
+    fn delete_limit(&self) -> Duration {
+        DELETE_LIMIT
+    }
+
     fn projects_root(&self) -> Option<&Path> {
         Some(&self.projects_root)
     }

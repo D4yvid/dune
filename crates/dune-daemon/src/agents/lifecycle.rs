@@ -7,7 +7,7 @@ use dune_store::sessions;
 use tokio::sync::mpsc::error::SendError;
 use tokio::time::Instant;
 
-use super::connect::{Cancel, Conn, ConnectError, close_session, connect, stop_holder};
+use super::connect::{Cancel, Conn, ConnectError, close_session, start_agent, stop_holder};
 use super::events::exit_report;
 use super::projects::{spawn_failure, unavailable};
 use super::session::{Actor, Answer, Closing, Flow, Inner, Link, Up, Waiting};
@@ -40,18 +40,10 @@ impl Actor {
 
         let (generation, inner) = (self.generation, self.inner.clone());
         let mut start = app.sessions.begin_start(&self.row.id);
-        let cancel = start.cancel.clone();
 
         tokio::spawn(async move {
-            // The earlier start of this session, if one is still in flight, settles first.
-            start.after_previous().await;
-
-            // A task that ended, or a close that began, cancels the connect.
-            let result = connect(spawner, plan, || match cancel.get() {
-                Cancel::No if inner.is_closed() => Cancel::Close,
-                other => other,
-            })
-            .await;
+            // A task that ended, or a close that began, cancels the start.
+            let result = start_agent(spawner, plan, &mut start, || inner.is_closed()).await;
             let sent = inner.send(Inner::Connected { generation, result });
 
             if let Err(SendError(Inner::Connected {

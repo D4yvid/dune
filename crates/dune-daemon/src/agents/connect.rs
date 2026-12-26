@@ -10,6 +10,7 @@ use dune_acp::client::{AcpClient, AcpError, AcpEvent};
 use serde_json::Value;
 use tokio::sync::mpsc::UnboundedReceiver;
 
+use super::starts::Start;
 use super::{HolderHandle, HolderRequest, SpawnError, SpawnFuture, Spawner};
 
 /// How long the agent gets to answer `initialize` and `session/new`.
@@ -32,28 +33,43 @@ pub(super) enum Cancel {
     Delete,
 }
 
+impl Cancel {
+    fn code(self) -> u8 {
+        match self {
+            Self::No => 0,
+            Self::Close => 1,
+            Self::Delete => 2,
+        }
+    }
+
+    fn of(code: u8) -> Self {
+        match code {
+            0 => Self::No,
+            1 => Self::Close,
+            _ => Self::Delete,
+        }
+    }
+}
+
 /// The cancel state shared between a session task and its connect.
 #[derive(Clone, Debug, Default)]
 pub(super) struct CancelFlag(Arc<AtomicU8>);
 
 impl CancelFlag {
-    /// Raises the state: a delete is never lowered to a close.
-    pub fn raise(&self, cancel: Cancel) {
-        let code = match cancel {
-            Cancel::No => 0,
-            Cancel::Close => 1,
-            Cancel::Delete => 2,
-        };
+    /// Raises the state (a delete is never lowered to a close); returns what it was.
+    pub fn raise(&self, cancel: Cancel) -> Cancel {
+        Cancel::of(self.0.fetch_max(cancel.code(), Ordering::SeqCst))
+    }
 
-        self.0.fetch_max(code, Ordering::SeqCst);
+    /// Sets `to` only while the state is still `from`.
+    pub fn replace(&self, from: Cancel, to: Cancel) {
+        let _ = self
+            .0
+            .compare_exchange(from.code(), to.code(), Ordering::SeqCst, Ordering::SeqCst);
     }
 
     pub fn get(&self) -> Cancel {
-        match self.0.load(Ordering::SeqCst) {
-            0 => Cancel::No,
-            1 => Cancel::Close,
-            _ => Cancel::Delete,
-        }
+        Cancel::of(self.0.load(Ordering::SeqCst))
     }
 }
 
@@ -84,11 +100,54 @@ pub(super) enum ConnectError {
     Agent(String),
 }
 
+/// Brings the agent up for `start`: after the earlier start of the session has settled (bounded),
+/// unless this one was cancelled meanwhile; a cancelled start never spawns. A delete still asks
+/// the spawner to clear what the earlier start left (its scratch dir, say). `closed` tells
+/// that the session task is gone.
+pub(super) async fn start_agent(
+    spawner: Arc<dyn Spawner>,
+    plan: Plan,
+    start: &mut Start,
+    closed: impl Fn() -> bool,
+) -> Result<Conn, ConnectError> {
+    start
+        .after_previous()
+        .await
+        .map_err(|stuck| ConnectError::Agent(stuck.to_string()))?;
+
+    let flag = start.cancel.clone();
+    let cancelled = || match flag.get() {
+        Cancel::No if closed() => Cancel::Close,
+        other => other,
+    };
+
+    match cancelled() {
+        Cancel::No => connect(spawner, plan, cancelled).await,
+        Cancel::Close => Err(cancelled_start()),
+        Cancel::Delete => {
+            let (project, base) = (&plan.request.project, &plan.worktree_base);
+
+            delete_session(
+                spawner.as_ref(),
+                &plan.request.session,
+                (project.as_deref(), base.as_deref()),
+            )
+            .await;
+
+            Err(cancelled_start())
+        }
+    }
+}
+
+fn cancelled_start() -> ConnectError {
+    ConnectError::Agent("the start was cancelled".to_owned())
+}
+
 /// Brings the agent up. `cancelled` is asked once the holder runs: a start nobody waits for any
 /// more cleans up after itself (a close stops the holder and removes its session dir; a delete
 /// removes everything) instead of opening a session, even when it settles after the close gave
 /// up waiting.
-pub(super) async fn connect(
+async fn connect(
     spawner: Arc<dyn Spawner>,
     plan: Plan,
     cancelled: impl Fn() -> Cancel,
@@ -105,7 +164,7 @@ pub(super) async fn connect(
         Cancel::Close => {
             close_session(spawner.as_ref(), &session).await;
 
-            return Err(ConnectError::Agent("the start was cancelled".to_owned()));
+            return Err(cancelled_start());
         }
         Cancel::Delete => {
             delete_session(
@@ -115,7 +174,7 @@ pub(super) async fn connect(
             )
             .await;
 
-            return Err(ConnectError::Agent("the start was cancelled".to_owned()));
+            return Err(cancelled_start());
         }
     }
 
@@ -153,13 +212,13 @@ pub(super) async fn connect(
 
 /// Stops the holder of `session` through the spawner, for at most [`KILL_LIMIT`].
 pub(super) async fn stop_holder(spawner: &dyn Spawner, session: &str) {
-    bounded(session, "stop", spawner.kill_holder(session)).await;
+    bounded(session, "stop", KILL_LIMIT, spawner.kill_holder(session)).await;
 }
 
 /// Stops the holder of the closed `session` and removes its session dir through the spawner,
 /// for at most [`KILL_LIMIT`].
 pub(super) async fn close_session(spawner: &dyn Spawner, session: &str) {
-    bounded(session, "close", spawner.close_session(session)).await;
+    bounded(session, "close", KILL_LIMIT, spawner.close_session(session)).await;
 }
 
 /// Deletes the closed `session` for good: `(project folder, worktree base)` as the spawner takes
@@ -176,12 +235,13 @@ pub(super) async fn delete_session(
             .map(drop)
     });
 
-    bounded(session, "delete", call).await;
+    // A delete runs git steps (up to the spawner's own limit): it is not cut at the kill limit.
+    bounded(session, "delete", spawner.delete_limit(), call).await;
 }
 
-/// Runs the spawner call `call`, to `what` the holder of `session`, for at most [`KILL_LIMIT`].
-async fn bounded(session: &str, what: &str, call: SpawnFuture<'_, ()>) {
-    match tokio::time::timeout(KILL_LIMIT, call).await {
+/// Runs the spawner call `call`, to `what` the holder of `session`, for at most `limit`.
+async fn bounded(session: &str, what: &str, limit: Duration, call: SpawnFuture<'_, ()>) {
+    match tokio::time::timeout(limit, call).await {
         Ok(Ok(())) => {}
         Ok(Err(error)) => tracing::error!(%error, %session, "cannot {what} the holder"),
         Err(_) => tracing::error!(%session, "cannot {what} the holder: timed out"),

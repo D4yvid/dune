@@ -93,6 +93,12 @@ pub trait Spawner: Send + Sync + Debug {
         })
     }
 
+    /// The longest a [`Spawner::delete_session`] may take: up to six git steps and the folder
+    /// removal.
+    fn delete_limit(&self) -> std::time::Duration {
+        std::time::Duration::from_secs(780)
+    }
+
     /// The folder projects live in, when this process knows it: client messages show it as
     /// `<projects>`.
     fn projects_root(&self) -> Option<&Path>;
