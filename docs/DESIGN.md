@@ -580,6 +580,8 @@ API: `onboarding.state`, `onboarding.claim`, `engine.available|install|remove`, 
 
 Frontend track runs in parallel from milestone 1, against the API.
 
+`docs/ROADMAP.md` orders the work: stage A (dune usable), then these milestones as stage B blocks, and the rules that keep the code organised while they land.
+
 ## 26.1 Future work (not scheduled)
 
 - **Distributed reverse engineering**: integrate RE tools (radare2 first; others such as Ghidra headless later) directly into dune, and split one analysis across several node machines at once. Example: analyze a large binary with radare2 on 8 machines, each taking a share of the functions/sections, with results merged into the project's codegraph and rename map (§16). Builds on node machines (§13), task terminals (§13.1) and the codegraph. Needs its own design when it is scheduled.
