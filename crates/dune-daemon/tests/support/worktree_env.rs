@@ -94,7 +94,7 @@ pub async fn after_a_pwd(client: &mut WsClient) -> Session {
 }
 
 /// A worktree session of the new project `alpha`, whose `main` tracks `*.bin` with Git LFS.
-pub async fn lfs_worktree_session(env: &mut Env) -> Session {
+pub async fn lfs_worktree_session(env: &mut Env, prompt: Option<&str>) -> Session {
     let alpha = project(&mut env.client, "alpha").await;
     let folder = env.root.path().join("alpha");
 
@@ -102,5 +102,5 @@ pub async fn lfs_worktree_session(env: &mut Env) -> Session {
     git(&folder, &["add", ".gitattributes"]);
     git(&folder, &["commit", "-q", "-m", "lfs"]);
 
-    started(&mut env.client, worktree_start(Some(&alpha), None, None)).await
+    started(&mut env.client, worktree_start(Some(&alpha), None, prompt)).await
 }

@@ -94,6 +94,11 @@ fn event_session_item() {
 }
 
 #[test]
+fn event_session_item_notice() {
+    assert_envelope_roundtrip("event-session-item-notice.json");
+}
+
+#[test]
 fn event_session_updated() {
     assert_envelope_roundtrip("event-session-updated.json");
 }

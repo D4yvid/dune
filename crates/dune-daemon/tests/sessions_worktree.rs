@@ -7,6 +7,7 @@ mod support;
 use std::path::Path;
 
 use dune_proto::model::session::WorkMode;
+use dune_proto::model::transcript::SessionItem;
 use dune_proto::{Command, ErrorCode};
 use support::sessions_env::*;
 use support::worktree_env::*;
@@ -213,8 +214,30 @@ async fn an_unknown_mode_is_a_bad_request() {
 #[tokio::test]
 async fn a_worktree_start_shows_its_checkout_warnings() {
     let mut env = env().await;
-    let session = lfs_worktree_session(&mut env).await;
+    let session = lfs_worktree_session(&mut env, None).await;
     let notice = session.notice.unwrap_or_default();
 
     assert!(notice.contains("LFS"), "{notice:?}");
+}
+
+#[tokio::test]
+async fn checkout_warnings_stay_in_the_transcript_after_a_prompt_and_a_restart() {
+    let mut env = env().await;
+    let session = lfs_worktree_session(&mut env, Some("hi")).await;
+
+    turn_end(&mut env.client).await;
+
+    // A fresh client of a restarted daemon still finds the warning.
+    let mut env = env.restart().await;
+    let notices: Vec<String> = transcript(&mut env.client, &session.id)
+        .await
+        .into_iter()
+        .filter_map(|item| match item {
+            SessionItem::Notice { text } => Some(text),
+            _ => None,
+        })
+        .collect();
+
+    assert_eq!(notices.len(), 1, "{notices:?}");
+    assert!(notices[0].contains("LFS"), "{notices:?}");
 }

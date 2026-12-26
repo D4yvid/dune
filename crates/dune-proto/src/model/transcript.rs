@@ -111,6 +111,11 @@ pub enum SessionItem {
     Compaction {
         done: bool,
     },
+    /// Something the owner should know about the session that is neither the agent's nor an
+    /// error, such as a worktree's checkout warnings. Older clients decode it as `Unknown`.
+    Notice {
+        text: String,
+    },
     /// Decode-only sentinel for a value this build does not know; render it
     /// generically. Never sent on purpose.
     #[serde(other)]

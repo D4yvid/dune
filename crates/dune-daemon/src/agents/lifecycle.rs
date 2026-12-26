@@ -150,11 +150,13 @@ impl Actor {
             tracing::error!(%error, session = %self.row.id, "cannot store the connection");
         }
 
+        let notice = self.record_start_notice();
+
         self.save(app, true).await;
         self.set_state(app, SessionState::Idle, None).await;
 
-        if let Some(notice) = self.start_notice.take() {
-            self.notice = Some(notice);
+        if notice.is_some() {
+            self.notice = notice;
             self.announce(app);
         }
 

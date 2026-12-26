@@ -163,7 +163,7 @@ async fn a_worktree_start_cancelled_by_a_delete_leaves_no_worktree() {
 #[tokio::test]
 async fn a_merge_says_that_lfs_files_stay_pointers() {
     let mut env = env().await;
-    let session = lfs_worktree_session(&mut env).await;
+    let session = lfs_worktree_session(&mut env, None).await;
     let tree = worktree(&env, "alpha", &session.id);
 
     std::fs::write(tree.join("work.txt"), "work\n").unwrap();

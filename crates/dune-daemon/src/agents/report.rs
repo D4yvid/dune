@@ -53,6 +53,18 @@ impl Actor {
         publish(app, Event::SessionUpdated(self.view()));
     }
 
+    /// The notice of the first connect (a new worktree's checkout warnings), recorded in the
+    /// transcript so it lasts (it replays and survives a restart); returned for the session's
+    /// transient notice too.
+    pub(super) fn record_start_notice(&mut self) -> Option<String> {
+        let notice = self.start_notice.take()?;
+        let changes = self.transcript.push_notice(notice.clone());
+
+        self.changed(&changes);
+
+        Some(notice)
+    }
+
     /// Items changed outside any holder line: saved, and published at the next flush.
     pub(super) fn changed(&mut self, changes: &Changes) {
         self.persist.changed(changes);

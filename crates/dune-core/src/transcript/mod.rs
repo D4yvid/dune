@@ -88,6 +88,11 @@ impl Transcript {
         self.push(SessionItem::Error { text })
     }
 
+    /// Adds a notice item: something the owner should know that is not an error.
+    pub fn push_notice(&mut self, text: String) -> Changes {
+        self.push(SessionItem::Notice { text })
+    }
+
     /// Closes the turn with the `session/prompt` response: running tools of
     /// this turn are settled, then a `TurnEnd` is pushed.
     pub fn end_turn(&mut self, result: &Value, secs: u32) -> Changes {

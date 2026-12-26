@@ -154,8 +154,10 @@ pub(crate) async fn merge_session(
 ) -> Result<MergeResult, Failure> {
     let spawner = state.spawner.as_deref().ok_or_else(unavailable)?;
     let (row, _) = stored(state, id).await?;
-    let _merging = state.sessions.begin_merge(id)?;
     let base = worktree_base(&row).ok_or_else(|| bad("only worktree sessions merge"))?;
+    let _merging = state.sessions.begin_merge(id)?;
+    // Read again under the mark: a delete that finished before it leaves no row to merge.
+    let (row, _) = stored(state, id).await?;
     let project = project_folder(state, row.project_id)
         .await?
         .ok_or_else(|| bad("the session's project is gone"))?;

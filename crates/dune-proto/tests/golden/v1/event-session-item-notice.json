@@ -1,0 +1,1 @@
+{"v":1,"seq":22,"ts":1735000000012,"type":"session.item","data":{"session_id":"s1","index":0,"item":{"kind":"notice","text":"files tracked with Git LFS are checked out as LFS pointers: git-lfs does not run here"}}}

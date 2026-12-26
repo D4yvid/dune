@@ -18,4 +18,4 @@ dropped: boolean, } | { "kind": "agent", text: string, } | { "kind": "thought", 
  * The request can no longer be answered: the agent's connection ended first. Absent in
  * older messages, which means `false`.
  */
-expired: boolean, } | { "kind": "error", text: string, } | { "kind": "turn_end", stop_reason: string, secs: number, } | { "kind": "compaction", done: boolean, };
+expired: boolean, } | { "kind": "error", text: string, } | { "kind": "turn_end", stop_reason: string, secs: number, } | { "kind": "compaction", done: boolean, } | { "kind": "notice", text: string, };
