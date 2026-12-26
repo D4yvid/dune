@@ -4,6 +4,7 @@ import type { EngineInfo } from "./EngineInfo";
 import type { EngineKind } from "./EngineKind";
 import type { ErrorData } from "./ErrorData";
 import type { InboxItem } from "./InboxItem";
+import type { InitRun } from "./InitRun";
 import type { Machine } from "./Machine";
 import type { Message } from "./Message";
 import type { ProcessUsage } from "./ProcessUsage";
@@ -16,4 +17,4 @@ import type { WorkItem } from "./WorkItem";
 /**
  * Server-to-client message wrapper; `ts` is unix milliseconds.
  */
-export type Envelope = { v: number, seq: number, ts: number, } & ({ "type": "result", "data": ResultData } | { "type": "error", "data": ErrorData } | { "type": "resync", "data": { head_seq: number, } } | { "type": "message.posted", "data": Message } | { "type": "message.seen", "data": { message_id: string, agent: string, } } | { "type": "agent.updated", "data": Agent } | { "type": "inbox.updated", "data": { items: Array<InboxItem>, } } | { "type": "work_item.updated", "data": WorkItem } | { "type": "machine.updated", "data": Machine } | { "type": "session.updated", "data": Session } | { "type": "session.item", "data": { session_id: string, index: number, item: SessionItem, } } | { "type": "session.deleted", "data": { session_id: string, } } | { "type": "engine.updated", "data": EngineInfo } | { "type": "engine.progress", "data": { engine: EngineKind, line: string, skipped: number, } } | { "type": "usage.sample", "data": { subscription_id: string, at: number, total: UsageNumbers, processes: Array<ProcessUsage>, } });
+export type Envelope = { v: number, seq: number, ts: number, } & ({ "type": "result", "data": ResultData } | { "type": "error", "data": ErrorData } | { "type": "resync", "data": { head_seq: number, } } | { "type": "message.posted", "data": Message } | { "type": "message.seen", "data": { message_id: string, agent: string, } } | { "type": "agent.updated", "data": Agent } | { "type": "inbox.updated", "data": { items: Array<InboxItem>, } } | { "type": "work_item.updated", "data": WorkItem } | { "type": "machine.updated", "data": Machine } | { "type": "session.updated", "data": Session } | { "type": "session.item", "data": { session_id: string, index: number, item: SessionItem, } } | { "type": "session.deleted", "data": { session_id: string, } } | { "type": "engine.updated", "data": EngineInfo } | { "type": "engine.progress", "data": { engine: EngineKind, line: string, skipped: number, } } | { "type": "usage.sample", "data": { subscription_id: string, at: number, total: UsageNumbers, processes: Array<ProcessUsage>, } } | { "type": "init.updated", "data": { run: InitRun, } });

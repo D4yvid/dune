@@ -5,6 +5,7 @@ use crate::error::ErrorData;
 use crate::model::channel::Message;
 use crate::model::engine::EngineInfo;
 use crate::model::inbox::InboxItem;
+use crate::model::init::InitRun;
 use crate::model::machine::Machine;
 use crate::model::process::{ProcessUsage, UsageNumbers};
 use crate::model::session::{EngineKind, Session};
@@ -66,6 +67,9 @@ pub enum Event {
         total: UsageNumbers,
         processes: Vec<ProcessUsage>,
     },
+    /// A `/init` run changed phase or specialist.
+    #[serde(rename = "init.updated")]
+    InitUpdated { run: InitRun },
     /// Decode-only sentinel for an event type this build does not know; never
     /// sent on purpose (it serializes as `{"type":"unknown"}`).
     #[serde(rename = "unknown")]

@@ -61,6 +61,11 @@ pub enum Reply {
     },
     #[serde(rename = "session.merged")]
     SessionMerged { result: MergeResult },
+    #[serde(rename = "init")]
+    Init {
+        run_id: String,
+        coordinator_session: String,
+    },
     #[serde(rename = "project.env")]
     ProjectEnv { path: String },
     #[serde(rename = "engine.available")]

@@ -5,7 +5,7 @@ use dune_proto::{Command, CommandFrame, Device, ErrorCode, ErrorData, Event, Rep
 use dune_store::{StoreError, devices};
 
 use super::SharedState;
-use crate::agents::{engines, envs, manager, profiles, projects};
+use crate::agents::{engines, envs, init, manager, profiles, projects};
 use crate::hub::now_ms;
 
 pub(crate) const NOT_YET: &str = "this command is not available yet";
@@ -59,6 +59,7 @@ pub(crate) fn waits(command: &Command) -> bool {
             | Command::EngineUpdate { .. }
             | Command::EngineRemove { .. }
             | Command::ProjectEnvBuild { .. }
+            | Command::ProjectInit { .. }
     )
 }
 
@@ -121,8 +122,11 @@ async fn execute(state: &SharedState, command: Command) -> Result<Reply, Failure
             None => Err(projects::unavailable()),
         },
         Command::ProjectEnvBuild { project_id } => envs::handle_build(state, project_id).await,
+        Command::ProjectInit { .. } => match state.spawner {
+            Some(_) => init::handle(state, command).await,
+            None => Err(projects::unavailable()),
+        },
         Command::SessionSwitchProfile { .. }
-        | Command::ProjectInit { .. }
         | Command::ProcessList { .. }
         | Command::UsageSubscribe { .. }
         | Command::UsageUnsubscribe { .. }

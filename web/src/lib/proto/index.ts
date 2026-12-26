@@ -49,3 +49,7 @@ export type { UsageScope } from "./UsageScope";
 export type { UsageNumbers } from "./UsageNumbers";
 export type { ProcessUsage } from "./ProcessUsage";
 export type { UsagePoint } from "./UsagePoint";
+export type { InitPhase } from "./InitPhase";
+export type { SpecialistState } from "./SpecialistState";
+export type { Specialist } from "./Specialist";
+export type { InitRun } from "./InitRun";

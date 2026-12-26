@@ -83,9 +83,9 @@ pub async fn start(
     tokio::spawn(async move {
         crate::agents::reattach_all(reattaching).await;
 
-        // The quota clock wakes sessions only once their tasks are back.
+        // The quota clock wakes sessions, and /init resumes its runs, only once the tasks are back.
         if let Some(release) = release {
-            let _ = release.send(());
+            release.send();
         }
     });
 

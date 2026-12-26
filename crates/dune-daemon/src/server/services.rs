@@ -4,6 +4,7 @@ use anyhow::Context;
 use tokio::sync::oneshot;
 
 use super::SharedState;
+use crate::agents::init::InitService;
 use crate::mcp::{McpService, listener};
 use crate::quota::QuotaClock;
 
@@ -11,6 +12,18 @@ use crate::quota::QuotaClock;
 pub(super) struct Services {
     _mcp: Option<McpService>,
     _quota: Option<QuotaClock>,
+    _init: Option<InitService>,
+}
+
+/// Lets the services that wait for the sessions to re-attach go on.
+pub(super) struct Release(Vec<oneshot::Sender<()>>);
+
+impl Release {
+    pub(super) fn send(self) {
+        for sender in self.0 {
+            let _ = sender.send(());
+        }
+    }
 }
 
 /// Starts the services. The MCP socket opens only when agents can run. A socket that cannot
@@ -18,28 +31,29 @@ pub(super) struct Services {
 /// logged: each `dune mcp` then reports that it has no connection (see the server log). The
 /// quota clock runs with the agents too: only they have sessions to wake.
 ///
-/// The returned sender releases the quota clock: the caller sends once the sessions are
-/// re-attached.
-pub(super) async fn start(
-    state: &SharedState,
-) -> anyhow::Result<(Services, Option<oneshot::Sender<()>>)> {
+/// The returned release lets the quota clock and the `/init` service go on: the caller sends once
+/// the sessions are re-attached.
+pub(super) async fn start(state: &SharedState) -> anyhow::Result<(Services, Option<Release>)> {
     if state.spawner.is_none() {
         let none = Services {
             _mcp: None,
             _quota: None,
+            _init: None,
         };
 
         return Ok((none, None));
     }
 
-    let (release, ready) = oneshot::channel();
-    let quota = QuotaClock::start(state, ready).await;
+    let (quota_release, quota_ready) = oneshot::channel();
+    let (init_release, init_ready) = oneshot::channel();
+    let quota = QuotaClock::start(state, quota_ready).await;
     let services = Services {
         _mcp: open_mcp(state)?,
         _quota: Some(quota),
+        _init: Some(InitService::start(state, init_ready)),
     };
 
-    Ok((services, Some(release)))
+    Ok((services, Some(Release(vec![quota_release, init_release]))))
 }
 
 fn open_mcp(state: &SharedState) -> anyhow::Result<Option<McpService>> {

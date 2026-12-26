@@ -29,6 +29,7 @@ mod envs_tests;
 mod events;
 mod holder_pids;
 mod ids;
+pub mod init;
 pub mod instructions;
 mod launcher;
 mod launcher_envs;

@@ -18,11 +18,36 @@ const NO_AGENTS: &str = "agents need the launcher (see docs/install/docker.md)";
 /// Handles the project commands that touch the filesystem or the store.
 pub(crate) async fn handle(state: &SharedState, command: Command) -> Result<Reply, Failure> {
     match command {
-        Command::ProjectCreate { name, .. } => provision(state, name, Source::Create).await,
+        Command::ProjectCreate {
+            name,
+            init_profile_id,
+        } => {
+            let reply = provision(state, name, Source::Create).await?;
+
+            init_after(state, &reply, init_profile_id);
+
+            Ok(reply)
+        }
         Command::ProjectImport {
-            name, path, url, ..
-        } => import(state, name, path, url).await,
+            name,
+            path,
+            url,
+            init_profile_id,
+        } => {
+            let reply = import(state, name, path, url).await?;
+
+            init_after(state, &reply, init_profile_id);
+
+            Ok(reply)
+        }
         _ => list(state).await,
+    }
+}
+
+/// Starts `/init` on the project `reply` made, when the request asked for it.
+fn init_after(state: &SharedState, reply: &Reply, profile: Option<String>) {
+    if let (Reply::Project { project }, Some(profile)) = (reply, profile) {
+        super::init::start_in_background(state, project.id.clone(), profile);
     }
 }
 

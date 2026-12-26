@@ -1,3 +1,5 @@
+use std::collections::BTreeMap;
+
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 
@@ -52,6 +54,10 @@ pub enum Command {
     ProjectInit {
         project_id: String,
         profile_id: String,
+        /// A profile per role (`designer`, `security`, ...) in place of `profile_id`.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[ts(optional = nullable)]
+        role_profiles: Option<BTreeMap<String, String>>,
     },
     #[serde(rename = "project.env.build")]
     ProjectEnvBuild { project_id: String },

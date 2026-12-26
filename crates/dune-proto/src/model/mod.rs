@@ -4,6 +4,7 @@ pub mod channel;
 pub mod device;
 pub mod engine;
 pub mod inbox;
+pub mod init;
 pub mod machine;
 pub mod process;
 pub mod project;

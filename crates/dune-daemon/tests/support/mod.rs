@@ -27,6 +27,7 @@ pub mod delete_doubles;
 pub mod engines_env;
 pub mod envs_env;
 pub mod fixtures;
+pub mod init_env;
 pub mod intruder;
 pub mod mcp_env;
 pub mod projects_env;

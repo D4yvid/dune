@@ -1,0 +1,1 @@
+{"type":"command","id":"c40","command":{"kind":"project.init","project_id":"proj1","profile_id":"p1","role_profiles":{"designer":"p2","security":"p3"}}}

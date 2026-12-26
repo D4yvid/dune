@@ -6,6 +6,7 @@ use serde_json::Value;
 
 use super::Event;
 use crate::model::inbox::InboxItem;
+use crate::model::init::InitRun;
 use crate::model::process::{ProcessUsage, UsageNumbers};
 use crate::model::session::EngineKind;
 use crate::model::transcript::SessionItem;
@@ -51,6 +52,11 @@ struct ProgressData {
     engine: EngineKind,
     line: String,
     skipped: u32,
+}
+
+#[derive(Deserialize)]
+struct InitData {
+    run: InitRun,
 }
 
 #[derive(Deserialize)]
@@ -114,6 +120,7 @@ fn new_event<E: serde::de::Error>(kind: &str, data: Value) -> Result<Event, E> {
             total: d.total,
             processes: d.processes,
         }),
+        "init.updated" => payload(data).map(|d: InitData| Event::InitUpdated { run: d.run }),
         _ => Ok(Event::Unknown),
     }
 }
