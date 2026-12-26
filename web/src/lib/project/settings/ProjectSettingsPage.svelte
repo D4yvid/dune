@@ -7,6 +7,7 @@ import PaneHeader from '../../components/PaneHeader.svelte';
 import NotFound from '../../shell/NotFound.svelte';
 import AgentPages from './AgentPages.svelte';
 import MachinePages from './MachinePages.svelte';
+import NotesPage from './NotesPage.svelte';
 import ProjectPages from './ProjectPages.svelte';
 import SettingsIndex from '../../components/SettingsIndex.svelte';
 import { settingsAt } from '../../settings/find.ts';
@@ -31,17 +32,22 @@ const found = $derived(
   settingsAt(projectSettingsTree(projectId, s.orchestrator), `/p/${projectId}/settings/${path}`),
 );
 const [section = '', rest = ''] = $derived(path.split('/'));
+const SUBS: Record<string, string> = { memory: 'Memory', instructions: 'Instructions' };
 </script>
 
 {#if project && found}
-  <PaneHeader icon={found.page?.icon ?? found.category.icon}
-    title={found.page?.title ?? found.category.title}
-    meta={found.page ? `${found.category.title} · ${project.name}` : `${project.name} settings`} />
+  <PaneHeader icon={found.sub ? (found.sub === 'memory' ? 'notebook' : 'notes') : (found.page?.icon ?? found.category.icon)}
+    title={found.sub ? SUBS[found.sub] ?? found.sub : (found.page?.title ?? found.category.title)}
+    meta={found.sub ? `${found.page?.title} · ${project.name}` : found.page ? `${found.category.title} · ${project.name}` : `${project.name} settings`} />
   <SettingsBody>
       {#if !found.page}
         <SettingsIndex category={found.category} />
       {:else if section === 'agents'}
-        <AgentPages {projectId} name={rest === 'defaults' ? undefined : decodeURIComponent(rest)} {s} {put} />
+        {#if found.sub === 'memory' || found.sub === 'instructions'}
+          <NotesPage {projectId} agent={decodeURIComponent(rest)} kind={found.sub === 'memory' ? 'memory' : 'instruction'} />
+        {:else}
+          <AgentPages {projectId} name={decodeURIComponent(rest)} {s} {put} />
+        {/if}
       {:else if section === 'machines'}
         <MachinePages id={rest} {s} {put} />
       {:else}

@@ -1,18 +1,18 @@
 <script lang="ts">
-import { setup, workspace } from '../../adapters/index.ts';
+import { agentNotes, setup, workspace } from '../../adapters/index.ts';
 import type { AgentOverride, ProjectSettings } from '../../adapters/project-settings.ts';
 import Avatar from '../../components/Avatar.svelte';
 import Button from '../../components/Button.svelte';
-import EntitySelect from '../../components/EntitySelect.svelte';
+import Icon from '../../components/Icon.svelte';
 import Select from '../../components/Select.svelte';
 import SettingRow from '../../components/SettingRow.svelte';
 import Slider from '../../components/Slider.svelte';
 import Toggle from '../../components/Toggle.svelte';
 import { agentById, pickerAgents } from '../../home/agents.ts';
 import { engineId, modelsOf } from '../../settings/engines.ts';
-import { teamTone } from '../team-tone.ts';
+import OrchestratorRows from './OrchestratorRows.svelte';
 
-/** Agents: the project's defaults, or one agent (`name`) and what the owner changed about it. */
+/** One agent (`name`): what the owner changed about it, links to its memory and instructions. */
 let {
   projectId,
   name,
@@ -20,30 +20,15 @@ let {
   put,
 }: {
   projectId: string;
-  name?: string;
+  name: string;
   s: ProjectSettings;
   put: <K extends keyof ProjectSettings>(key: K, value: ProjectSettings[K]) => void;
 } = $props();
 
 const engines = pickerAgents(setup.state().installed).map((e) => ({ value: e.id, label: e.name }));
 const machines = workspace.machines().map((m) => ({ value: m.id, label: m.name }));
-const agent = $derived(name ? workspace.agents(projectId).find((a) => a.name === name) : undefined);
-const own = $derived<AgentOverride>(name ? (s.agents[name] ?? {}) : {});
-const leads = $derived.by(() => {
-  const teams = workspace.teams(projectId);
-
-  return workspace.agents(projectId).map((a) => {
-    const team = teams.find((t) => t.id === a.team_id);
-
-    return {
-      value: a.name,
-      title: a.name,
-      subtitle: team ? `${team.name} · ${a.role}` : a.role,
-      picture: a.picture,
-      hue: team ? teamTone(team.icon) : undefined,
-    };
-  });
-});
+const agent = $derived(workspace.agents(projectId).find((a) => a.name === name));
+const own = $derived<AgentOverride>(s.agents[name] ?? {});
 const engine = $derived(engineId(own.engine ?? agent?.engine ?? ''));
 const models = $derived.by(() => {
   const list = modelsOf(engine);
@@ -55,12 +40,14 @@ const models = $derived.by(() => {
       : list
   ).map((m) => ({ value: m, label: m }));
 });
+const base = $derived(`/p/${projectId}/settings/agents/${encodeURIComponent(name)}`);
+const count = (kind: 'memory' | 'instruction') =>
+  agentNotes.list(name, kind).filter((n) => n.projectId === projectId || n.projectId === null)
+    .length;
 /** A new engine starts on its best model. */
 const pickEngine = (next: string) =>
   change({ engine: next, model: modelsOf(next)[0] ?? own.model });
-const change = (edit: AgentOverride) => {
-  if (name) put('agents', { ...s.agents, [name]: { ...own, ...edit } });
-};
+const change = (edit: AgentOverride) => put('agents', { ...s.agents, [name]: { ...own, ...edit } });
 </script>
 
 {#snippet logo(id: string)}
@@ -75,6 +62,11 @@ const change = (edit: AgentOverride) => {
       <p class="dim">{agent.role}</p>
     </div>
   </div>
+  {#if name === s.orchestrator}
+    <h2 class="group">As orchestrator</h2>
+    <OrchestratorRows {projectId} {s} {put} />
+    <h2 class="group">As an agent</h2>
+  {/if}
   <SettingRow label="Engine" description="The coding agent it runs on.">
     <Select label="Engine" hideLabel options={engines} value={engine} lead={logo} onchange={pickEngine} />
   </SettingRow>
@@ -82,39 +74,25 @@ const change = (edit: AgentOverride) => {
     <Select label="Model" hideLabel options={models} value={own.model ?? agent.model} onchange={(v) => change({ model: v })} />
   </SettingRow>
   <SettingRow label="Machine" description="Where its sessions run.">
-    <Select
-      label="Machine"
-      hideLabel
-      options={machines}
-      value={own.machine ?? agent.machine ?? machines[0]?.value ?? ''}
-      onchange={(v) => change({ machine: v })}
-    />
+    <Select label="Machine" hideLabel options={machines} value={own.machine ?? agent.machine ?? machines[0]?.value ?? ''} onchange={(v) => change({ machine: v })} />
+  </SettingRow>
+  <SettingRow label="Steps before it checks in" description="On one work item, before it asks you how it is going.">
+    <Slider label="Steps before it checks in" value={own.maxSteps ?? 40} min={5} max={200} step={5} format={(v) => `${v} steps`} onchange={(v) => change({ maxSteps: v })} />
   </SettingRow>
   <SettingRow label="Approves its own plans" description="Starts on a plan without waiting for you." compact>
     <Toggle label="Approves its own plans" checked={own.autoApprove ?? false} onchange={(v) => change({ autoApprove: v })} />
   </SettingRow>
+  <SettingRow label="Reviews others' work" description="Another agent's branch waits for its review before it merges." compact>
+    <Toggle label="Reviews others' work" checked={own.reviews ?? false} onchange={(v) => change({ reviews: v })} />
+  </SettingRow>
   <SettingRow label="Paused" description="Finishes its step, then takes no new work." compact>
     <Toggle label="Paused" checked={own.paused ?? false} onchange={(v) => change({ paused: v })} />
   </SettingRow>
-  <SettingRow label="Memory" description="{agent.memory_lessons} lessons learned in this project." compact>
-    <Button variant="danger">Forget all</Button>
+  <SettingRow label="Memory" description="{count('memory')} lessons it learned, here and in every project." compact>
+    <Button href="{base}/memory">Open<Icon name="chevron-right" /></Button>
   </SettingRow>
-{:else if !name}
-  <SettingRow label="Orchestrator" description="Takes your prompts in the project's Chat.">
-    <EntitySelect label="Orchestrator" hideLabel options={leads} value={s.orchestrator} onchange={(v) => put('orchestrator', v)} />
-  </SettingRow>
-  <SettingRow label="New agents start on" description="The engine a new agent runs on.">
-    <Select label="New agents start on" hideLabel options={engines} value={s.defaultEngine} lead={logo} onchange={(v) => put('defaultEngine', v)} />
-  </SettingRow>
-  <SettingRow label="Agents working at once" description="The rest wait their turn.">
-    <Slider
-      label="Agents working at once"
-      value={Number(s.maxWorking)}
-      min={1}
-      max={16}
-      format={(v) => `up to ${v}`}
-      onchange={(v) => put('maxWorking', String(v))}
-    />
+  <SettingRow label="Instructions" description="{count('instruction')} standing instructions it follows." compact>
+    <Button href="{base}/instructions">Open<Icon name="chevron-right" /></Button>
   </SettingRow>
 {:else}
   <p class="dim">No agent named {name} in this project.</p>
@@ -141,4 +119,10 @@ const change = (edit: AgentOverride) => {
     display: block;
   }
 
+  .group {
+    margin: var(--space-7) 0 var(--space-2);
+    color: var(--grey);
+    font-size: var(--text-small);
+    font-weight: 400;
+  }
 </style>

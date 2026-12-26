@@ -64,12 +64,6 @@ export function projectSettingsTree(projectId: string, orchestrator: string): Se
       icon: 'robot',
       href: `${base}/agents`,
       pages: [
-        {
-          href: `${base}/agents/defaults`,
-          title: 'Defaults',
-          icon: 'robot',
-          description: 'The orchestrator, the engine and how many work at once.',
-        },
         ...agents.map((a) => ({
           href: `${base}/agents/${encodeURIComponent(a.name)}`,
           title: a.name === orchestrator ? `${a.name} · orchestrator` : a.name,
