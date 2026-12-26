@@ -92,6 +92,21 @@ for hit in hits:
   - An uncaught exception returns its traceback, with the line in the script.
   - A failed `dune.*` call raises `dune.ToolError` with the tool's error code and message, so the script can catch it.
 
+#### 2.1.0 Script files: where scripts live
+
+An inline script is fine for a few lines. Anything longer belongs in a file, so that it is never squeezed into a command line. A command line forces layers of quoting, such as `'"'"'`, and a wall of flags that neither the owner nor the agent can read. Two folders hold script files:
+
+| Folder | Lives in | For | Committed |
+|---|---|---|---|
+| `/agent/scripts/` | the agent's own folder, outside the repo, kept across sessions | one-off and personal scripts: a migration helper, a log digger, a repro | no |
+| `.dune/scripts/` | the project repo | scripts worth sharing with other agents and the owner: release steps, data fixes, codegen checks | yes, through the normal review and merge |
+
+- **Running a file.** `script {file, args?}` runs a file from either folder with the same sandbox, bridge and limits as inline code. `args` is a JSON list, passed as `sys.argv`, so no argument goes through a shell.
+- **The header.** Each file starts with a docstring of one to three lines saying what it does and how to call it. `script list` shows the files in both folders with those lines, so an agent finds an existing script before writing a new one.
+- **Promotion.** An agent that writes a personal script it expects to reuse can propose it for `.dune/scripts/` through `ask_owner`, or simply in its next commit, where it gets reviewed like any code.
+- **The project's own `scripts/` folder** (build, verify, release) belongs to the project, and agents edit it only as normal project work. dune keeps its agent scripts in `.dune/scripts/`, so the two never mix.
+- **No quoting layers, ever.** Inline `script` code travels as a JSON string straight to Python, with no shell in between. A file takes its arguments as a list. So no agent ever needs nested quotes. The preamble rule (§2.17) says so.
+
 #### 2.1.1 Edit helpers
 
 Most code edits an agent makes today are a `python3 - <<'EOF'` heredoc. The real transcripts behind this spec show five shapes, again and again:
@@ -394,7 +409,7 @@ The same text is sent both times, built fresh from current state. Its parts, in 
    - "Tool descriptions are short. Call `tool_info` before first using a tool you have not used in this session.";
    - for a long wait, end the turn and use `task_notify`, because a notification wakes it;
    - when blocked on a decision, use `ask_owner`; do not guess;
-   - shell commands are simple and readable by the owner. The rule reads, verbatim: "Prefer dune's tools to shell pipelines. Use `search` instead of `grep`, `read_range` instead of `head`, `tail` or `sed -n`, `find_files` instead of `find`, `edit` instead of `sed -i`, `wait_for` instead of sleep loops, and `script` when you need several steps. A shell command does one thing: at most one pipe, no long chains of `&&`, `;` or `$(…)`, and no walls of flags. If a command needs explaining, it should be a script."
+   - shell commands are simple and readable by the owner. The rule reads, verbatim: "Prefer dune's tools to shell pipelines. Use `search` instead of `grep`, `read_range` instead of `head`, `tail` or `sed -n`, `find_files` instead of `find`, `edit` instead of `sed -i`, `wait_for` instead of sleep loops, and `script` when you need several steps. A shell command does one thing: at most one pipe, no long chains of `&&`, `;` or `$(…)`, and no walls of flags. If a command needs explaining, it should be a script. Anything over about ten lines goes in a file in `/agent/scripts/`, or `.dune/scripts/` if others will reuse it, and runs with `script {file}`. Never nest quotes: if a command would need `'"'"'` or escaped quotes inside quotes, write a file instead."
 3. **Project rules.**
    - The first 40 lines of `.dune/rules.md`, cut at a heading boundary, plus its path for the rest.
    - Role-specific rules from `.dune/rules.d/<role>.md` in the same way.
