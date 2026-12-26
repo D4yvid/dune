@@ -5,23 +5,10 @@
 mod support;
 
 use std::path::Path;
-use std::process::Command as Process;
 
 use dune_daemon::agents::{DirectSpawner, Spawner};
 use support::projects_env::direct;
-
-fn git(dir: &Path, args: &[&str]) -> String {
-    let out = Process::new("git")
-        .args(["-c", "user.name=t", "-c", "user.email=t@t"])
-        .args(args)
-        .current_dir(dir)
-        .output()
-        .unwrap();
-
-    assert!(out.status.success(), "git {args:?}: {out:?}");
-
-    String::from_utf8(out.stdout).unwrap().trim().to_owned()
-}
+use support::worktree_env::git;
 
 /// A project with one commit and a worktree session on `dune/<session>`; its base branch.
 async fn with_worktree(spawner: &DirectSpawner, root: &Path, session: &str) -> String {

@@ -1,7 +1,7 @@
 //! Sessions in the store: creating one, loading one for its task, and answering for sessions
 //! without a task.
 
-use dune_proto::model::session::{EngineKind, SessionState};
+use dune_proto::model::session::{EngineKind, SessionState, WorkMode};
 use dune_proto::model::transcript::SessionItem;
 use dune_proto::{ErrorCode, Event};
 use dune_store::profiles::{self, ProfileRow};
@@ -14,6 +14,7 @@ use super::manager::bad;
 use super::profiles::{CorruptProfile, engine_argv, engine_kind, proto_kind};
 use super::report::{state_name, wire};
 use super::session::Seed;
+use super::worktree::{place, unplace};
 use crate::hub::now_ms;
 use crate::server::{Failure, SharedState};
 
@@ -53,15 +54,31 @@ fn title_of(title: Option<String>, prompt: Option<&str>) -> String {
         )
 }
 
+/// What `session.start` asks for.
+pub(super) struct Wanted {
+    pub profile_id: String,
+    pub project_id: Option<String>,
+    pub title: Option<String>,
+    pub mode: Option<WorkMode>,
+    pub base: Option<String>,
+}
+
 /// Creates the session row (`starting`) for `session.start`. An unknown profile or project (a
-/// project still being made counts as unknown) is a bad request; nothing is stored then.
+/// project still being made counts as unknown) is a bad request; nothing is stored then. A
+/// worktree session's worktree is made first, and removed again when the row cannot be stored.
 pub(super) async fn create(
     state: &SharedState,
-    profile_id: String,
-    project_id: Option<String>,
-    title: Option<String>,
+    wanted: Wanted,
     prompt: Option<&str>,
 ) -> Result<Seed, Failure> {
+    let Wanted {
+        profile_id,
+        project_id,
+        title,
+        mode,
+        base,
+    } = wanted;
+
     let wanted = project_id.clone();
     let (profile, project) = state
         .read(move |reader| {
@@ -83,9 +100,11 @@ pub(super) async fn create(
     }
 
     let engine = usable(&profile)?;
+    let id = new_id("s_").map_err(|error| Failure::internal(&error))?;
+    let placement = place(state, &id, project.as_ref(), mode, base).await?;
     let now = now_ms();
     let row = SessionRow {
-        id: new_id("s_").map_err(|error| Failure::internal(&error))?,
+        id,
         project_id,
         profile_id: profile.id.clone(),
         title: title_of(title, prompt),
@@ -97,21 +116,25 @@ pub(super) async fn create(
         last_applied_seq: 0,
         created_at: now,
         updated_at: now,
-        mode: "project-root".into(),
-        workdir: None,
-        branch: None,
-        base_branch: None,
+        mode: placement.mode().into(),
+        workdir: placement.workdir.clone(),
+        branch: placement.branch.clone(),
+        base_branch: placement.base.clone(),
         mcp_token_hash: None,
         cut: false,
     };
 
     let stored = row.clone();
-
-    state
+    let inserted = state
         .store
         .write(move |tx| sessions::insert_session(tx, &stored))
-        .await
-        .map_err(|error| Failure::internal(&error))?;
+        .await;
+
+    if let Err(error) = inserted {
+        unplace(state, &row.id, &placement).await;
+
+        return Err(Failure::internal(&error));
+    }
 
     announce(state, &row, engine);
 

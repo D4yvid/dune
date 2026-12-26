@@ -45,6 +45,18 @@ pub struct HolderHandle {
     pub cwd: PathBuf,
 }
 
+/// A new worktree of a session.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct WorktreeHandle {
+    /// The worktree as the agent sees it (inside the sandbox, `/work/.dune-worktrees/…`).
+    pub workdir: PathBuf,
+    /// Its branch, `dune/<session>`.
+    pub branch: String,
+}
+
+/// What a merge of a worktree session did; the launcher's own answer.
+pub type MergeOutcome = dune_launcher::protocol::MergeOutcome;
+
 /// Why a spawner call failed; each kind maps to an [`ErrorCode`].
 #[derive(Clone, Debug, PartialEq, Eq, thiserror::Error)]
 pub enum SpawnError {
@@ -113,6 +125,37 @@ pub trait Spawner: Send + Sync + Debug {
         Box::pin(async {
             Err(SpawnError::NotAvailable(
                 "this spawner cannot delete sessions".to_owned(),
+            ))
+        })
+    }
+
+    /// Makes the worktree of `session` in `project` on a new branch `dune/<session>` from `base`.
+    fn create_worktree<'a>(
+        &'a self,
+        _project: &'a str,
+        _session: &'a str,
+        _base: &'a str,
+    ) -> SpawnFuture<'a, WorktreeHandle> {
+        Box::pin(async {
+            Err(SpawnError::NotAvailable(
+                "this spawner cannot make worktrees".to_owned(),
+            ))
+        })
+    }
+
+    /// Merges `dune/<session>` into `base`; `into` names the worktree session whose branch
+    /// `base` is. A base that cannot move (uncommitted edits where it is checked out, say) is a
+    /// `Conflict` with its reason; conflicting changes are in the outcome, and change nothing.
+    fn merge_worktree<'a>(
+        &'a self,
+        _project: &'a str,
+        _session: &'a str,
+        _base: &'a str,
+        _into: Option<&'a str>,
+    ) -> SpawnFuture<'a, MergeOutcome> {
+        Box::pin(async {
+            Err(SpawnError::NotAvailable(
+                "this spawner cannot merge worktrees".to_owned(),
             ))
         })
     }

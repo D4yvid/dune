@@ -1,7 +1,6 @@
 //! The holder request and the open meta of a session's agent.
 
 use std::collections::BTreeMap;
-use std::path::Path;
 
 use serde_json::json;
 
@@ -10,6 +9,7 @@ use super::connect::Plan;
 use super::instructions::instructions;
 use super::profiles::{engine_argv, engine_kind};
 use super::seed::corrupt;
+use super::worktree::folder_name;
 use dune_store::sessions::SessionRow;
 
 use super::session::Actor;
@@ -19,11 +19,10 @@ impl Actor {
     /// The holder request and the open meta for this session.
     pub(super) fn plan(&self) -> Result<Plan, Failure> {
         let project = self.row.project_id.as_deref();
-        let folder = self.project.as_ref().and_then(|project| {
-            Path::new(&project.path)
-                .file_name()
-                .map(|name| name.to_string_lossy().into_owned())
-        });
+        let folder = self
+            .project
+            .as_ref()
+            .and_then(|project| folder_name(&project.path));
 
         Ok(Plan {
             request: HolderRequest {
@@ -33,7 +32,7 @@ impl Actor {
                 project: folder,
                 account: Some(self.profile.account.clone()),
                 env: BTreeMap::new(),
-                worktree: false,
+                worktree: self.row.mode == "worktree",
             },
             worktree_base: worktree_base(&self.row),
             meta: json!({

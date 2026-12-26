@@ -3,6 +3,8 @@
 use std::path::{Path, PathBuf};
 
 use dune_launcher::Context;
+#[allow(unused_imports)]
+pub use dune_launcher::guard_check::{commit, git};
 use dune_launcher::projects;
 use dune_launcher::protocol::Reply;
 use dune_launcher::worktrees::{self, LauncherGit};
@@ -43,36 +45,6 @@ pub async fn new_worktree(ctx: &Context, session: &str, base: &str) {
     worktrees::create(&run, &run.paths(), session, base)
         .await
         .unwrap();
-}
-
-/// The host's git in `dir`; the test fails if it fails. Its stdout, trimmed.
-pub fn git(dir: &Path, args: &[&str]) -> String {
-    let output = std::process::Command::new("git")
-        .args(["-c", "user.name=t", "-c", "user.email=t@localhost", "-C"])
-        .arg(dir)
-        .args(args)
-        .output()
-        .unwrap();
-
-    assert!(
-        output.status.success(),
-        "git {args:?}: {}",
-        String::from_utf8_lossy(&output.stderr)
-    );
-
-    String::from_utf8_lossy(&output.stdout).trim().to_owned()
-}
-
-/// Writes `file` in the work tree `dir` and commits it.
-pub fn commit(dir: &Path, file: &str, content: &str) -> String {
-    let path = dir.join(file);
-
-    std::fs::create_dir_all(path.parent().unwrap()).unwrap();
-    std::fs::write(&path, content).unwrap();
-    git(dir, &["add", "--", file]);
-    git(dir, &["commit", "--quiet", "-m", file]);
-
-    git(dir, &["rev-parse", "HEAD"])
 }
 
 /// Wraps `ctx.setpriv` so that each command it runs is logged, one line each.

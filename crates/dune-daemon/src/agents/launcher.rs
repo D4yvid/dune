@@ -5,9 +5,12 @@ use std::time::Duration;
 
 use dune_launcher::client::send;
 use dune_launcher::protocol::{ErrorCode, Reply, Request};
-use dune_launcher::sandbox::sandbox_work_dir;
+use dune_launcher::sandbox::{SANDBOX_WORKTREES, sandbox_work_dir};
+use dune_launcher::worktrees::{CHECKOUT_LIMIT, GIT_LIMIT};
 
-use super::{HolderHandle, HolderRequest, SpawnError, SpawnFuture, Spawner};
+use super::{
+    HolderHandle, HolderRequest, MergeOutcome, SpawnError, SpawnFuture, Spawner, WorktreeHandle,
+};
 
 /// A holder start waits for the holder to listen (the launcher gives up after ten seconds).
 const SPAWN_LIMIT: Duration = Duration::from_secs(120);
@@ -16,6 +19,14 @@ const SPAWN_LIMIT: Duration = Duration::from_secs(120);
 const DELETE_LIMIT: Duration = Duration::from_secs(780);
 /// A clone may take ten minutes in the launcher.
 const CLONE_LIMIT: Duration = Duration::from_secs(660);
+/// A worktree create: the checkout, and the quick git steps around it (the object format, the
+/// base, the tree's attribute files), with room for a few attribute files and a margin.
+const CREATE_LIMIT: Duration =
+    Duration::from_secs(CHECKOUT_LIMIT.as_secs() + GIT_LIMIT.as_secs() * 8 + 60);
+/// A merge: at most one checkout (the fast-forward), and its quick git steps (resolves, status,
+/// merge-tree, commit-tree, attributes, worktree list, update-ref, checks), and a margin.
+const MERGE_LIMIT: Duration =
+    Duration::from_secs(CHECKOUT_LIMIT.as_secs() + GIT_LIMIT.as_secs() * 20 + 60);
 
 /// Talks to `dune launcher` over its Unix socket.
 #[derive(Clone, Debug)]
@@ -70,6 +81,16 @@ impl LauncherSpawner {
     }
 }
 
+/// The work dir the sandbox shows the agent: its worktree for a worktree session.
+fn agent_cwd(request: &HolderRequest) -> PathBuf {
+    match (&request.project, request.worktree) {
+        (Some(project), true) => Path::new(SANDBOX_WORKTREES)
+            .join(project)
+            .join(&request.session),
+        (project, _) => sandbox_work_dir(project.as_deref()),
+    }
+}
+
 fn map_error(error: ErrorCode, message: String) -> SpawnError {
     match error {
         ErrorCode::BadRequest => SpawnError::BadRequest(message),
@@ -85,7 +106,7 @@ fn unexpected(reply: &Reply) -> SpawnError {
 
 impl Spawner for LauncherSpawner {
     fn spawn_holder(&self, request: HolderRequest) -> SpawnFuture<'_, HolderHandle> {
-        let cwd = sandbox_work_dir(request.project.as_deref());
+        let cwd = agent_cwd(&request);
 
         Box::pin(async move {
             match self.ask(Request::SpawnHolder(request), SPAWN_LIMIT).await? {
@@ -148,6 +169,58 @@ impl Spawner for LauncherSpawner {
         })
     }
 
+    fn create_worktree<'a>(
+        &'a self,
+        project: &'a str,
+        session: &'a str,
+        base: &'a str,
+    ) -> SpawnFuture<'a, WorktreeHandle> {
+        let request = Request::CreateWorktree {
+            project: project.to_owned(),
+            session: session.to_owned(),
+            base: base.to_owned(),
+        };
+
+        Box::pin(async move {
+            match self.ask(request, CREATE_LIMIT).await? {
+                Reply::Worktree {
+                    workdir,
+                    branch,
+                    warnings,
+                } => {
+                    for warning in warnings {
+                        tracing::warn!(session, %warning, "worktree checkout");
+                    }
+
+                    Ok(WorktreeHandle { workdir, branch })
+                }
+                other => Err(unexpected(&other)),
+            }
+        })
+    }
+
+    fn merge_worktree<'a>(
+        &'a self,
+        project: &'a str,
+        session: &'a str,
+        base: &'a str,
+        into: Option<&'a str>,
+    ) -> SpawnFuture<'a, MergeOutcome> {
+        let request = Request::MergeWorktree {
+            project: project.to_owned(),
+            session: session.to_owned(),
+            base: base.to_owned(),
+            into: into.map(str::to_owned),
+        };
+
+        Box::pin(async move {
+            match self.ask(request, MERGE_LIMIT).await? {
+                Reply::Merged(outcome) => Ok(outcome),
+                other => Err(unexpected(&other)),
+            }
+        })
+    }
+
     fn spawn_limit(&self) -> Duration {
         SPAWN_LIMIT
     }
@@ -158,5 +231,39 @@ impl Spawner for LauncherSpawner {
 
     fn projects_root(&self) -> Option<&Path> {
         Some(&self.projects_root)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::collections::BTreeMap;
+
+    use dune_launcher::protocol::EngineKind;
+
+    use super::*;
+
+    fn request(project: Option<&str>, worktree: bool) -> HolderRequest {
+        HolderRequest {
+            session: "s_0000000000000001".into(),
+            engine_argv: vec!["dune".into()],
+            engine_kind: EngineKind::Acp,
+            project: project.map(str::to_owned),
+            account: None,
+            env: BTreeMap::new(),
+            worktree,
+        }
+    }
+
+    #[test]
+    fn the_agent_works_in_its_worktree_its_project_or_its_scratch_dir() {
+        assert_eq!(
+            agent_cwd(&request(Some("alpha"), true)),
+            Path::new("/work/.dune-worktrees/alpha/s_0000000000000001")
+        );
+        assert_eq!(
+            agent_cwd(&request(Some("alpha"), false)),
+            Path::new("/work/alpha")
+        );
+        assert_eq!(agent_cwd(&request(None, false)), Path::new("/work/scratch"));
     }
 }

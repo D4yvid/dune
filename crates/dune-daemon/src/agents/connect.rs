@@ -88,6 +88,8 @@ pub(super) struct Conn {
     pub events: UnboundedReceiver<AcpEvent>,
     pub acp_id: String,
     pub socket: PathBuf,
+    /// The agent's work dir, as the agent sees it.
+    pub cwd: PathBuf,
 }
 
 #[derive(Debug)]
@@ -200,6 +202,7 @@ async fn connect(
             events,
             acp_id,
             socket: handle.socket,
+            cwd: handle.cwd,
         }),
         Err(error) => {
             // An agent that refused stays up in its holder; stop it so a retry can respawn.

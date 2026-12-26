@@ -6,7 +6,7 @@ use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use dune_launcher::policy::{
-    check_clone_url, check_env, check_name, check_session_id, project_dir,
+    check_clone_url, check_env, check_name, check_session_id, project_dir, worktree_dir,
 };
 use dune_launcher::worktrees::GIT_LIMIT;
 
@@ -15,7 +15,7 @@ use super::direct_run::{READY_LIMIT, RunFailure, SOCKET, lent_env, run, start_ho
 use super::holder_pids::HolderPids;
 use super::{HolderHandle, HolderRequest, SpawnError};
 
-const COMMAND_LIMIT: Duration = Duration::from_secs(60);
+pub(super) const COMMAND_LIMIT: Duration = Duration::from_secs(60);
 /// A spawn: the worktree preparation (a git command) and the holder's readiness.
 pub(super) const SPAWN_LIMIT: Duration =
     Duration::from_secs(COMMAND_LIMIT.as_secs() + READY_LIMIT.as_secs());
@@ -74,7 +74,7 @@ impl DirectSpawner {
     }
 
     /// `<root>/<name>` for a valid name that is not taken (not even by a dangling symlink).
-    async fn new_target(&self, name: &str) -> Result<PathBuf, SpawnError> {
+    pub(super) async fn new_target(&self, name: &str) -> Result<PathBuf, SpawnError> {
         check_name("project", name).map_err(|error| SpawnError::BadRequest(error.0))?;
         tokio::fs::create_dir_all(&self.projects_root)
             .await
@@ -90,23 +90,6 @@ impl DirectSpawner {
                 target.display()
             )));
         }
-
-        Ok(target)
-    }
-
-    pub(super) async fn create(&self, name: &str) -> Result<PathBuf, SpawnError> {
-        let target = self.new_target(name).await?;
-        let git = [
-            self.git.as_os_str(),
-            "init".as_ref(),
-            "--quiet".as_ref(),
-            "--".as_ref(),
-            target.as_os_str(),
-        ];
-
-        run(&git, COMMAND_LIMIT)
-            .await
-            .map_err(|failure| failure.into_error("git init"))?;
 
         Ok(target)
     }
@@ -229,7 +212,11 @@ impl DirectSpawner {
             return private_dir(&self.state_dir.join("scratch").join(&request.session)).await;
         };
 
-        let root = self.projects_root.clone();
+        let (root, session) = (self.projects_root.clone(), request.session.clone());
+
+        if request.worktree {
+            return blocking(move || worktree_dir(&root, &name, &session)).await;
+        }
 
         blocking(move || project_dir(&root, &name)).await
     }

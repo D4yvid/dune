@@ -2,11 +2,14 @@
 //! replay point, and the end of the connection.
 
 use dune_acp::client::AcpEvent;
+use dune_proto::ErrorCode;
 use dune_proto::model::session::SessionState;
 use dune_store::sessions;
 use serde_json::json;
 use tokio::sync::mpsc::error::TryRecvError;
 
+use super::connect::ConnectError;
+use super::projects::spawn_failure;
 use super::session::{Actor, Flow, Link};
 use crate::hub::now_ms;
 use crate::server::SharedState;
@@ -18,6 +21,29 @@ const LOST: &str = "lost the connection to the agent holder";
 const MAX_REATTACHES: u32 = 3;
 
 impl Actor {
+    /// The `Error` item, the session error and the reply code for a failed connect.
+    pub(super) fn connect_failure(
+        &self,
+        app: &SharedState,
+        error: ConnectError,
+    ) -> (String, String, ErrorCode) {
+        match error {
+            ConnectError::Spawn(error) => {
+                let code = error.code();
+                let failure = spawn_failure(app, error);
+                let message = failure.message().to_owned();
+
+                (message.clone(), message, code)
+            }
+            ConnectError::Exited(tail) => {
+                let (item, error) = exit_report(&tail, &self.profile.engine);
+
+                (item, error, ErrorCode::Internal)
+            }
+            ConnectError::Agent(message) => (message.clone(), message, ErrorCode::Internal),
+        }
+    }
+
     pub(super) async fn on_event(&mut self, app: &SharedState, event: AcpEvent) -> Flow {
         match event {
             AcpEvent::Update(params) => {

@@ -251,3 +251,14 @@ fn a_prompt_for_an_unknown_session_is_an_error() {
     assert_eq!(reply["error"]["message"], "unknown session nope");
     agent.finish().unwrap();
 }
+
+#[test]
+fn pwd_says_where_the_agent_runs() {
+    let mut agent = start();
+    let session = agent.open(&json!({}));
+    let (messages, _) = agent.turn(&session, "pwd");
+    let here = std::env::current_dir().unwrap();
+
+    assert_eq!(chunks(&messages), [format!("cwd: {}", here.display())]);
+    agent.finish().unwrap();
+}

@@ -13,7 +13,8 @@
 //! - `ask`: `session/request_permission` with the allow/always/reject options, then
 //!   `"answer: <optionId>"` (`"answer: cancelled"` when the client cancels);
 //! - `instructions`: echoes the instructions `session/new` carried in `_meta.dune.instructions`
-//!   (an empty message when there were none).
+//!   (an empty message when there were none);
+//! - `pwd`: an `agent_message_chunk` `"cwd: <current dir>"`.
 //!
 //! A `session/prompt` while a turn runs is refused with `a turn is already running`; queueing
 //! belongs to the daemon.
@@ -22,6 +23,8 @@
 //! `_meta.dune.resume` set announces that token again and echoes `resumed <token>` on its
 //! first prompt.
 
+mod dispatch;
+mod pwd;
 mod sleep;
 
 use std::collections::VecDeque;
@@ -33,7 +36,6 @@ use crate::fake_script::Script;
 use crate::launch::Started;
 use crate::{AcpOut, Backend, Choice, Done, block_text, locked, permission_options};
 
-const MIB: usize = 1 << 20;
 const CRASH_STATUS: i32 = 3;
 const BUSY: &str = "a turn is already running";
 
@@ -107,20 +109,7 @@ impl Backend for Fake {
             inner.chunk(&format!("resumed {token}"));
         }
 
-        match Script::parse(&text) {
-            Script::Echo(text) => inner.echo(&text, done),
-            Script::Sleep(secs) => Inner::sleep(inner, secs, done),
-            Script::Crash => crash(),
-            Script::Flood(mib) => {
-                inner.chunk(&"x".repeat(mib * MIB));
-                end_turn(done);
-            }
-            Script::Ask => inner.ask(done),
-            Script::Instructions => {
-                inner.chunk(&inner.instructions);
-                end_turn(done);
-            }
-        }
+        Inner::dispatch(inner, Script::parse(&text), done);
     }
 
     fn cancel(&self) {

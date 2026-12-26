@@ -11,6 +11,7 @@ use super::plan::worktree_base;
 use super::projects::{spawn_failure, unavailable};
 use super::routes::close_with;
 use super::stored::stored;
+use super::worktree::folder_name;
 use crate::server::{Failure, SharedState};
 
 /// Deletes the stored session `id`. A failure of the spawner leaves the row (closed), so a
@@ -49,7 +50,7 @@ pub(super) async fn delete(state: &SharedState, id: &str) -> Result<Reply, Failu
 }
 
 /// The folder name of the session's project, the name the spawner knows it by.
-async fn project_folder(
+pub(super) async fn project_folder(
     state: &SharedState,
     project_id: Option<String>,
 ) -> Result<Option<String>, Failure> {
@@ -62,11 +63,7 @@ async fn project_folder(
         .await
         .map_err(|error| Failure::internal(&error))?;
 
-    Ok(project.and_then(|project| {
-        std::path::Path::new(&project.path)
-            .file_name()
-            .map(|name| name.to_string_lossy().into_owned())
-    }))
+    Ok(project.and_then(|project| folder_name(&project.path)))
 }
 
 /// Removes the row and its transcript, and announces it.

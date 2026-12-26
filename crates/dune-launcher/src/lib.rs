@@ -9,6 +9,8 @@ use std::path::PathBuf;
 
 pub mod client;
 pub mod delete;
+#[cfg(feature = "test-support")]
+pub mod guard_check;
 pub mod policy;
 pub mod projects;
 pub mod protocol;

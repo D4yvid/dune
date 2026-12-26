@@ -1,55 +1,34 @@
 //! The repo the launcher runs git in is the agent's: no filter, merge driver or diff driver it
-//! configures runs during a worktree create, merge or remove.
+//! configures runs during a worktree create, merge or remove; neither does an fsmonitor or a hook.
 #![allow(clippy::unwrap_used)]
 
 mod support;
 
+use dune_launcher::guard_check::Scene;
 use dune_launcher::sandboxed::FailureKind;
-use dune_launcher::worktrees;
+use dune_launcher::worktrees::{self, BoxFuture};
 use support::guard::{plant_drivers, quiet, ran};
 use support::repo::{S1, commit, demo, git, new_worktree, repo, runner, worktree};
 
-#[tokio::test]
-async fn repo_filters_and_merge_drivers_never_run() {
+/// The launcher's runner against the shared scenario of `project` `demo`.
+async fn scene_test(scenario: for<'s> fn(&'s Scene<'s>) -> BoxFuture<'s, ()>) {
     let dir = tempfile::tempdir().unwrap();
     let ctx = demo(&dir).await;
-    let project = repo(&ctx);
-
-    std::fs::write(
-        project.join(".gitattributes"),
-        "*.dat filter=evil merge=evil diff=evil\n",
-    )
-    .unwrap();
-    git(&project, &["add", ".gitattributes"]);
-    commit(&project, "f.dat", "base\n");
-    commit(&project, "g.txt", "base\n");
-    plant_drivers(&ctx, dir.path());
-
-    // The checkout of a new worktree: smudge filters.
-    new_worktree(&ctx, S1, "main").await;
-
-    let tree = worktree(&ctx, S1);
-
-    std::fs::write(tree.join("f.dat"), "theirs\n").unwrap();
-    std::fs::write(tree.join("g.txt"), "theirs\n").unwrap();
-    quiet(&tree, &["commit", "-qam", "theirs"]);
-    std::fs::write(project.join("f.dat"), "ours\n").unwrap();
-    std::fs::write(project.join("g.txt"), "ours\n").unwrap();
-    quiet(&project, &["commit", "-qam", "ours"]);
-
-    // Both sides changed both files: merge drivers. They are not run; git reports conflicts.
     let run = runner(&ctx);
-    let outcome = worktrees::merge(&run, &run.paths(), S1, "main", None)
-        .await
-        .unwrap();
+    let (paths, project, tree) = (run.paths(), repo(&ctx), worktree(&ctx, S1));
+    let scene = Scene {
+        run: &run,
+        paths: &paths,
+        project: &project,
+        session: S1,
+        tree: &tree,
+        markers: dir.path(),
+    };
 
-    assert_eq!(outcome.commit, None);
-    assert_eq!(
-        outcome.conflicts,
-        vec!["f.dat".to_owned(), "g.txt".to_owned()]
-    );
-    assert_eq!(ran(dir.path()), Vec::<String>::new());
+    scenario(&scene).await;
 }
+
+dune_launcher::guard_scenario_tests!(scene_test);
 
 #[tokio::test]
 async fn a_fast_forward_and_a_status_run_no_filter() {

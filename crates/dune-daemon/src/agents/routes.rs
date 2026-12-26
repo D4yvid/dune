@@ -6,7 +6,7 @@ use tokio::sync::oneshot;
 
 use super::manager::{ATTEMPTS, Ops, bad};
 use super::session::{Answer, Op};
-use super::{delete, seed, stored};
+use super::{delete, seed, stored, worktree};
 use crate::server::{Failure, SharedState};
 
 /// Handles the session commands.
@@ -17,8 +17,19 @@ pub(crate) async fn handle(state: &SharedState, command: Command) -> Result<Repl
             project_id,
             title,
             prompt,
-            ..
-        } => start(state, profile_id, project_id, title, prompt).await,
+            mode,
+            base,
+        } => {
+            let wanted = seed::Wanted {
+                profile_id,
+                project_id,
+                title,
+                mode,
+                base,
+            };
+
+            start(state, wanted, prompt).await
+        }
         Command::SessionPrompt { session_id, text } => {
             let op = |text: &str| {
                 let text = Some(text.to_owned());
@@ -40,6 +51,7 @@ pub(crate) async fn handle(state: &SharedState, command: Command) -> Result<Repl
         Command::SessionStop { session_id } => stop(state, &session_id).await,
         Command::SessionClose { session_id } => close(state, &session_id).await,
         Command::SessionDelete { session_id } => delete::delete(state, &session_id).await,
+        Command::SessionMerge { session_id } => worktree::merge(state, &session_id).await,
         Command::SessionTranscript {
             session_id,
             from,
@@ -71,13 +83,11 @@ pub(crate) async fn handle(state: &SharedState, command: Command) -> Result<Repl
 
 async fn start(
     state: &SharedState,
-    profile_id: String,
-    project_id: Option<String>,
-    title: Option<String>,
+    wanted: seed::Wanted,
     prompt: Option<String>,
 ) -> Result<Reply, Failure> {
     let prompt = prompt.filter(|text| !text.trim().is_empty());
-    let seed = seed::create(state, profile_id, project_id, title, prompt.as_deref()).await?;
+    let seed = seed::create(state, wanted, prompt.as_deref()).await?;
     let ops = state.sessions.adopt(state, seed, false)?;
 
     send(&ops, |reply| Op::Prompt {

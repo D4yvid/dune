@@ -11,8 +11,11 @@ mod delete_mark;
 mod direct;
 mod direct_fs;
 mod direct_git;
+#[cfg(test)]
+mod direct_guard_tests;
 mod direct_impl;
 mod direct_run;
+mod direct_work;
 mod dispatch;
 mod events;
 mod holder_pids;
@@ -42,9 +45,12 @@ mod spawner;
 mod starts;
 mod stored;
 mod turn;
+mod worktree;
 
 pub use direct::DirectSpawner;
 pub use launcher::LauncherSpawner;
 pub use manager::{SessionManager, SessionTimings};
 pub(crate) use revive::reattach_all;
-pub use spawner::{HolderHandle, HolderRequest, SpawnError, SpawnFuture, Spawner};
+pub use spawner::{
+    HolderHandle, HolderRequest, MergeOutcome, SpawnError, SpawnFuture, Spawner, WorktreeHandle,
+};

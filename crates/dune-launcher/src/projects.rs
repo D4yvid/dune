@@ -55,6 +55,15 @@ pub fn agent_env(ctx: &Context) -> Vec<(OsString, OsString)> {
 /// The message of a new project's first commit, which worktrees branch from.
 const FIRST_COMMIT: &str = "chore: start the project";
 
+/// The git steps that start a new project in its (empty) folder: `git init -b main`, then a first
+/// empty commit, which worktrees branch from. Each runs through a [`GitRun`] from that folder.
+pub fn start_steps() -> [Vec<OsString>; 2] {
+    [
+        words(&["init", "--quiet", "-b", "main"]),
+        words(&["commit", "--quiet", "--allow-empty", "-m", FIRST_COMMIT]),
+    ]
+}
+
 /// `mkdir` as the agent user, then `git init -b main` and a first empty commit inside the
 /// project's sandbox. Any failure after the `mkdir` removes the folder: the name was free.
 pub async fn create(ctx: &Context, name: &str) -> Reply {
@@ -70,12 +79,7 @@ pub async fn create(ctx: &Context, name: &str) -> Reply {
     }
 
     let run = LauncherGit::fresh(ctx, name, target.clone());
-    let steps = [
-        words(&["init", "--quiet", "-b", "main"]),
-        words(&["commit", "--quiet", "--allow-empty", "-m", FIRST_COMMIT]),
-    ];
-
-    for step in steps {
+    for step in start_steps() {
         if let Err(failure) = run
             .git(step, Vec::new(), CREATE_TIMEOUT)
             .await

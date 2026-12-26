@@ -52,6 +52,7 @@ pub(crate) fn waits(command: &Command) -> bool {
             | Command::SessionStop { .. }
             | Command::SessionClose { .. }
             | Command::SessionDelete { .. }
+            | Command::SessionMerge { .. }
             | Command::SessionTranscript { .. }
             | Command::PermissionAnswer { .. }
     )
@@ -104,14 +105,14 @@ async fn execute(state: &SharedState, command: Command) -> Result<Reply, Failure
         | Command::SessionStop { .. }
         | Command::SessionClose { .. }
         | Command::SessionDelete { .. }
+        | Command::SessionMerge { .. }
         | Command::SessionList { .. }
         | Command::SessionTranscript { .. }
         | Command::PermissionAnswer { .. } => match state.spawner {
             Some(_) => manager::handle(state, command).await,
             None => Err(projects::unavailable()),
         },
-        Command::SessionMerge { .. }
-        | Command::SessionSwitchProfile { .. }
+        Command::SessionSwitchProfile { .. }
         | Command::ProjectInit { .. }
         | Command::ProjectEnvBuild { .. }
         | Command::EngineAvailable

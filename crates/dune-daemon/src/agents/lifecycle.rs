@@ -1,15 +1,15 @@
 //! A session's agent coming up and going away: the holder request, the connect, adopting the
 //! opened connection, and closing.
 
-use dune_proto::ErrorCode;
+use std::path::Path;
+
 use dune_proto::model::session::SessionState;
 use dune_store::sessions;
 use tokio::sync::mpsc::error::SendError;
 use tokio::time::Instant;
 
 use super::connect::{Cancel, Conn, ConnectError, close_session, start_agent, stop_holder};
-use super::events::exit_report;
-use super::projects::{spawn_failure, unavailable};
+use super::projects::unavailable;
 use super::session::{Actor, Answer, Closing, Flow, Inner, Link, Up, Waiting};
 use super::turn::{CLOSING, busy};
 use crate::hub::now_ms;
@@ -124,6 +124,7 @@ impl Actor {
         });
         self.persist.restart_seq();
 
+        let workdir = self.first_workdir(&conn.cwd);
         let (id, acp, token) = (
             self.row.id.clone(),
             conn.acp_id,
@@ -136,6 +137,11 @@ impl Actor {
                 let now = now_ms();
 
                 sessions::set_connection(tx, &id, &acp, token.as_deref(), &socket, now)?;
+
+                if let Some(workdir) = &workdir {
+                    sessions::set_workdir(tx, &id, workdir, now)?;
+                }
+
                 sessions::set_connected_at(tx, &id, now)
             })
             .await;
@@ -159,27 +165,18 @@ impl Actor {
         }
     }
 
-    /// The `Error` item, the session error and the reply code for a failed connect.
-    fn connect_failure(
-        &self,
-        app: &SharedState,
-        error: ConnectError,
-    ) -> (String, String, ErrorCode) {
-        match error {
-            ConnectError::Spawn(error) => {
-                let code = error.code();
-                let failure = spawn_failure(app, error);
-                let message = failure.message().to_owned();
-
-                (message.clone(), message, code)
-            }
-            ConnectError::Exited(tail) => {
-                let (item, error) = exit_report(&tail, &self.profile.engine);
-
-                (item, error, ErrorCode::Internal)
-            }
-            ConnectError::Agent(message) => (message.clone(), message, ErrorCode::Internal),
+    /// The work dir a project-root session records at its first connect: the holder's `cwd`.
+    /// A worktree session has had its own since its start.
+    pub(super) fn first_workdir(&mut self, cwd: &Path) -> Option<String> {
+        if self.row.workdir.is_some() || self.row.mode == "worktree" {
+            return None;
         }
+
+        let workdir = cwd.display().to_string();
+
+        self.row.workdir = Some(workdir.clone());
+
+        Some(workdir)
     }
 
     pub(super) async fn on_close(&mut self, app: &SharedState, reply: Answer, join: bool) -> Flow {

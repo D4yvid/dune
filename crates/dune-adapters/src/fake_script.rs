@@ -9,6 +9,7 @@ pub(crate) enum Script {
     Flood(usize),
     Ask,
     Instructions,
+    Pwd,
 }
 
 impl Script {
@@ -22,6 +23,8 @@ impl Script {
             Self::Ask
         } else if text == "instructions" {
             Self::Instructions
+        } else if text == "pwd" {
+            Self::Pwd
         } else if let Some(secs) = number("sleep ") {
             Self::Sleep(secs)
         } else if let Some(mib) = number("flood ") {

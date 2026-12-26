@@ -25,6 +25,23 @@ macro_rules! forward_rest {
         fn kill_holder<'a>(&'a self, session: &'a str) -> dune_daemon::agents::SpawnFuture<'a, ()> {
             self.inner.kill_holder(session)
         }
+        fn create_worktree<'a>(
+            &'a self,
+            project: &'a str,
+            session: &'a str,
+            base: &'a str,
+        ) -> dune_daemon::agents::SpawnFuture<'a, dune_daemon::agents::WorktreeHandle> {
+            self.inner.create_worktree(project, session, base)
+        }
+        fn merge_worktree<'a>(
+            &'a self,
+            project: &'a str,
+            session: &'a str,
+            base: &'a str,
+            into: Option<&'a str>,
+        ) -> dune_daemon::agents::SpawnFuture<'a, dune_daemon::agents::MergeOutcome> {
+            self.inner.merge_worktree(project, session, base, into)
+        }
         fn projects_root(&self) -> Option<&std::path::Path> {
             self.inner.projects_root()
         }

@@ -7,7 +7,7 @@ use dune_launcher::policy::check_import_path;
 
 use super::direct::{DELETE_LIMIT, DirectSpawner, SPAWN_LIMIT};
 use super::direct_fs::{blocking, remove_dir, remove_session_dirs, remove_worktree};
-use super::{HolderHandle, HolderRequest, SpawnFuture, Spawner};
+use super::{HolderHandle, HolderRequest, MergeOutcome, SpawnFuture, Spawner, WorktreeHandle};
 
 impl Spawner for DirectSpawner {
     fn spawn_holder(&self, request: HolderRequest) -> SpawnFuture<'_, HolderHandle> {
@@ -58,6 +58,25 @@ impl Spawner for DirectSpawner {
                 _ => Ok(false),
             }
         })
+    }
+
+    fn create_worktree<'a>(
+        &'a self,
+        project: &'a str,
+        session: &'a str,
+        base: &'a str,
+    ) -> SpawnFuture<'a, WorktreeHandle> {
+        Box::pin(self.new_worktree(project, session, base))
+    }
+
+    fn merge_worktree<'a>(
+        &'a self,
+        project: &'a str,
+        session: &'a str,
+        base: &'a str,
+        into: Option<&'a str>,
+    ) -> SpawnFuture<'a, MergeOutcome> {
+        Box::pin(self.merge(project, session, base, into))
     }
 
     fn spawn_limit(&self) -> Duration {
