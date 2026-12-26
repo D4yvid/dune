@@ -102,12 +102,12 @@ fn run_script(script: &str, timeout_ms: &str) -> Vec<String> {
 
 #[test]
 fn a_silent_mcp_server_times_out() {
-    assert_eq!(run_script("sleep 30", "300"), ["mcp error: timeout"]);
+    assert_eq!(run_script("exec sleep 30", "300"), ["mcp error: timeout"]);
 }
 
 #[test]
 fn an_endless_mcp_line_is_refused() {
-    let script = "head -c 3000000 /dev/zero | tr '\\0' a; sleep 30";
+    let script = "head -c 3000000 /dev/zero | tr '\\0' a; exec sleep 30";
 
     assert_eq!(run_script(script, "20000"), ["mcp error: line too long"]);
 }

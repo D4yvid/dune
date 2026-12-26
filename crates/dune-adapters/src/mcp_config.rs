@@ -5,6 +5,7 @@ use std::fmt;
 use std::io::Write;
 use std::path::Path;
 
+use rustix::fs::OFlags;
 use serde_json::{Map, Value, json};
 use tempfile::NamedTempFile;
 
@@ -202,25 +203,35 @@ fn skipped<T>(reason: &dyn fmt::Display) -> Option<T> {
     None
 }
 
-/// The project's `.mcp.json`, up to the cap; `None` when it is missing, is not a regular file
-/// (a FIFO would hang the open, a symlink may point anywhere), is over the cap or cannot be
-/// read.
+/// The project's `.mcp.json`, up to the cap. It is opened once, without following a symlink
+/// and without blocking on a FIFO, and the open file is checked: `None` when it is missing, is
+/// not a regular file, is over the cap or cannot be read.
 fn read_project_json(path: &Path) -> Option<String> {
-    let meta = match std::fs::symlink_metadata(path) {
-        Ok(meta) => meta,
+    use std::io::Read;
+    use std::os::unix::fs::OpenOptionsExt;
+
+    let flags = (OFlags::NOFOLLOW | OFlags::NONBLOCK).bits();
+    let opened = std::fs::OpenOptions::new()
+        .read(true)
+        .custom_flags(i32::try_from(flags).unwrap_or(0))
+        .open(path);
+
+    let file = match opened {
+        Ok(file) => file,
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => return None,
         Err(error) => return skipped(&error),
     };
 
-    if !meta.is_file() {
+    if !file.metadata().is_ok_and(|meta| meta.is_file()) {
         return skipped(&"not a regular file");
     }
 
-    if meta.len() > MAX_PROJECT_JSON {
-        return skipped(&format_args!("over the {MAX_PROJECT_JSON} byte cap"));
-    }
+    let mut text = String::new();
+    let read = file.take(MAX_PROJECT_JSON + 1).read_to_string(&mut text);
 
-    let text = std::fs::read_to_string(path).map_or_else(|error| skipped(&error), Some)?;
+    if let Err(error) = read {
+        return skipped(&error);
+    }
 
     if u64::try_from(text.len()).is_ok_and(|len| len <= MAX_PROJECT_JSON) {
         Some(text)

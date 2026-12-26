@@ -80,3 +80,15 @@ fn an_mcp_json_over_the_cap_is_ignored() {
 
     assert!(project_servers(dir.path()).is_empty());
 }
+
+#[test]
+fn a_symlinked_mcp_json_is_refused_without_reading_it() {
+    let dir = tempfile::tempdir().unwrap();
+
+    std::os::unix::fs::symlink("/dev/zero", dir.path().join(".mcp.json")).unwrap();
+
+    let started = std::time::Instant::now();
+
+    assert!(project_servers(dir.path()).is_empty());
+    assert!(started.elapsed() < std::time::Duration::from_secs(5));
+}

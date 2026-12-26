@@ -37,6 +37,9 @@ echo_user() {
   fi
 }
 
+# The init message comes before the first stdin read, as with the real CLI at startup.
+replay init.jsonl
+
 while IFS= read -r line; do
   printf '%s\n' "$line" >>"$dir/stdin"
   case "$line" in

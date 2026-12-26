@@ -175,23 +175,20 @@ fn a_slash_text_after_an_image_or_an_intro_is_neutralized_too() {
 }
 
 #[test]
-fn the_mcp_config_file_is_gone_once_claude_has_started() {
-    let mut bench = dune_bench_with_answer();
+fn the_mcp_config_file_is_gone_once_claude_has_announced_its_session() {
+    let bench = Bench::launch_with(
+        AdapterKind::Claude,
+        &[("init", "init")],
+        &json!({}),
+        &stdio_server(),
+        |_| {},
+    );
     let argv = bench.argv();
     let at = argv.iter().position(|arg| arg == "--mcp-config").unwrap();
     let file = std::path::PathBuf::from(&argv[at + 1]);
 
-    assert!(file.exists(), "alive until claude's init");
-    bench.turn("hi");
-    assert!(!file.exists(), "unlinked after system/init");
-}
-
-fn dune_bench_with_answer() -> Bench {
-    Bench::launch_with(
-        AdapterKind::Claude,
-        &[("prompt-1", "answer")],
-        &json!({}),
-        &stdio_server(),
-        |_| {},
-    )
+    // No prompt was sent: only the init message at startup can have unlinked it.
+    wait_for(Path::new(bench.folder()), |_| {
+        (!file.exists()).then_some(())
+    });
 }
