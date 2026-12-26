@@ -22,6 +22,10 @@ import { installTokenCopy } from '#lib/shell/token-copy.ts';
 let { children }: { children: Snippet } = $props();
 
 onMount(() => {
+  // The app is up: the loading shell from app.html fades out and goes.
+  const boot = document.getElementById('dune-boot');
+  boot?.classList.add('gone');
+  setTimeout(() => boot?.remove(), 200);
   const stopScrollbars = installOverlayScrollbars();
   const stopCopy = installTokenCopy();
   const stopEdge = installEdgeGuard();

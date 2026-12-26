@@ -16,6 +16,77 @@
     <link rel="apple-touch-icon" href="/icons/apple-touch-icon.png" />
     <link rel="manifest" href="/manifest.webmanifest" />
     <link rel="preload" href="/fonts/scientifica-regular.woff2" as="font" type="font/woff2" crossorigin />
+    <link rel="preload" href="/fonts/scientifica-italic.woff2" as="font" type="font/woff2" crossorigin />
+    <link rel="preload" href="/brand/dune.svg" as="image" type="image/svg+xml" />
+    <style>
+      /* The loading shell: shown from the first byte until the app mounts and removes it. */
+      @font-face {
+        font-family: "Scientifica";
+        src: url("/fonts/scientifica-italic.woff2") format("woff2");
+        font-style: italic;
+        font-display: block;
+      }
+
+      #dune-boot {
+        position: fixed;
+        inset: 0;
+        z-index: 2147483647;
+        display: grid;
+        place-content: center;
+        justify-items: center;
+        gap: 24px;
+        background: #141414;
+        transition: opacity 160ms steps(4);
+      }
+
+      #dune-boot.gone {
+        opacity: 0;
+        pointer-events: none;
+      }
+
+      #dune-boot .brand {
+        display: flex;
+        align-items: center;
+        gap: 16px;
+      }
+
+      #dune-boot img {
+        width: 48px;
+        height: 48px;
+        image-rendering: pixelated;
+      }
+
+      #dune-boot .name {
+        margin: 0;
+        color: #fbf1c7;
+        font: italic 400 33px "Scientifica", monospace;
+      }
+
+      #dune-boot .bar {
+        width: 160px;
+        height: 4px;
+        overflow: hidden;
+        background: #45403d;
+      }
+
+      #dune-boot .bar::after {
+        content: "";
+        display: block;
+        width: 40%;
+        height: 100%;
+        background: #d3869b;
+        animation: dune-boot-slide 1.2s steps(12) infinite;
+      }
+
+      @keyframes dune-boot-slide {
+        from { transform: translateX(-100%); }
+        to { transform: translateX(250%); }
+      }
+
+      @media (prefers-reduced-motion: reduce) {
+        #dune-boot .bar::after { animation-duration: 3s; }
+      }
+    </style>
     <title>dune</title>
     <script>
       // The service worker is off for now: remove one installed earlier, and its caches, then reload once.
@@ -33,6 +104,13 @@
     %sveltekit.head%
   </head>
   <body data-sveltekit-preload-data="hover">
+    <div id="dune-boot" role="status" aria-label="Loading dune">
+      <div class="brand">
+        <img src="/brand/dune.svg" alt="" width="48" height="48" />
+        <p class="name">Dune</p>
+      </div>
+      <div class="bar"></div>
+    </div>
     <div style="display: contents">%sveltekit.body%</div>
   </body>
 </html>

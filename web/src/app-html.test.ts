@@ -14,3 +14,13 @@ test('the page removes a service worker and caches left from before', () => {
   expect(html).toContain('unregister()');
   expect(html).toContain('caches.delete');
 });
+
+test('until the app mounts, the page shows the logo, the name and a loading bar', () => {
+  const html = read('src/app.html');
+  const layout = read('src/routes/+layout.svelte');
+
+  expect(html).toMatch(/<div id="dune-boot"[^>]*role="status"/);
+  expect(html).toContain('src="/brand/dune.svg"');
+  expect(html).toContain('class="bar"');
+  expect(layout).toContain("getElementById('dune-boot')");
+});
