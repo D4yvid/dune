@@ -2,9 +2,9 @@
 import type { Snippet } from 'svelte';
 
 /**
- * The root every screen sits in: exactly the screen, whatever its shape. It is pinned to the whole
- * screen (an installed iOS app's real height, from --pwa-app-h, where 100% falls short), starts
- * below the status bar and never scrolls itself; its child fills what is left and scrolls inside.
+ * The root every screen sits in: exactly the viewport, whatever its shape (inset: 0, never a vh
+ * unit, which iOS measures past the visible area in an installed app). It starts below the status
+ * bar where the page draws under it, and never scrolls itself; its child fills the rest.
  * The bottom safe area is left to the screen's own bottom bar, which pads for it.
  */
 let { children, class: extra }: { children: Snippet; class?: string } = $props();
@@ -15,12 +15,9 @@ let { children, class: extra }: { children: Snippet; class?: string } = $props()
 <style>
   .base-shell {
     position: fixed;
-    top: 0;
-    right: 0;
-    left: 0;
+    inset: 0;
     display: flex;
     flex-direction: column;
-    height: var(--pwa-app-h, 100%);
     padding-top: var(--pwa-safe-top, 0px);
     overflow: hidden;
     background: var(--bg-dim);

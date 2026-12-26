@@ -23,7 +23,7 @@ function measure() {
     color: COLORS[key] ?? 'var(--fg)',
     rect:
       key === 'shell'
-        ? (document.querySelector('.shell')?.getBoundingClientRect() ?? null)
+        ? (document.querySelector('.base-shell')?.getBoundingClientRect() ?? null)
         : (refs[key]?.getBoundingClientRect() ?? null),
   }));
 
