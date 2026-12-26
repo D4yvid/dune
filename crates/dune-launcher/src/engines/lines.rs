@@ -1,6 +1,7 @@
 //! The progress of a nix command: its stderr, split into lines.
 
 use std::collections::VecDeque;
+use std::time::Duration;
 
 use tokio::process::ChildStderr;
 use tokio::sync::mpsc;
@@ -21,27 +22,61 @@ pub struct Progress {
     pub skipped: u32,
 }
 
-/// Sends progress lines without ever waiting: a full queue drops the line, and the count of
-/// dropped lines rides on the next line that gets through.
+/// How long [`ProgressSink::finish`] waits for room in the queue.
+const FINISH_WAIT: Duration = Duration::from_secs(1);
+
+/// Sends progress lines without waiting: a full queue drops the line, and the count of dropped
+/// lines rides on the next line that gets through. The last dropped line is kept, so that
+/// [`ProgressSink::finish`] can send it at the end with the count of the others.
 #[derive(Debug)]
 pub struct ProgressSink {
     tx: mpsc::Sender<Progress>,
     dropped: u32,
+    held: Option<String>,
 }
 
 impl ProgressSink {
     pub fn new(tx: mpsc::Sender<Progress>) -> Self {
-        Self { tx, dropped: 0 }
+        Self {
+            tx,
+            dropped: 0,
+            held: None,
+        }
     }
 
     /// Sends `line`, which already carries `skipped` dropped lines of an earlier hop.
     pub fn send(&mut self, line: String, skipped: u32) {
         let skipped = self.dropped.saturating_add(skipped);
 
-        match self.tx.try_send(Progress { line, skipped }) {
-            Ok(()) => self.dropped = 0,
-            Err(_) => self.dropped = skipped.saturating_add(1),
+        match self.tx.try_send(Progress {
+            line: line.clone(),
+            skipped,
+        }) {
+            Ok(()) => {
+                self.dropped = 0;
+                self.held = None;
+            }
+            Err(_) => {
+                self.dropped = skipped.saturating_add(1);
+                self.held = Some(line);
+            }
         }
+    }
+
+    /// The stream ended: sends the last dropped line, if any, carrying the count of the lines
+    /// dropped before it. It waits up to a second for room, then gives up.
+    pub async fn finish(&mut self) {
+        let Some(line) = self.held.take() else {
+            return;
+        };
+        let skipped = self.dropped.saturating_sub(1);
+
+        self.dropped = 0;
+
+        let _ = self
+            .tx
+            .send_timeout(Progress { line, skipped }, FINISH_WAIT)
+            .await;
     }
 }
 
@@ -62,6 +97,7 @@ pub(super) async fn pump(stderr: Option<ChildStderr>, sink: &mut ProgressSink) -
 
     for_each_chunk(stderr, |chunk| lines.push(chunk, &mut keep)).await;
     lines.finish(&mut keep);
+    sink.finish().await;
 
     tail.into()
 }
@@ -89,7 +125,7 @@ pub(super) fn tail_bytes(text: &str, max: usize) -> &str {
 }
 
 /// Splits a byte stream into lines at `\n` or `\r`, keeping at most [`LINE_BYTES`] of a line and
-/// cutting each to [`LINE_CHARS`] characters.
+/// dropping control characters but the tab, and cutting each to [`LINE_CHARS`] characters.
 #[derive(Default)]
 struct LineSplitter {
     line: Vec<u8>,
@@ -107,7 +143,11 @@ impl LineSplitter {
     }
 
     fn finish(&mut self, emit: &mut impl FnMut(String)) {
-        let text = String::from_utf8_lossy(&self.line).into_owned();
+        // Control characters (a colour escape, say) go: they would swell a JSON line sixfold.
+        let text: String = String::from_utf8_lossy(&self.line)
+            .chars()
+            .filter(|c| !c.is_control() || *c == '\t')
+            .collect();
 
         self.line.clear();
 

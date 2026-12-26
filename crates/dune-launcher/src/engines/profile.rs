@@ -1,6 +1,7 @@
 //! The agent's Nix profile, read as root: its manifest and the generation its link points at. The
-//! agent owns the folder, so nothing here follows a link in the file, opens a FIFO blocking, or
-//! reads without a bound.
+//! agent owns the folder, so the manifest is opened with `O_NOFOLLOW` (a symlink as the file
+//! itself is refused), never as a blocking FIFO, and read with a bound. The `profile` link is
+//! followed on purpose: it points at the generation folder, which is in the Nix store.
 
 use std::fs::File;
 use std::io::Read;

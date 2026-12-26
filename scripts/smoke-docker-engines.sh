@@ -8,21 +8,28 @@
 # Each command is bounded by $nix_timeout seconds.
 
 # Sends the engine command $1 through `dune client` and prints everything the client printed.
-# The client leaves 10 s after its stdin ends, and an install takes longer, so stdin stays open
-# until the answer (a result or an error) is in, for at most $nix_timeout seconds.
+# The client leaves 10 s after its stdin ends, and an install takes longer, so stdin (a FIFO)
+# stays open until the answer (a result or an error) is in, for at most $nix_timeout seconds. A
+# client that dies ends the wait at once.
 engine_command() {
-  local log
+  local log fifo client
 
   log=$(mktemp)
-  {
-    printf '%s\n' "$1"
-    for _ in $(seq 1 $((nix_timeout / 2))); do
-      grep -Eq '"type":"(result|error)"' "$log" && break
-      sleep 2
-    done
-  } | agent_client > "$log" 2>&1
+  fifo=$(mktemp -u)
+  mkfifo "$fifo"
+  agent_client < "$fifo" > "$log" 2>&1 &
+  client=$!
+  exec 3> "$fifo"
+  printf '%s\n' "$1" >&3
+  for _ in $(seq 1 $((nix_timeout / 2))); do
+    kill -0 "$client" 2>/dev/null || break
+    grep -Eq '"type":"(result|error)"' "$log" && break
+    sleep 2
+  done
+  exec 3>&-
+  wait "$client" || true
   cat "$log"
-  rm -f "$log"
+  rm -f "$log" "$fifo"
 }
 
 # The jq predicate $2 (over the array of all client output lines) must hold in the output $1.

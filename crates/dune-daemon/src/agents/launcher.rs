@@ -239,6 +239,8 @@ impl Spawner for LauncherSpawner {
             )
             .await;
 
+            sink.finish().await;
+
             match sent {
                 Ok(Ok(Reply::Done)) => Ok(()),
                 Ok(Ok(Reply::Error { error, message })) => Err(map_error(error, message)),

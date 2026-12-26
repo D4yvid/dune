@@ -3,13 +3,15 @@
 # scripts/smoke-docker-launcher.sh and provides `in_dune`, `compose`, `pid_of` and
 # a running `dune-smoke` stack whose owner password is `smoke-test-pw`.
 #
-# Network: the engine-install check runs `nix profile add nixpkgs#hello`, which
+# Network: the engine-install check runs `nix profile add <pinned nixpkgs>#hello`, which
 # needs access to channels.nixos.org and cache.nixos.org (the image build needs
 # the network too). It is bounded by $nix_timeout seconds.
 
 agent_token=/tmp/smoke-client-token
 nix_timeout=600
 per_user_profile=/nix/var/nix/profiles/per-user/dune-agent
+# The nixpkgs revision dune pins (DEFAULT_NIXPKGS): no Nix command uses the bare registry entry.
+nixpkgs_pin=github:NixOS/nixpkgs/ff8c1669a92f2e940794464130164ea73ed8c9a6
 
 # Runs `dune client` against the stack as the dune user.
 agent_client() {
@@ -176,13 +178,15 @@ check_engine_install() {
   local engine=$per_user_profile/smoke-engine marker=/work/smoke-agents/.engine-marker agent out
 
   echo "==> the launcher's sandbox sees what the agent user installs"
+  grep -q "\"$nixpkgs_pin\"" crates/dune-launcher/src/engines/mod.rs \
+    || { echo "smoke failed: nixpkgs_pin differs from DEFAULT_NIXPKGS" >&2; exit 1; }
   # Only the per-user profile has `hello`: the wrapper finds it by name on the
   # sandbox's PATH (the per-user profile first, then the default one).
   in_dune dune test ! -e /nix/var/nix/profiles/default/bin/hello \
     || { echo "smoke failed: the default profile already has hello" >&2; exit 1; }
   in_dune dune sh -c "install -d -o dune-agent -g dune-agent $per_user_profile"
   in_dune -u dune-agent -e HOME=/home/dune-agent dune \
-    timeout "$nix_timeout" nix profile add --profile "$per_user_profile/profile" nixpkgs#hello \
+    timeout "$nix_timeout" nix profile add --profile "$per_user_profile/profile" "$nixpkgs_pin#hello" \
     || { echo "smoke failed: nix profile add (network to the Nix cache needed, limit ${nix_timeout}s)" >&2; exit 1; }
   in_dune -u dune-agent dune sh -c "printf '%s\n' \
     '#!/nix/var/nix/profiles/default/bin/sh' \

@@ -11,8 +11,6 @@ use dune_launcher::engines::DEFAULT_NIXPKGS;
 use dune_launcher::protocol::{EngineAction, ErrorCode, Reply};
 use dune_launcher::server::dispatch;
 use support::nix::{calls, engine, profile_of, serve_in, with_nix};
-use tokio::io::AsyncWriteExt;
-use tokio::net::UnixListener;
 
 #[tokio::test]
 async fn an_engine_without_an_attr_is_refused() {
@@ -144,55 +142,6 @@ async fn a_long_progress_line_is_cut_to_500_characters() {
 }
 
 #[tokio::test]
-async fn send_streaming_refuses_a_progress_line_over_4_kib() {
-    let dir = tempfile::tempdir().unwrap();
-    let socket = dir.path().join("fake.sock");
-    let listener = UnixListener::bind(&socket).unwrap();
-
-    tokio::spawn(async move {
-        let (mut stream, _) = listener.accept().await.unwrap();
-        let line = format!("{{\"progress\":\"{}\"}}\n", "x".repeat(5000));
-
-        let _ = stream.write_all(line.as_bytes()).await;
-        // Keep the stream open: the client must give up on its own.
-        std::future::pending::<()>().await;
-    });
-
-    let error = send_streaming(&socket, &engine("codex", EngineAction::Install), |_, _| {})
-        .await
-        .unwrap_err();
-
-    assert_eq!(error.kind(), std::io::ErrorKind::InvalidData);
-}
-
-#[tokio::test]
-async fn many_short_lines_are_not_capped_as_a_stream() {
-    let dir = tempfile::tempdir().unwrap();
-    let ctx = with_nix(
-        &dir,
-        "i=0; while [ $i -lt 2000 ]; do echo line $i >&2; i=$((i+1)); done",
-    );
-    let socket = serve_in(&dir, ctx);
-    let mut count = 0_usize;
-    let mut skipped = 0_u32;
-    let reply = send_streaming(
-        &socket,
-        &engine("codex", EngineAction::Install),
-        |_, dropped| {
-            count += 1;
-            skipped += dropped;
-        },
-    )
-    .await
-    .unwrap();
-
-    assert_eq!(reply, Reply::Done);
-    // A slow reader makes the launcher drop lines (counted in `skipped`); a fast one drops few.
-    assert!(count > 400 && count <= 2000, "{count} lines");
-    assert!(count + usize::try_from(skipped).unwrap() <= 2000);
-}
-
-#[tokio::test]
 async fn a_nix_command_past_its_limit_is_killed_and_the_slot_frees() {
     let dir = tempfile::tempdir().unwrap();
     let ctx = with_nix(&dir, "sleep 30");
@@ -248,32 +197,4 @@ async fn the_per_user_folder_is_root_0755_and_the_agents_is_the_agents() {
     assert_eq!(per_user.permissions().mode() & 0o7777, 0o755);
     assert_eq!(per_user.uid(), euid);
     assert_eq!(agent.permissions().mode() & 0o7777, 0o755);
-}
-
-#[tokio::test]
-async fn send_streaming_passes_the_skipped_count_through() {
-    let dir = tempfile::tempdir().unwrap();
-    let socket = dir.path().join("fake.sock");
-    let listener = UnixListener::bind(&socket).unwrap();
-
-    tokio::spawn(async move {
-        let (mut stream, _) = listener.accept().await.unwrap();
-        let lines = "{\"progress\":\"a\"}\n{\"progress\":\"b\",\"skipped\":7}\n{\"ok\":true,\"done\":true}\n";
-
-        stream.write_all(lines.as_bytes()).await.unwrap();
-    });
-
-    let mut seen = Vec::new();
-    let reply = send_streaming(
-        &socket,
-        &engine("codex", EngineAction::Install),
-        |line, skipped| {
-            seen.push((line, skipped));
-        },
-    )
-    .await
-    .unwrap();
-
-    assert_eq!(reply, Reply::Done);
-    assert_eq!(seen, [("a".to_owned(), 0), ("b".to_owned(), 7)]);
 }

@@ -105,3 +105,39 @@ async fn dropped_lines_are_counted_into_the_next_one() {
     // carried (4): 2 + 5.
     assert_eq!((last.line.as_str(), last.skipped), ("d", 5));
 }
+
+#[tokio::test]
+async fn finish_sends_the_last_dropped_line_with_the_count_of_the_others() {
+    let (tx, mut rx) = mpsc::channel::<Progress>(1);
+    let mut sink = ProgressSink::new(tx);
+
+    sink.send("a".into(), 0);
+    sink.send("b".into(), 0);
+    sink.send("c".into(), 0);
+
+    assert_eq!(rx.recv().await.unwrap().line, "a");
+
+    sink.finish().await;
+
+    // b and c were dropped; c is sent now and carries the count of b.
+    let last = rx.recv().await.unwrap();
+
+    assert_eq!((last.line.as_str(), last.skipped), ("c", 1));
+
+    // Nothing dropped, nothing to send.
+    sink.finish().await;
+    drop(sink);
+
+    assert!(rx.recv().await.is_none());
+}
+
+#[tokio::test]
+async fn finish_gives_up_on_a_queue_that_stays_full() {
+    let (tx, _rx) = mpsc::channel::<Progress>(1);
+    let mut sink = ProgressSink::new(tx);
+
+    sink.send("a".into(), 0);
+    sink.send("b".into(), 0);
+    tokio::time::pause();
+    sink.finish().await;
+}
