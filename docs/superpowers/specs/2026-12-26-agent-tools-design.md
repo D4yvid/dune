@@ -31,6 +31,29 @@ The owner will run Claude, and other engines, inside dune. dune can give its age
 
 ## 2. Tools
 
+### 2.0 Short descriptions, with `tool_info` on demand
+
+Each tool's full description and schema sit in the agent's context on every turn, whether it is used or not. With more than thirty tools, that wastes tokens. So dune discloses tools progressively.
+
+- **What the engine sees.**
+  - Every description is one line: what the tool does, and nothing about how. For example: `wait_for — block until a port, URL, file or task condition holds`.
+  - Parameter schemas give names, types and required flags only. They carry no per-field descriptions and no examples.
+- **`tool_info {name}`** returns the full manual for one tool:
+  - the parameters with their meaning and defaults;
+  - when to use it and when not to;
+  - limits and error codes;
+  - two or three examples.
+
+  The first line of the system prompt's tool section says: "Tool descriptions are short. Call `tool_info` before first using a tool you have not used in this session."
+- **Two tiers.**
+  - **Core tools are listed from the start:** `script`, `edit`, `search`, `find_files`, `read_range`, `wait_for`, `task_notify`, `task_wait`, `test_run`, `build`, `ask_owner`, `tool_info` and `tool_search`.
+  - **Extended tools stay unlisted:** `dune.code.*`, `proc`, `try`, `bisect`, `logs`, `secret_use`, `docs_lookup`, `checkpoint` and `second_opinion`. `tool_search {query}` finds them by name or purpose and returns their one-line descriptions.
+  - **Enabling a tool.** `tool_enable {name}` adds an extended tool to the session's list, and the MCP server announces it with `notifications/tools/list_changed`.
+  - **Engines that ignore that notification.** The tool can always be called through `script` as `dune.<name>(...)` instead.
+- **Inside `script`.** `dune.help("wait_for")` returns the same text as `tool_info`, so a script can look a tool up without a separate tool call.
+- **Budget.** The listed core tools, with their schemas, stay under about 1 500 tokens. A test in `dune-mcp` measures the serialised list and fails if it grows past the budget.
+- **One source.** Each tool's manual is a Markdown file beside its code, and `tool_info` and `dune.help` serve it. The one-line description is that file's first line, so the short and long forms cannot drift apart.
+
 ### 2.1 `script`: many tool calls in one
 
 The agent sends a short Python program. dune's tools are functions in a `dune` module. Only what the program prints comes back to the agent.
