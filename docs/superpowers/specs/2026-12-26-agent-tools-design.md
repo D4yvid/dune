@@ -67,6 +67,70 @@ for hit in hits:
   - An uncaught exception returns its traceback, with the line in the script.
   - A failed `dune.*` call raises `dune.ToolError` with the tool's error code and message, so the script can catch it.
 
+#### 2.1.1 Edit helpers
+
+Most code edits an agent makes today are a `python3 - <<'EOF'` heredoc. The real transcripts behind this spec show five shapes, again and again:
+
+1. read a file, `s.replace(old, new)`, write it back;
+2. slice around `s.index(anchor)` to insert text;
+3. `re.sub` across a file, sometimes in a loop over names;
+4. load a JSON or TOML config, change a key, dump it back;
+5. a `glob` loop that scans or rewrites many files.
+
+Each one is then followed by a format and verify run. The shapes have two traps:
+- **`str.replace` fails silently.** If `old` is not there, nothing changes and the script still "succeeds". The agent only learns this from a later test failure.
+- **A dump reformats the whole file.** A JSON dump drops the file's indentation and its final newline.
+
+The `dune.edit` module turns these shapes into checked calls.
+
+- **Atomic writes.** Every call writes all of its edits, or none of them.
+- **Visible diffs.** Every call returns, and records in the transcript, a unified diff of what changed.
+- **Loud failures.** A call that finds nothing to change raises `dune.EditError`. The error names the closest match it did find, with the line number and a short diff against `old`, so the agent can fix the anchor without re-reading the file.
+
+| Helper | What it does |
+|---|---|
+| `replace(path, old, new, count=1)` | `old` must occur exactly `count` times (`count=None`: at least once) |
+| `insert(path, text, after=..., before=...)` | inserts next to an anchor that must occur once |
+| `regex(path, pattern, repl, expect=1)` | `re.sub` that raises unless it made `expect` replacements (`expect=None`: any number ≥ 1) |
+| `config(path)` | a context manager over JSON, TOML or YAML that keeps indentation, key order and the final newline; comments too, for TOML and YAML |
+| `files(glob)` | the matching paths, minus ignored and generated files |
+| `batch()` | groups several helpers into one atomic change: if any fails, no file is touched |
+| `preview()` | like `batch()`, but returns the diff and writes nothing |
+
+Examples, rewritten from heredocs in the transcripts:
+
+```python
+from dune import edit
+
+# 1. A checked replace, instead of a silent one.
+edit.replace("src/lib/components/Avatar.svelte",
+             'size = "md"', 'size = "sm"')
+
+# 2. Insert after an anchor, instead of index slicing.
+edit.insert("src/lib/adapters/index.ts",
+            'export * from "./machines";\n',
+            after='export * from "./agents";\n')
+
+# 3. A rename across files, in one atomic step.
+with edit.batch():
+    for path in edit.files("src/routes/onboarding/**/*.svelte"):
+        edit.regex(path, r"\bstate\b(?!\()", "flow", expect=None)
+
+# 4. A config change that keeps the file's formatting.
+with edit.config("biome.json") as biome:
+    biome["files"]["includes"].append("!!**/*.svg")
+
+# 5. Edit, then check, in the same script.
+edit.replace("crates/dune-launcher/src/gitargs.rs",
+             '"gc.auto=0",', '"gc.auto=0",\n    "-c", "maintenance.auto=false",')
+result = dune.build()
+print(result.diagnostics or "build clean")
+```
+
+Two smaller rules:
+- `edit.*` paths are relative to the worktree root, and a path that leaves it is refused.
+- Generated files, such as the committed TS types or `Cargo.lock`, can be edited, but the result notes that the file is generated.
+
 ### 2.2 `wait_for`: block until a condition holds
 
 `wait_for` lets an agent wait for a condition without polling.
