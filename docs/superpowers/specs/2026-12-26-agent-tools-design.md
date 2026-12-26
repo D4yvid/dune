@@ -18,6 +18,7 @@ The owner will run Claude, and other engines, inside dune. dune can give its age
 - No new privilege. Every tool runs as the agent, inside its sandbox, through the same guard and permission prompts as today.
 - The same tools work for every engine, because they are served over dune's MCP server.
 - **Breadth as well as power.** A strong model can do most of this through `script` alone. Agents on other engines and models may not know how, and any model is better at some tasks than others. So dune offers named tools for common jobs. Each has a clear contract and a description that teaches when to use it. `script` composes them, and does not replace them.
+- **Readable shell.** Every command an agent runs is shown to the owner. So the preamble (§2.17) tells agents, explicitly, to use dune's tools instead of shell pipelines, and to keep any shell command short enough to read at a glance. The transcript also flags a shell command with more than one pipe, or more than three chained commands, so a drifting agent is easy to spot.
 
 ### Non-goals
 
@@ -392,7 +393,8 @@ The same text is sent both times, built fresh from current state. Its parts, in 
    - messages are markdown with directives: an agent is mentioned as `{!@agent(id: …, name: …)!}`, and a code symbol is cited as `{!@code-reference(…)!}`, never as a code span;
    - "Tool descriptions are short. Call `tool_info` before first using a tool you have not used in this session.";
    - for a long wait, end the turn and use `task_notify`, because a notification wakes it;
-   - when blocked on a decision, use `ask_owner`; do not guess.
+   - when blocked on a decision, use `ask_owner`; do not guess;
+   - shell commands are simple and readable by the owner. The rule reads, verbatim: "Prefer dune's tools to shell pipelines. Use `search` instead of `grep`, `read_range` instead of `head`, `tail` or `sed -n`, `find_files` instead of `find`, `edit` instead of `sed -i`, `wait_for` instead of sleep loops, and `script` when you need several steps. A shell command does one thing: at most one pipe, no long chains of `&&`, `;` or `$(…)`, and no walls of flags. If a command needs explaining, it should be a script."
 3. **Project rules.**
    - The first 40 lines of `.dune/rules.md`, cut at a heading boundary, plus its path for the rest.
    - Role-specific rules from `.dune/rules.d/<role>.md` in the same way.
