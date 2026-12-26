@@ -131,6 +131,76 @@ Two smaller rules:
 - `edit.*` paths are relative to the worktree root, and a path that leaves it is refused.
 - Generated files, such as the committed TS types or `Cargo.lock`, can be edited, but the result notes that the file is generated.
 
+#### 2.1.2 Code-aware edits: symbols, structure and refactorings
+
+Text edits break on large changes, such as renaming a type used in 40 files, changing a function's signature and every call, or folding three copies of a block into one function. `dune.code` works on the code's structure instead of its text. It uses two engines, each for what it does well:
+
+- **Tree-sitter** parses every file the project uses, and does it fast and locally. It finds nodes such as functions, impls, call sites and imports, and it edits by node. It does not know which `save` a name refers to.
+- **The language server.** `dune mcp` starts the project's LSP lazily, one per language, and keeps it while the session lives. It is the only engine that resolves names across files, so it does renames, references, moves and signature changes.
+  - The servers: rust-analyzer, typescript-language-server, pyright, gopls and others.
+  - Each runs inside the agent's sandbox, from the project's toolchain profile.
+
+A call says which engine answered. When no LSP is available, symbol calls fall back to tree-sitter with name matching. The result is then marked `syntactic`, and a rename becomes a `preview()` unless the agent passes `confirm=True`.
+
+| Helper | Engine | What it does |
+|---|---|---|
+| `rename(symbol, new)` | LSP | renames a symbol everywhere: definition, uses, imports, re-exports and doc links |
+| `references(symbol)` | LSP | every use, with `file:line` and the enclosing function |
+| `signature(symbol, params=..., returns=...)` | LSP and tree-sitter | changes a function's parameters and rewrites every call. A new parameter needs a `default` expression for existing callers |
+| `move(symbol, to=path)` | LSP | moves an item to another module and fixes imports and visibility |
+| `extract(path, lines, name)` | LSP code action, or tree-sitter | pulls a block into a new function, with the captured variables as parameters |
+| `inline(symbol)` | LSP code action | replaces the uses with the body and removes the item |
+| `node(symbol)` | tree-sitter | the exact source of an item (`node("Spawner::delete_session")`), and `.replace(text)` to swap only that node |
+| `find(pattern, lang=...)` | tree-sitter (ast-grep syntax) | structural search with metavariables, such as `$X.unwrap()` |
+| `rewrite(pattern, template, lang=...)` | tree-sitter (ast-grep syntax) | structural replace, such as `$X.expect($M)` → `$X.context($M)?` |
+| `duplicates(paths=..., min_tokens=50)` | tree-sitter | clone detection; see below |
+| `actions(path, line)` and `apply(action)` | LSP | lists and applies the server's code actions: quick fixes, "add missing match arms", "organise imports" |
+
+Every helper has the same contract as `dune.edit`:
+- it is atomic, so a rename that cannot rewrite one file rewrites none;
+- it returns a diff;
+- it supports `preview()` and `batch()`;
+- it raises with a precise reason, for example an ambiguous symbol together with the candidates, or the LSP's refusal message.
+
+A symbol is named by its path (`dune_launcher::worktrees::GitRun`, `TokenStore.save`), by a `code-reference` directive, or by `file:line:col`.
+
+**Duplicate detection.**
+- `duplicates()` hashes normalised tree-sitter subtrees. Identifiers and literals are abstracted, so renamed copies still match.
+- It reports clone groups, each with its locations, its size in tokens and a similarity score. Exact clones are type 1, and clones with renamed names are type 2.
+- It agrees with the project's existing gate (jscpd, in dune's own `verify.sh`) on exact clones, and also finds the renamed ones that gate misses.
+- For each group, it can suggest an `extract` that would fold the copies into one function, and run it if asked.
+
+**Examples:**
+
+```python
+from dune import code
+
+# Rename a trait method everywhere, through rust-analyzer.
+code.rename("dune_launcher::worktrees::GitRun::info_attributes", "read_info_attributes")
+
+# Add a parameter and update every caller in one step.
+code.signature("dune_daemon::agents::Spawner::delete_session",
+               params=["session: &str", "project: Option<&str>", "base: Option<&str>",
+                       "keep_branch: bool"],
+               default={"keep_branch": "false"})
+
+# A structural rewrite that text replacement cannot do safely.
+with code.batch():
+    code.rewrite("$X.unwrap()", "$X?", lang="rust",
+                 within=code.files("crates/*/src/**/*.rs"), unless_inside="#[cfg(test)]")
+
+# Find copy-paste, then fold the largest group.
+groups = code.duplicates(paths=["crates/dune-launcher/src"], min_tokens=60)
+for g in groups[:3]:
+    print(g.size, [f"{l.path}:{l.start}" for l in g.locations])
+code.extract_duplicates(groups[0], name="run_guarded")
+```
+
+**Cost and limits.**
+- The LSPs start on first use and are shared by all scripts and tool calls of a session.
+- rust-analyzer's first index of a large workspace can take a minute. The first call waits for it, with a progress note, and later calls are fast.
+- Memory comes out of the session's budget.
+
 ### 2.2 `wait_for`: block until a condition holds
 
 `wait_for` lets an agent wait for a condition without polling.
@@ -240,7 +310,9 @@ Python wins because it matches how agents already work, and because the sandbox,
 
 | Tool | Milestone and plan | Needs |
 |---|---|---|
-| `script` | plan 4 | `dune mcp` (plan 3), python3 in the core profile |
+| `script` and `dune.edit` | plan 4 | `dune mcp` (plan 3), python3 in the core profile |
+| `dune.code`: tree-sitter (`node`, `find`, `rewrite`, `duplicates`) | milestone 2 | the code index |
+| `dune.code`: LSP (`rename`, `references`, `signature`, `move`, `extract`, `inline`, `actions`) | milestone 2 | LSP servers in the toolchain profiles |
 | `wait_for` | plan 4 | tasks for the task conditions, machines for `machine:` |
 | `task_notify`, `task_wait` | plan 4 | PTY tasks, `run_task`, waking idle agents |
 | `test_run`, `build` | plan 4 | `run_task` |
