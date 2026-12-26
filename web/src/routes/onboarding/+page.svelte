@@ -1,4 +1,5 @@
 <script lang="ts">
+import BaseShell from '#lib/shell/BaseShell.svelte';
 import { onMount } from 'svelte';
 import { goto } from '$app/navigation';
 import { auth, setup } from '#lib/adapters/index.ts';
@@ -105,6 +106,7 @@ const pick = (list: typeof tools, ids: string[]) => list.filter((item) => ids.in
 <svelte:head><title>Set up · dune</title></svelte:head>
 
 {#if flow}
+  <BaseShell>
   <div class="page">
     <header class="head">
       <Logo size={24} />
@@ -160,6 +162,7 @@ const pick = (list: typeof tools, ids: string[]) => list.filter((item) => ids.in
       />
     {/if}
   </div>
+  </BaseShell>
 {/if}
 
 <style>
@@ -167,23 +170,15 @@ const pick = (list: typeof tools, ids: string[]) => list.filter((item) => ids.in
   .page {
     display: grid;
     grid-template-rows: auto minmax(0, 1fr) auto;
-    position: fixed;
-    top: 0;
-    right: 0;
-    left: 0;
-    height: var(--pwa-app-h, 100%);
     overflow: hidden;
-    background: var(--bg-dim);
   }
 
   .head {
     display: flex;
     align-items: center;
     gap: var(--space-4);
-    /* Its own height plus the status bar's, so the row is never under it. */
-    height: calc(var(--head-h) + var(--pwa-safe-top, 0px));
+    height: var(--head-h);
     padding: 0 var(--space-7);
-    padding-top: var(--pwa-safe-top, 0px);
     border-bottom: 1px solid var(--bg3);
   }
 
@@ -215,9 +210,10 @@ const pick = (list: typeof tools, ids: string[]) => list.filter((item) => ids.in
   }
 
   /* The agents step: a few cards, centered in the page. */
+  /* Centred while it fits; taller than the screen, it scrolls from its top instead of losing it. */
   .body[data-align='center'] {
     align-items: center;
-    justify-content: center;
+    justify-content: safe center;
     text-align: center;
   }
 

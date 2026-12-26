@@ -2,6 +2,7 @@
 import { goto } from '$app/navigation';
 import { auth, setup } from '#lib/adapters/index.ts';
 import LoginForm from '#lib/components/LoginForm.svelte';
+import BaseShell from '#lib/shell/BaseShell.svelte';
 
 async function login(password: string) {
   const result = await auth.login(password);
@@ -16,24 +17,19 @@ async function login(password: string) {
 
 <svelte:head><title>Sign in · dune</title></svelte:head>
 
-<main class="page">
-  <LoginForm onsubmit={login} />
-</main>
+<BaseShell>
+  <main class="page">
+    <LoginForm onsubmit={login} />
+  </main>
+</BaseShell>
 
 <style>
   .page {
     display: grid;
-    place-items: center;
-    /* The whole screen, under the status bar and the home indicator too. */
-    position: fixed;
-    top: 0;
-    right: 0;
-    left: 0;
-    height: var(--pwa-app-h, 100%);
+    /* Centred while it fits; on a short screen it scrolls from its top. */
+    place-items: safe center;
     overflow-y: auto;
-    padding-bottom: calc(var(--space-7) + var(--pwa-safe-bottom, 0px));
     padding: var(--space-7);
-    padding-top: calc(var(--space-7) + var(--pwa-safe-top, 0px));
-    background: var(--bg-dim);
+    padding-bottom: calc(var(--space-7) + var(--pwa-safe-bottom, 0px));
   }
 </style>

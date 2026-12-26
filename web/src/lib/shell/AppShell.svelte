@@ -1,5 +1,6 @@
 <script lang="ts">
 import { type Snippet, tick } from 'svelte';
+import BaseShell from './BaseShell.svelte';
 import Icon from '../components/Icon.svelte';
 import { providePaneBack } from '../components/pane-back.ts';
 import { backSlide } from '../navigation/platform.js';
@@ -92,7 +93,7 @@ $effect(() => {
   </div>
 {/snippet}
 
-<div class="shell">
+<BaseShell class="shell">
   <ViewStack {base} {panels} split={!narrow} onPop={() => (narrow && liveAside ? ondrawer(false) : onback())}>
     {#snippet renderPanel(panel: ViewPanel)}
       {#if panel.id === liveAside && aside}
@@ -115,22 +116,12 @@ $effect(() => {
       {/if}
     {/snippet}
   </ViewStack>
-</div>
+</BaseShell>
 
 <style>
-  .shell {
+  /* The BaseShell this app shell sits in. */
+  :global(.base-shell.shell) {
     --split-base-w: calc(var(--rail-w) + var(--side-w));
-
-    /* Fixed to the whole screen: in an installed iOS app 100dvh stops short of the safe areas. */
-    position: fixed;
-    top: 0;
-    right: 0;
-    left: 0;
-    height: var(--pwa-app-h, 100%);
-    /* Every level, pushed ones included, starts below the status bar; nothing draws under it. */
-    padding-top: var(--pwa-safe-top, 0px);
-    overflow: hidden;
-    background: var(--bg-dim);
   }
 
   .base {

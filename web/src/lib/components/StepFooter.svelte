@@ -32,6 +32,7 @@ let {
     align-items: center;
     gap: var(--space-5);
     padding: var(--space-5) var(--space-7);
+    padding-bottom: calc(var(--space-5) + var(--pwa-safe-bottom, 0px));
     border-top: 1px solid var(--bg3);
   }
 
